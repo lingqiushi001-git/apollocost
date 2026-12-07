@@ -1,0 +1,2939 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>ApolloCost · 青瓷晴账 iOS 1.0 原型</title>
+<style>
+  @font-face {
+    font-family: 'ICDIN';
+    src: url('./fonts/ICDIN-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+  }
+  :root {
+    --outer-bg: #E6ECEA;
+    --bg: #F4F7F6;
+    --card: #FFFFFF;
+    --elev: #F8FBFA;
+    --accent: #1D7A6E;
+    --accent-btn-bg: #1D7A6E;
+    --accent-btn-fg: #FFFFFF;
+    --accent-soft: #EBF4F2;
+    --accent-text: #155E54;
+    --text: #161E1D;
+    --muted: #556360;
+    --hairline: #E7ECEA;
+    --track: #E5ECEA;
+    --island: #111414;
+    --shadow-sm: 0 2px 10px rgba(22, 46, 42, 0.04);
+    --shadow-md: 0 6px 20px rgba(22, 46, 42, 0.07);
+    --expense: #D64535;
+    --income: #17874F;
+    --transfer: #216CD4;
+    --warn: #9E5200;
+    --warn-bg: #FEF4E6;
+    --danger: #D64535;
+    --tab-bg: rgba(255, 255, 255, 0.96);
+    --sheet-backdrop: rgba(16, 26, 24, 0.36);
+    --key-bg: #FFFFFF;
+    --key-fn: #EAF0EE;
+  }
+  [data-theme="dark"] {
+    --outer-bg: #070B0A;
+    --bg: #0E1413;
+    --card: #16201E;
+    --elev: #1E2B28;
+    --accent: #28B8A6;
+    --accent-btn-bg: #28B8A6;
+    --accent-btn-fg: #071A17;
+    --accent-soft: #17332E;
+    --accent-text: #6ADAC9;
+    --text: #EFF5F4;
+    --muted: #98AAA7;
+    --hairline: #243330;
+    --track: #22302D;
+    --island: #000000;
+    --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.38);
+    --expense: #FF7364;
+    --income: #3CD083;
+    --transfer: #69ADFF;
+    --warn: #F7B750;
+    --warn-bg: #2D2312;
+    --danger: #FF6B5B;
+    --tab-bg: rgba(22, 32, 30, 0.96);
+    --sheet-backdrop: rgba(0, 0, 0, 0.58);
+    --key-bg: #1F2B28;
+    --key-fn: #17211F;
+  }
+  /* 3套收支语义色映射 */
+  [data-color-mode="0"] {
+    --sem-exp: var(--expense);
+    --sem-inc: var(--income);
+  }
+  [data-color-mode="1"] {
+    --sem-exp: var(--income);
+    --sem-inc: var(--expense);
+  }
+  [data-color-mode="2"] {
+    --sem-exp: #D96818;
+    --sem-inc: #1D75D6;
+  }
+  [data-theme="dark"][data-color-mode="2"] {
+    --sem-exp: #FF9C47;
+    --sem-inc: #5CA6FF;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; -webkit-font-smoothing: antialiased; }
+  html, body {
+    min-height: 100%;
+    background: var(--outer-bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  button {
+    font-family: inherit;
+    border: none;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  input {
+    font-family: inherit;
+    color: inherit;
+  }
+  .num {
+    font-family: 'ICDIN', "SF Pro Display", -apple-system, sans-serif;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+  .num-ui {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  .pressable { transition: transform 80ms ease, opacity 120ms ease; }
+  .pressable:active { transform: scale(0.97); }
+
+  /* 桌面居中预览外壳 + 手机全铺满 */
+  .stage {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 18px 12px 24px;
+    gap: 12px;
+  }
+  .stage-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .stage-pill {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .phone-shell {
+    width: 393px;
+    height: 852px;
+    border-radius: 46px;
+    background: var(--bg);
+    box-shadow: 0 24px 60px rgba(10, 24, 22, 0.18), 0 0 0 8px rgba(255, 255, 255, 0.55);
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  [data-theme="dark"] .phone-shell {
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 0 8px rgba(40, 56, 53, 0.55);
+  }
+  @media (max-width: 430px) {
+    .stage {
+      padding: 0;
+      display: block;
+    }
+    .stage-bar { display: none; }
+    .phone-shell {
+      width: 100vw;
+      max-width: 393px;
+      height: 100vh;
+      min-height: 852px;
+      border-radius: 0;
+      box-shadow: none;
+      margin: 0 auto;
+    }
+  }
+
+  /* 59px 顶部安全区 */
+  .status-bar {
+    height: 59px;
+    padding: 14px 24px 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 50;
+    pointer-events: none;
+  }
+  .status-time {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 22px;
+  }
+  .dynamic-island {
+    position: absolute;
+    left: 50%;
+    top: 11px;
+    transform: translateX(-50%);
+    width: 120px;
+    height: 34px;
+    background: var(--island);
+    border-radius: 20px;
+  }
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 22px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* 视口内容层 */
+  .viewport {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .tab-view {
+    flex: 1;
+    min-height: 0;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .tab-view.active {
+    display: flex;
+  }
+
+  /* 轻入场动效（不留opacity:0） */
+  @keyframes gentleSlide {
+    from { opacity: 0.92; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .enter-anim { animation: gentleSlide 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+  /* Tab1 明细顶栏 */
+  .top-bar {
+    height: 48px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .book-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 11px;
+    background: var(--card);
+    border-radius: 999px;
+    box-shadow: var(--shadow-sm);
+    max-width: 138px;
+  }
+  .sync-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #1E9E63;
+    flex-shrink: 0;
+  }
+  .book-name {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .month-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 36px;
+    padding: 0 8px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--card);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: var(--shadow-sm);
+    color: var(--text);
+  }
+
+  .scroll-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 6px 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    scrollbar-width: none;
+  }
+  .scroll-body::-webkit-scrollbar { display: none; }
+
+  /* 月度摘要浮卡 */
+  .summary-card {
+    background: var(--card);
+    border-radius: 20px;
+    box-shadow: var(--shadow-md);
+    overflow: hidden;
+    flex-shrink: 0;
+    text-align: left;
+    width: 100%;
+  }
+  .progress-track {
+    height: 5px;
+    background: var(--track);
+    width: 100%;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 999px;
+    transition: width 260ms ease;
+  }
+  .summary-body {
+    padding: 15px 18px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .summary-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+  .summary-label {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 3px;
+  }
+  .summary-main-amount {
+    font-size: 30px;
+    line-height: 1.08;
+    color: var(--text);
+  }
+  .budget-chip {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent-text);
+    background: var(--accent-soft);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .summary-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 9px;
+    border-top: 1px solid var(--hairline);
+  }
+  .sub-stat {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .sub-stat-label { font-size: 12px; color: var(--muted); }
+  .sub-stat-val { font-size: 15px; color: var(--text); }
+  .sub-stat-val.inc { color: var(--sem-inc); }
+
+  /* 单行按需轻提示条 */
+  .notice-pill {
+    min-height: 36px;
+    padding: 6px 14px;
+    background: var(--accent-soft);
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    width: 100%;
+  }
+  .notice-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--accent-text);
+  }
+  .notice-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+  .notice-action {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent-text);
+    flex-shrink: 0;
+  }
+
+  /* 按日分组流水（含平滑左滑） */
+  .day-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .day-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 4px 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .day-card {
+    background: var(--card);
+    border-radius: 16px;
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+  .tx-swipe-wrap {
+    position: relative;
+    overflow: hidden;
+  }
+  .tx-swipe-wrap + .tx-swipe-wrap::before {
+    content: "";
+    position: absolute;
+    left: 64px;
+    right: 14px;
+    top: 0;
+    height: 1px;
+    background: var(--hairline);
+    z-index: 2;
+  }
+  .tx-actions-back {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 168px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    z-index: 1;
+  }
+  .swipe-act {
+    height: 100%;
+    font-size: 12px;
+    font-weight: 600;
+    color: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .swipe-edit { background: #3B82F6; }
+  .swipe-refund { background: #D97706; }
+  .swipe-del { background: #DC2626; }
+  .tx-row {
+    position: relative;
+    z-index: 2;
+    height: 60px;
+    padding: 0 14px;
+    background: var(--card);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 260ms ease;
+    user-select: none;
+  }
+  .tx-row.dragging { transition: none; }
+  @keyframes rowFlash {
+    0% { background-color: var(--accent-soft); }
+    100% { background-color: var(--card); }
+  }
+  .tx-row.flash { animation: rowFlash 900ms ease; }
+  .cat-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .tx-info { flex: 1; min-width: 0; }
+  .tx-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tx-sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tx-amt {
+    font-size: 15px;
+    flex-shrink: 0;
+    text-align: right;
+  }
+  .amt-exp { color: var(--sem-exp); }
+  .amt-inc { color: var(--sem-inc); }
+  .amt-trf { color: var(--transfer); }
+
+  /* 经典 5 栏底栏 */
+  .tab-bar {
+    height: 90px;
+    padding: 6px 10px 34px;
+    background: var(--tab-bg);
+    border-top: 1px solid var(--hairline);
+    display: grid;
+    grid-template-columns: 1fr 1fr 68px 1fr 1fr;
+    align-items: center;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 6;
+  }
+  .tab-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    height: 48px;
+    transition: color 180ms ease;
+  }
+  .tab-item.active {
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  [data-theme="dark"] .tab-item.active { color: var(--accent); }
+  .center-add-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .center-add {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--accent-btn-bg);
+    color: var(--accent-btn-fg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 16px rgba(29, 122, 110, 0.28);
+    margin-top: -10px;
+    transition: transform 100ms ease;
+  }
+  .center-add:active { transform: scale(0.93); }
+  .home-indicator {
+    position: absolute;
+    left: 50%;
+    bottom: 8px;
+    transform: translateX(-50%);
+    width: 134px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--text);
+    opacity: 0.2;
+    pointer-events: none;
+  }
+
+  /* 次级 Tab 标题栏与卡片样式 */
+  .page-header {
+    height: 48px;
+    padding: 0 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .page-title {
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .seg-pill {
+    display: inline-flex;
+    padding: 3px;
+    background: var(--hairline);
+    border-radius: 999px;
+    gap: 2px;
+  }
+  .seg-btn {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+  .seg-btn.active {
+    background: var(--card);
+    color: var(--text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  }
+  .card {
+    background: var(--card);
+    border-radius: 18px;
+    padding: 16px;
+    box-shadow: var(--shadow-sm);
+    flex-shrink: 0;
+  }
+  .card-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .card-title { font-size: 14px; font-weight: 600; }
+  .card-sub { font-size: 12px; color: var(--muted); }
+
+  /* 开关控件 */
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+  }
+  .switch-row + .switch-row { border-top: 1px solid var(--hairline); }
+  .switch-btn {
+    width: 44px;
+    height: 26px;
+    border-radius: 999px;
+    background: var(--track);
+    padding: 3px;
+    position: relative;
+    transition: background-color 180ms ease;
+    flex-shrink: 0;
+  }
+  .switch-btn.on { background: var(--accent-btn-bg); }
+  .switch-knob {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    transition: transform 180ms ease;
+  }
+  .switch-btn.on .switch-knob { transform: translateX(18px); }
+
+  /* 统计柱状图 */
+  .bar-chart {
+    height: 140px;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 10px;
+    align-items: end;
+    padding-top: 18px;
+  }
+  .bar-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    height: 100%;
+    justify-content: flex-end;
+  }
+  .bar-val { font-size: 11px; color: var(--muted); }
+  .bar-rect {
+    width: 100%;
+    max-width: 28px;
+    border-radius: 8px 8px 4px 4px;
+    background: var(--accent-soft);
+    transition: height 240ms ease, background-color 180ms ease;
+  }
+  .bar-col.active .bar-rect { background: var(--accent-btn-bg); }
+  .bar-col.active .bar-val { color: var(--accent-text); font-weight: 700; }
+  .bar-lbl { font-size: 11px; color: var(--muted); }
+
+  /* 分类排行行 */
+  .rank-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    width: 100%;
+    text-align: left;
+  }
+  .rank-row + .rank-row { border-top: 1px solid var(--hairline); }
+  .rank-bar-track {
+    height: 5px;
+    border-radius: 999px;
+    background: var(--track);
+    margin-top: 5px;
+    overflow: hidden;
+  }
+  .rank-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+
+  /* 资产页 */
+  .asset-hero-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--hairline);
+    margin-top: 10px;
+  }
+  .group-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 4px 4px 0;
+  }
+  .acc-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 0;
+    width: 100%;
+    text-align: left;
+    gap: 10px;
+  }
+  .stats-scope-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px;
+    flex-shrink: 0;
+  }
+  .scope-pill {
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: var(--card);
+    border: 1px solid var(--hairline);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .scope-pill.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .acc-row + .acc-row { border-top: 1px solid var(--hairline); }
+  .chip-soft {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .chip-warn {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
+
+  /* 我的/设置页按钮组 */
+  .choice-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .choice-card {
+    padding: 10px 8px;
+    border-radius: 12px;
+    border: 1.5px solid var(--hairline);
+    background: var(--elev);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .choice-card.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .swatch-pair {
+    display: inline-flex;
+    gap: 4px;
+  }
+  .swatch-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+  .btn-primary {
+    height: 40px;
+    padding: 0 16px;
+    border-radius: 12px;
+    background: var(--accent-btn-bg);
+    color: var(--accent-btn-fg);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .btn-soft {
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .btn-outline {
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--hairline);
+    background: var(--card);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* 3秒记一笔全屏抽屉（键盘常驻零跳动） */
+  .record-overlay {
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+    z-index: 20;
+    display: none;
+    flex-direction: column;
+    padding-top: 59px;
+  }
+  .record-overlay.open {
+    display: flex;
+    animation: slideUp 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  @keyframes slideUp {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+  .rec-top {
+    height: 48px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .rec-close {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--card);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .rec-cats-area {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 16px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .cat-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 14px 6px;
+  }
+  .cat-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 0;
+  }
+  .cat-circle {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid transparent;
+    transition: transform 140ms ease, border-color 140ms ease;
+  }
+  .rec-amount-hero {
+    background: var(--card);
+    border-radius: 18px;
+    padding: 14px 16px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .rec-hero-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .rec-amount-box {
+    flex: 1;
+    min-width: 0;
+    text-align: right;
+  }
+  .rec-expr {
+    font-size: 32px;
+    line-height: 1.08;
+    color: var(--text);
+    white-space: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .rec-expr::-webkit-scrollbar { display: none; }
+  .rec-eval-hint {
+    font-size: 12px;
+    color: var(--accent-text);
+    font-weight: 600;
+    margin-top: 2px;
+  }
+  .cat-cell.active .cat-circle {
+    border-color: var(--accent);
+    transform: scale(1.06);
+  }
+  .cat-cell-name {
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .cat-cell.active .cat-cell-name {
+    color: var(--accent-text);
+    font-weight: 700;
+  }
+  .trf-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 8px 0;
+  }
+  .trf-box {
+    background: var(--card);
+    border-radius: 16px;
+    padding: 12px 14px;
+    box-shadow: var(--shadow-sm);
+  }
+  .trf-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .pill-select {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: var(--elev);
+    border: 1px solid var(--hairline);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .pill-select.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+
+  /* 键盘上方紧凑 3 层 + 4x4 算式键盘 */
+  .rec-dock {
+    background: var(--card);
+    border-top: 1px solid var(--hairline);
+    padding: 8px 12px 34px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .rec-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .rec-tools::-webkit-scrollbar { display: none; }
+  .tool-chip {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--elev);
+    border: 1px solid var(--hairline);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .tool-chip.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .rec-more-box {
+    background: var(--elev);
+    border-radius: 12px;
+    padding: 10px 12px;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .rec-more-box.open { display: flex; }
+  .rec-entry-bar {
+    display: flex;
+    align-items: center;
+    padding: 2px 0;
+  }
+  .rec-note-input {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--hairline);
+    background: var(--elev);
+    font-size: 13px;
+    outline: none;
+  }
+  .rec-error {
+    font-size: 12px;
+    color: var(--danger);
+    font-weight: 600;
+    padding: 0 4px;
+    display: none;
+  }
+  .rec-error.show { display: block; }
+  .keypad {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 7px;
+  }
+  .key {
+    height: 46px;
+    border-radius: 12px;
+    background: var(--key-bg);
+    border: 1px solid var(--hairline);
+    font-size: 18px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .key:active { transform: scale(0.96); }
+  .key-fn { background: var(--key-fn); font-size: 15px; font-weight: 600; }
+  .key-done {
+    background: var(--accent-btn-bg);
+    color: var(--accent-btn-fg);
+    border-color: transparent;
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  /* 通用底部抽屉 */
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--sheet-backdrop);
+    z-index: 30;
+    display: none;
+    align-items: flex-end;
+  }
+  .sheet-backdrop.open { display: flex; }
+  .sheet-panel {
+    width: 100%;
+    max-height: 78%;
+    background: var(--card);
+    border-radius: 24px 24px 0 0;
+    padding: 10px 18px 34px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    animation: slideUp 230ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--hairline);
+    margin: 0 auto 2px;
+    flex-shrink: 0;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sheet-title { font-size: 16px; font-weight: 700; }
+  .sheet-close {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent-text);
+    padding: 4px 8px;
+  }
+  .detail-kv {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--hairline);
+    font-size: 13px;
+  }
+  .detail-kv:last-child { border-bottom: none; }
+  .input-box {
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--hairline);
+    background: var(--elev);
+    font-size: 13px;
+    outline: none;
+    width: 100%;
+  }
+
+  /* Toast（位于顶栏下方安全弹出，不遮挡顶栏与底栏 + 钮） */
+  .toast {
+    position: absolute;
+    left: 50%;
+    top: 112px;
+    transform: translateX(-50%) translateY(-8px);
+    background: #161E1D;
+    color: #FFFFFF;
+    padding: 9px 16px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.18);
+    z-index: 40;
+    display: none;
+    white-space: nowrap;
+  }
+  [data-theme="dark"] .toast {
+    background: #EFF5F4;
+    color: #161E1D;
+  }
+  .toast.show {
+    display: block;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body data-theme="light" data-color-mode="0">
+<div class="stage">
+  <div class="stage-bar">
+    <button type="button" class="stage-pill pressable" id="outer-theme-btn">切换深色</button>
+    <button type="button" class="stage-pill pressable" id="outer-reset-btn">重置演示数据</button>
+  </div>
+
+  <div class="phone-shell" id="phone">
+    <header class="status-bar">
+      <span class="status-time">9:41</span>
+      <div class="dynamic-island"></div>
+      <div class="status-icons">
+        <span>5G</span>
+        <svg width="24" height="12" viewBox="0 0 24 12" fill="none">
+          <rect x="0.5" y="1" width="20" height="10" rx="2.5" stroke="currentColor" stroke-opacity="0.45"/>
+          <rect x="2" y="2.5" width="16" height="7" rx="1.5" fill="currentColor"/>
+          <path d="M22 4.2V7.8C22.8 7.5 23.2 6.8 23.2 6C23.2 5.2 22.8 4.5 22 4.2Z" fill="currentColor" fill-opacity="0.45"/>
+        </svg>
+      </div>
+    </header>
+
+    <div class="viewport">
+      <!-- Tab 1: 明细 -->
+      <section class="tab-view active" id="view-ledger">
+        <div class="top-bar">
+          <button type="button" class="book-pill pressable" id="btn-book-picker">
+            <span class="sync-dot"></span>
+            <span class="book-name" id="top-book-name">日常主账本</span>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="month-switch pressable" id="btn-month-picker">
+            <span id="top-month-label">2026年12月</span>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="top-actions">
+            <button type="button" class="icon-btn pressable" id="btn-search" aria-label="搜索账单">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            </button>
+            <button type="button" class="icon-btn pressable" id="btn-import" aria-label="导入账单">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 19h14"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="scroll-body enter-anim" id="ledger-scroll">
+          <button type="button" class="summary-card pressable" id="btn-budget-card">
+            <div class="summary-body">
+              <div class="summary-top">
+                <div>
+                  <div class="summary-label">本月支出 (CNY)</div>
+                  <div class="summary-main-amount num" id="summary-expense">¥4,374.30</div>
+                </div>
+                <span class="budget-chip" id="summary-budget-chip">预算已用 63%</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" id="summary-progress"></div></div>
+              <div class="summary-bottom">
+                <div class="sub-stat">
+                  <span class="sub-stat-label">本月收入</span>
+                  <span class="sub-stat-val inc num-ui" id="summary-income">¥18,500.00</span>
+                </div>
+                <div class="sub-stat">
+                  <span class="sub-stat-label">剩余预算</span>
+                  <span class="sub-stat-val num-ui" id="summary-remain">¥2,525.70</span>
+                </div>
+              </div>
+            </div>
+          </button>
+
+          <button type="button" class="notice-pill pressable" id="btn-todo-banner">
+            <div class="notice-left">
+              <span class="notice-dot"></span>
+              <span id="todo-banner-text">2 笔周期待确认 · 1 笔待报销</span>
+            </div>
+            <span class="notice-action">去处理 ›</span>
+          </button>
+
+          <div id="ledger-days"></div>
+        </div>
+      </section>
+
+      <!-- Tab 2: 统计 -->
+      <section class="tab-view" id="view-stats">
+        <div class="page-header">
+          <h1 class="page-title">收支统计</h1>
+          <div class="seg-pill" id="stats-period-seg">
+            <button type="button" class="seg-btn" data-period="week">周</button>
+            <button type="button" class="seg-btn active" data-period="month">月</button>
+            <button type="button" class="seg-btn" data-period="year">年</button>
+          </div>
+        </div>
+        <div class="scroll-body enter-anim" id="stats-scroll"></div>
+      </section>
+
+      <!-- Tab 3: 资产 -->
+      <section class="tab-view" id="view-assets">
+        <div class="page-header">
+          <h1 class="page-title">资产管理</h1>
+          <div class="seg-pill" id="asset-sub-seg">
+            <button type="button" class="seg-btn active" data-asub="accounts">账户</button>
+            <button type="button" class="seg-btn" data-asub="goals">存钱</button>
+            <button type="button" class="seg-btn" data-asub="installments">分期</button>
+          </div>
+        </div>
+        <div class="scroll-body enter-anim" id="assets-scroll"></div>
+      </section>
+
+      <!-- Tab 4: 我的 -->
+      <section class="tab-view" id="view-mine">
+        <div class="page-header">
+          <h1 class="page-title">我的与设置</h1>
+          <span class="chip-soft">v1.0 Schema 44</span>
+        </div>
+        <div class="scroll-body enter-anim" id="mine-scroll"></div>
+      </section>
+    </div>
+
+    <!-- 经典国内 5 栏底栏 -->
+    <nav class="tab-bar" aria-label="底部导航">
+      <button type="button" class="tab-item active" data-tab="ledger">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h10"/></svg>
+        <span>明细</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="stats">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>
+        <span>统计</span>
+      </button>
+      <div class="center-add-wrap">
+        <button type="button" class="center-add" id="fab-add" aria-label="记一笔（长按打开模板与导入）">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+        </button>
+      </div>
+      <button type="button" class="tab-item" data-tab="assets">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M16 12h2"/></svg>
+        <span>资产</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="mine">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+        <span>我的</span>
+      </button>
+      <div class="home-indicator"></div>
+    </nav>
+
+    <!-- 3 秒记一笔全屏抽屉 -->
+    <section class="record-overlay" id="record-overlay" aria-label="记一笔">
+      <div class="rec-top">
+        <button type="button" class="rec-close pressable" id="btn-rec-close" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12"/><path d="M18 6l-12 12"/></svg>
+        </button>
+        <div class="seg-pill" id="rec-type-seg">
+          <button type="button" class="seg-btn active" data-rtype="expense">支出</button>
+          <button type="button" class="seg-btn" data-rtype="income">收入</button>
+          <button type="button" class="seg-btn" data-rtype="transfer">转账</button>
+        </div>
+        <button type="button" class="btn-soft pressable" id="btn-rec-templates">模板</button>
+      </div>
+
+      <div class="rec-cats-area" id="rec-cats-area"></div>
+
+      <div class="rec-dock">
+        <div class="rec-tools">
+          <button type="button" class="tool-chip" id="chip-rec-account">招商储蓄卡</button>
+          <button type="button" class="tool-chip" id="chip-rec-date">今天 12-07</button>
+          <button type="button" class="tool-chip" id="chip-rec-more">+ 更多</button>
+        </div>
+        <div class="rec-more-box" id="rec-more-box">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:12px;font-weight:600;">标记为待报销</span>
+            <button type="button" class="switch-btn" id="rec-reimb-switch"><div class="switch-knob"></div></button>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:12px;font-weight:600;">组合付款（主卡 + 现金）</span>
+            <button type="button" class="switch-btn" id="rec-split-switch"><div class="switch-knob"></div></button>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:12px;color:var(--muted);" id="rec-attach-label">凭证附件：未添加</span>
+            <button type="button" class="btn-outline" id="rec-attach-btn" style="height:28px;font-size:11px;">添加小票图片</button>
+          </div>
+        </div>
+
+        <div class="rec-entry-bar">
+          <input type="text" class="rec-note-input" id="rec-note" placeholder="添加备注（如商户/用途）" />
+        </div>
+        <div class="rec-error" id="rec-error"></div>
+
+        <div class="keypad">
+          <button type="button" class="key" data-key="7">7</button>
+          <button type="button" class="key" data-key="8">8</button>
+          <button type="button" class="key" data-key="9">9</button>
+          <button type="button" class="key key-fn" data-key="back" aria-label="退格">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 6H9l-6 6 6 6h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2Z"/><path d="M16 10l-4 4"/><path d="M12 10l4 4"/></svg>
+          </button>
+          <button type="button" class="key" data-key="4">4</button>
+          <button type="button" class="key" data-key="5">5</button>
+          <button type="button" class="key" data-key="6">6</button>
+          <button type="button" class="key key-fn" data-key="+">+</button>
+          <button type="button" class="key" data-key="1">1</button>
+          <button type="button" class="key" data-key="2">2</button>
+          <button type="button" class="key" data-key="3">3</button>
+          <button type="button" class="key key-fn" data-key="-">-</button>
+          <button type="button" class="key" data-key=".">.</button>
+          <button type="button" class="key" data-key="0">0</button>
+          <button type="button" class="key key-fn" id="btn-save-more">再记</button>
+          <button type="button" class="key key-done" id="btn-save-close">完成</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 通用底部抽屉 -->
+    <div class="sheet-backdrop" id="sheet-backdrop">
+      <div class="sheet-panel" id="sheet-panel"></div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const STORAGE_KEY = 'apollocost_ios_v2_state';
+
+  const CATEGORIES = {
+    expense: [
+      { id: 'food', name: '餐饮', bg: '#FFF0EA', fg: '#D9643A', svg: '<path d="M7 3v7a3 3 0 0 0 6 0V3"/><path d="M10 3v18"/><path d="M18 3v18"/><path d="M18 3c2 2 2 7 0 9"/>' },
+      { id: 'transit', name: '交通', bg: '#F1F0FE', fg: '#6155D6', svg: '<rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14"/><path d="M8 21l2-3"/><path d="M16 21l-2-3"/>' },
+      { id: 'tech', name: '数码', bg: '#ECF3FE', fg: '#3672D9', svg: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/>' },
+      { id: 'office', name: '办公', bg: '#EEF6F1', fg: '#1D8A5B', svg: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>' },
+      { id: 'home', name: '居家', bg: '#FFF5E6', fg: '#C7771A', svg: '<path d="M3 10l9-7 9 7"/><path d="M5 10v10h14V10"/>' },
+      { id: 'drink', name: '饮品', bg: '#FDF0F4', fg: '#C44572', svg: '<path d="M5 8h11v6a5 5 0 0 1-11 0V8Z"/><path d="M16 10h2a2 2 0 0 1 0 4h-2"/>' },
+      { id: 'medical', name: '医疗', bg: '#EAF8F6', fg: '#1D7A6E', svg: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8"/><path d="M8 12h8"/>' },
+      { id: 'travel', name: '差旅', bg: '#ECF5FF', fg: '#216CD4', svg: '<path d="M3 12l18-7-7 18-3-8-8-3Z"/>' },
+      { id: 'shop', name: '购物', bg: '#FFF2EE', fg: '#D64535', svg: '<path d="M6 7h12l1 13H5L6 7Z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/>' },
+      { id: 'other', name: '其他', bg: '#F1F3F5', fg: '#556360', svg: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>' }
+    ],
+    income: [
+      { id: 'salary', name: '薪资', bg: '#EAF8F0', fg: '#17874F', svg: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="3"/>' },
+      { id: 'bonus', name: '奖金', bg: '#FFF6E5', fg: '#C27413', svg: '<path d="M12 3l2.6 5.4 6 .8-4.3 4.2 1 6-5.3-2.8-5.3 2.8 1-6L3.4 9.2l6-.8L12 3Z"/>' },
+      { id: 'invest', name: '理财', bg: '#ECF4FF', fg: '#216CD4', svg: '<path d="M4 17l5-5 4 4 7-8"/><path d="M16 8h4v4"/>' },
+      { id: 'parttime', name: '兼职', bg: '#F2EFFE', fg: '#684ED4', svg: '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M8 11h8"/><path d="M8 15h5"/>' },
+      { id: 'inc_other', name: '其他', bg: '#EEF6F1', fg: '#1D7A6E', svg: '<circle cx="12" cy="12" r="8"/><path d="M9 12h6"/><path d="M12 9v6"/>' }
+    ],
+    transfer: { id: 'fx', name: '转账', bg: '#EDF5FF', fg: '#216CD4', svg: '<path d="M7 10h12l-3-3"/><path d="M17 14H5l3 3"/>' }
+  };
+
+  function findCat(id, type) {
+    if (type === 'transfer' || id === 'fx') return CATEGORIES.transfer;
+    const all = CATEGORIES.expense.concat(CATEGORIES.income);
+    return all.find(c => c.id === id) || CATEGORIES.expense[0];
+  }
+
+  function defaultState() {
+    return {
+      theme: 'light',
+      colorMode: 0,
+      activeTab: 'ledger',
+      activeBookId: 'book_main',
+      month: '2026-12',
+      statsPeriod: 'month',
+      statsFocusIndex: 5,
+      excludeArchivedInStats: true,
+      assetSubTab: 'accounts',
+      assetTrendMode: 'net', // net | total (R15)
+      hideAssets: false,
+      usdRate: 7.20,
+      singleDeviceLock: true,
+      lastSync: '2026-12-07 19:10',
+      flashTxId: null,
+      books: [
+        { id: 'book_main', name: '日常主账本', currency: 'CNY', budget: 6900, archived: false },
+        { id: 'book_trip', name: '差旅报销账本', currency: 'CNY', budget: 3000, archived: false },
+        { id: 'book_2025', name: '2025旧账本', currency: 'CNY', budget: 5000, archived: true }
+      ],
+      accounts: [
+        { id: 'acc_cmb', name: '招商储蓄卡', group: '资金', currency: 'CNY', balance: 48620.00, archived: false },
+        { id: 'acc_cash', name: '现金钱包', group: '资金', currency: 'CNY', balance: 1280.00, archived: false },
+        { id: 'acc_usd', name: '美元钱包', group: '资金', currency: 'USD', balance: 240.00, archived: false },
+        { id: 'acc_credit', name: '招商信用卡', group: '信用', currency: 'CNY', balance: -2450.00, archived: false },
+        { id: 'acc_fund', name: '稳健货币基金', group: '投资', currency: 'CNY', balance: 32000.00, archived: false },
+        { id: 'acc_prov', name: '个人公积金专户', group: '投资', currency: 'CNY', balance: 18400.00, archived: false },
+        { id: 'acc_recv', name: '公司待报销应收', group: '应收', currency: 'CNY', balance: 64.00, archived: false },
+        { id: 'acc_pay', name: 'MacBook分期应付', group: '应付', currency: 'CNY', balance: -4800.00, archived: false },
+        { id: 'acc_old', name: '2024旧招行卡', group: '已归档', currency: 'CNY', balance: 1250.00, archived: true }
+      ],
+      entries: [
+        { id: 'tx_lunch', bookId: 'book_main', date: '2026-12-07', type: 'expense', catId: 'food', title: '轻食沙拉午餐', accountId: 'acc_cmb', amount: 36.00, refunded: 0, refunds: [], reimbStatus: 'none', reimbursed: 0, note: '午间轻食' },
+        { id: 'tx_mouse', bookId: 'book_main', date: '2026-12-07', type: 'expense', catId: 'tech', title: '无线静音鼠标', accountId: 'acc_cmb', amount: 12.30, refunded: 2.00, refunds: [{ date: '2026-12-07', amount: 2.00, account: '招商储蓄卡' }], reimbStatus: 'none', reimbursed: 0, note: '桌面外设退差价' },
+        { id: 'tx_office', bookId: 'book_main', date: '2026-12-07', type: 'expense', catId: 'office', title: '采购测试耗材', accountId: 'acc_credit', amount: 64.00, refunded: 0, refunds: [], reimbStatus: 'pending', reimbursed: 0, note: '支持分批报销' },
+        { id: 'tx_fx', bookId: 'book_main', date: '2026-12-07', type: 'transfer', catId: 'fx', title: '转入美元钱包', accountId: 'acc_cmb', toAccountId: 'acc_usd', amount: 8.00, toAmount: 1.00, toCurrency: 'USD', rateText: '来自 ¥8.00 @ 8.0', refunded: 0, refunds: [], reimbStatus: 'none', reimbursed: 0, note: '跨境汇款转换' },
+        { id: 'tx_dinner', bookId: 'book_main', date: '2026-12-06', type: 'expense', catId: 'food', title: '双人轻食晚餐', accountId: 'acc_cmb', amount: 112.00, splitDetail: '招商储蓄卡 ¥62.00 + 现金钱包 ¥50.00', refunded: 0, refunds: [], reimbStatus: 'none', reimbursed: 0, note: '双账户组合付款' },
+        { id: 'tx_metro', bookId: 'book_main', date: '2026-12-06', type: 'expense', catId: 'transit', title: '地铁通勤', accountId: 'acc_cash', amount: 6.00, refunded: 0, refunds: [], reimbStatus: 'none', reimbursed: 0, note: '交通卡充值' },
+        { id: 'tx_rent', bookId: 'book_main', date: '2026-12-05', type: 'expense', catId: 'home', title: '房租与物业', accountId: 'acc_cmb', amount: 3600.00, refunded: 0, refunds: [], reimbStatus: 'none', reimbursed: 0, note: '12月固定居住支出' },
+        { id: 'tx_coffee', bookId: 'book_main', date: '2026-12-03', type: 'expense', catId: 'drink', title: '精品手冲咖啡豆', accountId: 'acc_cmb', amount: 168.00, refunded: 0, refunds: [], reimbStatus: 'none', reimbursed: 0, note: '拼配豆两袋' },
+        { id: 'tx_med', bookId: 'book_main', date: '2026-12-02', type: 'expense', catId: 'medical', title: '年度体检补充项', accountId: 'acc_credit', amount: 378.00, refunded: 0, refunds: [], reimbStatus: 'none', reimbursed: 0, note: '门诊预约' },
+        { id: 'tx_salary', bookId: 'book_main', date: '2026-12-01', type: 'income', catId: 'salary', title: '12月薪资入账', accountId: 'acc_cmb', amount: 18500.00, refunded: 0, refunds: [], reimbStatus: 'none', reimbursed: 0, note: '税后实发' },
+        { id: 'tx_trip_rail', bookId: 'book_trip', date: '2026-12-04', type: 'expense', catId: 'travel', title: '上海出差高铁票', accountId: 'acc_credit', amount: 320.00, refunded: 0, refunds: [], reimbStatus: 'pending', reimbursed: 0, note: '差旅报销' },
+        { id: 'tx_2025', bookId: 'book_2025', date: '2026-12-02', type: 'expense', catId: 'food', title: '旧账本聚餐补录', accountId: 'acc_cash', amount: 580.00, refunded: 0, refunds: [], reimbStatus: 'none', reimbursed: 0, note: '已归档账本记录' }
+      ],
+      recurringOverdue: [
+        { id: 'rec_net', title: '家庭千兆宽带', catId: 'home', amount: 99.00, accountId: 'acc_cmb', dueDate: '2026-12-05' },
+        { id: 'rec_cloud', title: '云存储会员', catId: 'tech', amount: 21.00, accountId: 'acc_credit', dueDate: '2026-12-06' }
+      ],
+      savingsGoals: [
+        { id: 'goal_jp', name: '日本关西旅行基金', target: 12000, saved: 6800 },
+        { id: 'goal_em', name: '家庭应急备用金', target: 30000, saved: 22500 }
+      ],
+      installments: [
+        { id: 'inst_mac', title: 'MacBook Pro 12期免息', total: 14400, remainPeriods: 4, perPeriod: 1200, accountName: '招商信用卡', done: false },
+        { id: 'inst_chair', title: '人体工学椅 6期', total: 3600, remainPeriods: 2, perPeriod: 600, accountName: '招商信用卡', done: false }
+      ]
+    };
+  }
+
+  let state = loadState();
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.entries)) return parsed;
+      }
+    } catch (e) {}
+    return defaultState();
+  }
+  function saveState() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  // 格式化货币
+  function fmt(n, sym = '¥') {
+    return sym + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function esc(str) {
+    return String(str).replace(/[&<>"']/g, s => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[s]));
+  }
+  function getBook(id = state.activeBookId) {
+    return state.books.find(b => b.id === id) || state.books[0];
+  }
+  function getAcc(id) {
+    return state.accounts.find(a => a.id === id) || state.accounts[0];
+  }
+  function netExpense(e) {
+    return Math.max(0, Number(e.amount) - Number(e.refunded || 0));
+  }
+  function dayLabel(dateStr) {
+    if (dateStr === '2026-12-07') return '今天 · 12月7日 周一';
+    if (dateStr === '2026-12-06') return '昨天 · 12月6日 周日';
+    const parts = dateStr.split('-');
+    return `${Number(parts[1])}月${Number(parts[2])}日`;
+  }
+
+  // Toast
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  // 主题与语义色同步
+  function applyTheme() {
+    document.body.setAttribute('data-theme', state.theme);
+    document.body.setAttribute('data-color-mode', String(state.colorMode));
+    const outerBtn = document.getElementById('outer-theme-btn');
+    if (outerBtn) outerBtn.textContent = state.theme === 'dark' ? '切换浅色' : '切换深色';
+  }
+
+  // 渲染 Tab1 明细
+  function renderLedger() {
+    const book = getBook();
+    document.getElementById('top-book-name').textContent = book.name;
+    const mParts = state.month.split('-');
+    document.getElementById('top-month-label').textContent = `${mParts[0]}年${Number(mParts[1])}月`;
+
+    const bookEntries = state.entries.filter(e => e.bookId === book.id && e.date.startsWith(state.month));
+    let totalExp = 0, totalInc = 0;
+    bookEntries.forEach(e => {
+      if (e.type === 'expense') totalExp += netExpense(e);
+      if (e.type === 'income') totalInc += Number(e.amount);
+    });
+    const budget = Number(book.budget || 0);
+    const remain = budget - totalExp;
+    const pct = budget > 0 ? Math.min(100, Math.round((totalExp / budget) * 100)) : 0;
+
+    document.getElementById('summary-expense').textContent = fmt(totalExp);
+    document.getElementById('summary-income').textContent = fmt(totalInc);
+    document.getElementById('summary-remain').textContent = fmt(remain);
+    document.getElementById('summary-budget-chip').textContent = budget > 0 ? `预算已用 ${pct}%` : '未设预算';
+    document.getElementById('summary-progress').style.width = `${pct}%`;
+
+    // 单行按需提示条（只有存在漏期或待报销才显示）
+    const pendingReimb = state.entries.filter(e => e.reimbStatus === 'pending').length;
+    const overdueCount = state.recurringOverdue.length;
+    const banner = document.getElementById('btn-todo-banner');
+    if (pendingReimb === 0 && overdueCount === 0) {
+      banner.style.display = 'none';
+    } else {
+      banner.style.display = 'flex';
+      const segs = [];
+      if (overdueCount > 0) segs.push(`${overdueCount} 笔周期待确认`);
+      if (pendingReimb > 0) segs.push(`${pendingReimb} 笔待报销`);
+      document.getElementById('todo-banner-text').textContent = segs.join(' · ');
+    }
+
+    // 按日期分组渲染
+    const container = document.getElementById('ledger-days');
+    if (bookEntries.length === 0) {
+      container.innerHTML = `<div class="card" style="text-align:center;padding:34px 16px;color:var(--muted);">本月暂无账单记录，点击下方 + 即可 3 秒入账</div>`;
+      return;
+    }
+
+    const byDate = {};
+    bookEntries.forEach(e => {
+      if (!byDate[e.date]) byDate[e.date] = [];
+      byDate[e.date].push(e);
+    });
+    const dates = Object.keys(byDate).sort((a, b) => b.localeCompare(a));
+
+    container.innerHTML = dates.map(date => {
+      const list = byDate[date];
+      const dayExp = list.filter(x => x.type === 'expense').reduce((s, x) => s + netExpense(x), 0);
+      const dayInc = list.filter(x => x.type === 'income').reduce((s, x) => s + Number(x.amount), 0);
+      const daySummary = dayExp > 0 ? `支出 ${fmt(dayExp)}` : (dayInc > 0 ? `收入 ${fmt(dayInc)}` : '账务调整');
+
+      const rowsHtml = list.map(item => {
+        const cat = findCat(item.catId, item.type);
+        const acc = getAcc(item.accountId);
+        let subParts = [cat.name];
+        if (item.type === 'transfer') {
+          const toAcc = getAcc(item.toAccountId);
+          subParts = ['跨币转账', `${acc.name.replace('储蓄卡','')} → ${toAcc.name.replace('钱包','')}`];
+        } else if (item.refunded > 0) {
+          subParts.push(`已退 ¥${Number(item.refunded).toFixed(2)}`);
+        } else if (item.reimbStatus === 'pending') {
+          subParts.push('待报销');
+        } else if (item.reimbStatus === 'done') {
+          subParts.push('已报销');
+        } else if (item.splitDetail) {
+          subParts.push('组合付款');
+        } else {
+          subParts.push(acc.name);
+        }
+
+        let amtHtml = '';
+        if (item.type === 'expense') {
+          amtHtml = `<div class="tx-amt amt-exp num-ui">-${fmt(netExpense(item))}</div>`;
+        } else if (item.type === 'income') {
+          amtHtml = `<div class="tx-amt amt-inc num-ui">+${fmt(item.amount)}</div>`;
+        } else {
+          amtHtml = `<div class="tx-amt amt-trf num-ui">+${fmt(item.toAmount || item.amount, item.toCurrency === 'USD' ? '$' : '¥')}</div>`;
+        }
+
+        const flashCls = state.flashTxId === item.id ? ' flash' : '';
+        return `
+          <div class="tx-swipe-wrap">
+            <div class="tx-actions-back">
+              <button type="button" class="swipe-act swipe-edit" data-act="edit" data-id="${item.id}">编辑</button>
+              <button type="button" class="swipe-act swipe-refund" data-act="refund" data-id="${item.id}">退款</button>
+              <button type="button" class="swipe-act swipe-del" data-act="delete" data-id="${item.id}">删除</button>
+            </div>
+            <div class="tx-row${flashCls}" data-tx-id="${item.id}">
+              <div class="cat-icon" style="background:${cat.bg};color:${cat.fg};">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${cat.svg}</svg>
+              </div>
+              <div class="tx-info">
+                <div class="tx-title">${esc(item.title)}</div>
+                <div class="tx-sub">${esc(subParts.join(' · '))}</div>
+              </div>
+              ${amtHtml}
+            </div>
+          </div>`;
+      }).join('');
+
+      return `
+        <section class="day-group">
+          <div class="day-head">
+            <span>${dayLabel(date)}</span>
+            <span class="num-ui">${daySummary}</span>
+          </div>
+          <div class="day-card">${rowsHtml}</div>
+        </section>`;
+    }).join('');
+
+    if (state.flashTxId) state.flashTxId = null;
+    bindSwipeRows();
+  }
+
+  // 触摸与鼠标左滑露「编辑 / 退款 / 删除」 + 点击打开账单详情
+  let openRowEl = null;
+  function bindSwipeRows() {
+    document.querySelectorAll('.tx-row').forEach(row => {
+      let startX = 0, startY = 0, currentX = 0, dragging = false, moved = false;
+      const baseOffset = () => (row.dataset.open === '1' ? -168 : 0);
+
+      function onStart(x, y) {
+        if (openRowEl && openRowEl !== row) {
+          openRowEl.style.transform = 'translateX(0px)';
+          openRowEl.dataset.open = '0';
+          openRowEl = null;
+        }
+        startX = x; startY = y; currentX = baseOffset();
+        dragging = true; moved = false;
+      }
+      function onMove(x, y) {
+        if (!dragging) return;
+        const dx = x - startX;
+        const dy = y - startY;
+        if (!moved && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 8) {
+          dragging = false; return;
+        }
+        if (Math.abs(dx) > 6) {
+          moved = true;
+          row.classList.add('dragging');
+          currentX = Math.max(-168, Math.min(0, baseOffset() + dx));
+          row.style.transform = `translateX(${currentX}px)`;
+        }
+      }
+      function onEnd() {
+        if (!dragging) return;
+        dragging = false;
+        row.classList.remove('dragging');
+        if (moved) {
+          if (currentX < -72) {
+            row.style.transform = 'translateX(-168px)';
+            row.dataset.open = '1';
+            openRowEl = row;
+          } else {
+            row.style.transform = 'translateX(0px)';
+            row.dataset.open = '0';
+            if (openRowEl === row) openRowEl = null;
+          }
+        }
+      }
+
+      row.addEventListener('touchstart', e => onStart(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+      row.addEventListener('touchmove', e => onMove(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+      row.addEventListener('touchend', onEnd);
+      row.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'mouse' && e.button === 0) onStart(e.clientX, e.clientY);
+      });
+      row.addEventListener('pointermove', e => {
+        if (e.pointerType === 'mouse') onMove(e.clientX, e.clientY);
+      });
+      row.addEventListener('pointerup', e => {
+        if (e.pointerType === 'mouse') onEnd();
+      });
+      row.addEventListener('click', () => {
+        if (moved) { moved = false; return; }
+        if (row.dataset.open === '1') {
+          row.style.transform = 'translateX(0px)';
+          row.dataset.open = '0';
+          openRowEl = null;
+          return;
+        }
+        openEntryDetail(row.dataset.txId);
+      });
+    });
+
+    document.querySelectorAll('.swipe-act').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const id = btn.dataset.id;
+        const act = btn.dataset.act;
+        if (act === 'delete') deleteEntry(id);
+        if (act === 'refund') openRefundModal(id);
+        if (act === 'edit') openEditFromRecord(id);
+      });
+    });
+  }
+
+  function deleteEntry(id) {
+    state.entries = state.entries.filter(e => e.id !== id);
+    saveState();
+    renderAll();
+    showToast('已删除该笔账单');
+  }
+
+  // 渲染 Tab2 统计
+  function renderStats() {
+    const segBtns = document.querySelectorAll('#stats-period-seg .seg-btn');
+    segBtns.forEach(b => b.classList.toggle('active', b.dataset.period === state.statsPeriod));
+
+    const allowedBooks = new Set(state.books.filter(b => !(state.excludeArchivedInStats && b.archived)).map(b => b.id));
+    const entries = state.entries.filter(e => allowedBooks.has(e.bookId) && e.type === 'expense');
+
+    const totalNet = entries.reduce((s, e) => s + netExpense(e), 0);
+    const totalOrig = entries.reduce((s, e) => s + Number(e.amount), 0);
+    const totalRef = totalOrig - totalNet;
+
+    const barsByPeriod = {
+      week: [
+        { lbl: '周一', val: 420 }, { lbl: '周二', val: 185 }, { lbl: '周三', val: 310 },
+        { lbl: '周四', val: 640 }, { lbl: '周五', val: 890 }, { lbl: '本周', val: Math.round(totalNet) }
+      ],
+      month: [
+        { lbl: '7月', val: 3820 }, { lbl: '8月', val: 4190 }, { lbl: '9月', val: 3450 },
+        { lbl: '10月', val: 5210 }, { lbl: '11月', val: 3980 }, { lbl: '12月', val: Math.round(totalNet) }
+      ],
+      year: [
+        { lbl: '2022', val: 41200 }, { lbl: '2023', val: 45800 }, { lbl: '2024', val: 49200 },
+        { lbl: '2025', val: 52400 }, { lbl: '2026', val: 46800 }, { lbl: '当前', val: Math.round(totalNet) }
+      ]
+    };
+    const bars = barsByPeriod[state.statsPeriod];
+    const focusIdx = Math.min(bars.length - 1, Math.max(0, Number(state.statsFocusIndex ?? 5)));
+    const focusBar = bars[focusIdx];
+    const focusAmount = focusIdx === 5 ? totalNet : focusBar.val;
+    const maxV = Math.max(...bars.map(b => b.val), 1);
+
+    // 分类净额聚合（R11）
+    const catMap = {};
+    entries.forEach(e => {
+      if (!catMap[e.catId]) catMap[e.catId] = { catId: e.catId, net: 0, orig: 0, ref: 0, count: 0 };
+      catMap[e.catId].net += netExpense(e);
+      catMap[e.catId].orig += Number(e.amount);
+      catMap[e.catId].ref += Number(e.refunded || 0);
+      catMap[e.catId].count += 1;
+    });
+    const ranks = Object.values(catMap).sort((a, b) => b.net - a.net);
+    const scopeLabel = state.excludeArchivedInStats ? '活跃账本（日常 + 差旅）' : '全部账本（含归档）';
+
+    const html = `
+      <div class="stats-scope-bar">
+        <span style="font-size:12px;color:var(--muted);">口径：${scopeLabel}</span>
+        <button type="button" class="scope-pill ${state.excludeArchivedInStats ? 'active' : ''}" id="stats-arch-switch">
+          <span>${state.excludeArchivedInStats ? '已排除归档账本' : '包含已归档账本'}</span>
+        </button>
+      </div>
+
+      <div class="card">
+        <div class="card-title-row">
+          <div>
+            <div class="card-title">${focusBar.lbl}净支出趋势</div>
+            <div class="card-sub">当前合计 <strong class="num-ui" style="color:var(--text);">${fmt(focusAmount)}</strong>${focusIdx === 5 && totalRef > 0 ? ` · 已扣退款 <span class="num-ui">${fmt(totalRef)}</span>` : ''}</div>
+          </div>
+          <span class="chip-soft">${state.statsPeriod === 'week' ? '近7天' : state.statsPeriod === 'month' ? '近6个月' : '近5年'}</span>
+        </div>
+        <div class="bar-chart">
+          ${bars.map((b, idx) => {
+            const h = Math.max(16, Math.round((b.val / maxV) * 86));
+            return `
+              <button type="button" class="bar-col ${idx === focusIdx ? 'active' : ''}" data-bar-idx="${idx}">
+                <span class="bar-val num-ui">${b.val >= 1000 ? (b.val / 1000).toFixed(1) + 'k' : b.val}</span>
+                <div class="bar-rect" style="height:${h}px;"></div>
+                <span class="bar-lbl">${b.lbl}</span>
+              </button>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title-row">
+          <div class="card-title">分类净额排行</div>
+          <div class="card-sub">${ranks.length} 个分类</div>
+        </div>
+        ${ranks.map(r => {
+          const cat = findCat(r.catId, 'expense');
+          const pct = totalNet > 0 ? Math.round((r.net / totalNet) * 100) : 0;
+          return `
+            <button type="button" class="rank-row pressable" data-cat-drill="${r.catId}">
+              <div class="cat-icon" style="background:${cat.bg};color:${cat.fg};">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${cat.svg}</svg>
+              </div>
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-size:14px;font-weight:600;">${cat.name} <span style="font-size:12px;color:var(--muted);font-weight:400;">${pct}% · ${r.count}笔</span></span>
+                  <span style="display:inline-flex;align-items:center;gap:4px;"><span class="num-ui" style="font-size:14px;">${fmt(r.net)}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></span>
+                </div>
+                ${r.ref > 0 ? `<div class="num-ui" style="font-size:11px;font-weight:400;color:var(--muted);">原额 ${fmt(r.orig)} · 已退 ${fmt(r.ref)}</div>` : ''}
+                <div class="rank-bar-track"><div class="rank-bar-fill" style="width:${pct}%;"></div></div>
+              </div>
+            </button>`;
+        }).join('')}
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <button type="button" class="card pressable" id="stats-go-budget" style="text-align:left;">
+          <div style="font-size:13px;font-weight:600;">月预算设置</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px;">当前 <span class="num-ui">${fmt(getBook().budget)}</span></div>
+        </button>
+        <button type="button" class="card pressable" id="stats-go-reimb" style="text-align:left;">
+          <div style="font-size:13px;font-weight:600;">报销管理中心</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px;">${state.entries.filter(e => e.reimbStatus === 'pending').length} 笔待核销</div>
+        </button>
+      </div>`;
+
+    const scroll = document.getElementById('stats-scroll');
+    scroll.innerHTML = html;
+    document.getElementById('stats-arch-switch').addEventListener('click', () => {
+      state.excludeArchivedInStats = !state.excludeArchivedInStats;
+      saveState();
+      renderStats();
+    });
+    scroll.querySelectorAll('[data-bar-idx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.statsFocusIndex = Number(btn.dataset.barIdx);
+        saveState();
+        renderStats();
+      });
+    });
+    document.querySelectorAll('[data-cat-drill]').forEach(btn => {
+      btn.addEventListener('click', () => openCatDrill(btn.dataset.catDrill));
+    });
+    document.getElementById('stats-go-budget').addEventListener('click', openBudgetSheet);
+    document.getElementById('stats-go-reimb').addEventListener('click', openTodoSheet);
+  }
+
+  // 渲染 Tab3 资产
+  function renderAssets() {
+    document.querySelectorAll('#asset-sub-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.asub === state.assetSubTab));
+
+    let totalAssets = 0, totalDebt = 0;
+    state.accounts.forEach(a => {
+      if (a.archived) return;
+      const cnyVal = a.currency === 'USD' ? a.balance * state.usdRate : a.balance;
+      if (cnyVal >= 0) totalAssets += cnyVal;
+      else totalDebt += Math.abs(cnyVal);
+    });
+    const netAssets = totalAssets - totalDebt;
+    const mask = v => state.hideAssets ? '****' : fmt(v);
+
+    let bodyHtml = `
+      <div class="card">
+        <div class="card-title-row" style="margin-bottom:6px;">
+          <span class="card-sub num-ui" style="font-weight:400;">净资产折合 (CNY · 1 USD = ${state.usdRate.toFixed(2)})</span>
+          <button type="button" class="btn-outline" id="btn-hide-assets" style="height:30px;font-size:12px;padding:0 11px;border-radius:999px;">${state.hideAssets ? '显示金额' : '隐藏金额'}</button>
+        </div>
+        <div class="num" style="font-size:30px;line-height:1.1;">${mask(netAssets)}</div>
+        <div class="asset-hero-grid">
+          <div>
+            <div style="font-size:12px;color:var(--muted);">总资产</div>
+            <div class="num-ui" style="font-size:16px;color:var(--sem-inc);margin-top:2px;">${mask(totalAssets)}</div>
+          </div>
+          <div>
+            <div style="font-size:12px;color:var(--muted);">总负债</div>
+            <div class="num-ui" style="font-size:16px;color:var(--sem-exp);margin-top:2px;">${mask(totalDebt)}</div>
+          </div>
+        </div>
+      </div>`;
+
+    if (state.assetSubTab === 'accounts') {
+      const trendTitle = state.assetTrendMode === 'net' ? '净资产走势 (CNY)' : '总资产走势 (CNY)';
+      const trendVal = state.assetTrendMode === 'net' ? netAssets : totalAssets;
+      bodyHtml += `
+        <div class="card">
+          <div class="card-title-row">
+            <div>
+              <div class="card-title">${trendTitle}</div>
+              <div class="card-sub">当前估值 <strong class="num-ui" style="color:var(--text);">${mask(trendVal)}</strong></div>
+            </div>
+            <div class="seg-pill">
+              <button type="button" class="seg-btn ${state.assetTrendMode === 'net' ? 'active' : ''}" data-tmode="net">净资产</button>
+              <button type="button" class="seg-btn ${state.assetTrendMode === 'total' ? 'active' : ''}" data-tmode="total">总资产</button>
+            </div>
+          </div>
+          <svg viewBox="0 0 320 74" width="100%" height="74" style="display:block;">
+            <defs>
+              <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="currentColor" stop-opacity="0.18"/>
+                <stop offset="100%" stop-color="currentColor" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <g style="color:var(--accent);">
+              <path d="M8,54 C56,48 92,42 138,44 C184,46 218,26 264,20 L312,14 L312,68 L8,68 Z" fill="url(#areaGrad)"/>
+              <path d="M8,54 C56,48 92,42 138,44 C184,46 218,26 264,20 L312,14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+              <circle cx="312" cy="14" r="4" fill="currentColor"/>
+            </g>
+          </svg>
+        </div>`;
+
+      const groups = ['资金', '信用', '投资', '应收', '应付', '已归档'];
+      groups.forEach(g => {
+        const list = state.accounts.filter(a => (g === '已归档' ? a.archived : (!a.archived && a.group === g)));
+        if (list.length === 0) return;
+        bodyHtml += `
+          <div class="group-label">${g}账户</div>
+          <div class="card" style="padding:4px 16px;">
+            ${list.map(a => {
+              const valStr = a.currency === 'USD'
+                ? (state.hideAssets ? '****' : `${fmt(a.balance, '$')} (≈ ${fmt(a.balance * state.usdRate)})`)
+                : mask(a.balance);
+              return `
+                <button type="button" class="acc-row pressable" data-acc-id="${a.id}">
+                  <div>
+                    <div style="font-size:14px;font-weight:600;">${esc(a.name)}</div>
+                    <div style="font-size:12px;color:var(--muted);margin-top:2px;">${a.archived ? '已归档账户' : (a.currency === 'USD' ? '美元原币账户' : `${g} · ${a.currency}`)}</div>
+                  </div>
+                  <div style="display:inline-flex;align-items:center;gap:4px;">
+                    <span class="num-ui" style="font-size:14px;color:${a.balance < 0 ? 'var(--sem-exp)' : 'var(--text)'};">${valStr}</span>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
+                  </div>
+                </button>`;
+            }).join('')}
+          </div>`;
+      });
+    } else if (state.assetSubTab === 'goals') {
+      bodyHtml += state.savingsGoals.map(g => {
+        const pct = Math.min(100, Math.round((g.saved / g.target) * 100));
+        return `
+          <div class="card">
+            <div class="card-title-row">
+              <div>
+                <div class="card-title">${esc(g.name)}</div>
+                <div class="card-sub">虚拟目标进度 · 不重复计入资产总额</div>
+              </div>
+              <span class="chip-soft num">${pct}%</span>
+            </div>
+            <div class="progress-track" style="height:7px;border-radius:999px;margin:4px 0 10px;">
+              <div class="progress-fill" style="width:${pct}%;border-radius:999px;"></div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span class="num" style="font-size:13px;">已存 ${fmt(g.saved)} / 目标 ${fmt(g.target)}</span>
+              <button type="button" class="btn-soft pressable" data-goal-add="${g.id}" style="height:30px;font-size:12px;">存入 ¥500</button>
+            </div>
+          </div>`;
+      }).join('');
+    } else {
+      bodyHtml += state.installments.map(inst => `
+        <div class="card">
+          <div class="card-title-row">
+            <div>
+              <div class="card-title">${esc(inst.title)}</div>
+              <div class="card-sub">扣款账户：${esc(inst.accountName)}</div>
+            </div>
+            <span class="${inst.done ? 'chip-soft' : 'chip-warn'}">${inst.done ? '已结清' : `余 ${inst.remainPeriods} 期`}</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">
+            <span class="num" style="font-size:13px;">每期 ${fmt(inst.perPeriod)} · 剩余 ${fmt(inst.done ? 0 : inst.remainPeriods * inst.perPeriod)}</span>
+            ${inst.done ? '' : `<button type="button" class="btn-outline pressable" data-inst-settle="${inst.id}" style="height:30px;font-size:12px;">提前结清</button>`}
+          </div>
+        </div>`).join('');
+    }
+
+    const scroll = document.getElementById('assets-scroll');
+    scroll.innerHTML = bodyHtml;
+
+    document.getElementById('btn-hide-assets').addEventListener('click', () => {
+      state.hideAssets = !state.hideAssets;
+      saveState();
+      renderAssets();
+    });
+    document.querySelectorAll('[data-tmode]').forEach(b => {
+      b.addEventListener('click', () => {
+        state.assetTrendMode = b.dataset.tmode;
+        saveState();
+        renderAssets();
+      });
+    });
+    document.querySelectorAll('[data-acc-id]').forEach(b => {
+      b.addEventListener('click', () => openAccountDetail(b.dataset.accId));
+    });
+    document.querySelectorAll('[data-goal-add]').forEach(b => {
+      b.addEventListener('click', () => {
+        const g = state.savingsGoals.find(x => x.id === b.dataset.goalAdd);
+        if (g) {
+          g.saved = Math.min(g.target, g.saved + 500);
+          saveState();
+          renderAssets();
+          showToast(`已存入「${g.name}」¥500.00`);
+        }
+      });
+    });
+    document.querySelectorAll('[data-inst-settle]').forEach(b => {
+      b.addEventListener('click', () => {
+        const inst = state.installments.find(x => x.id === b.dataset.instSettle);
+        if (inst) {
+          inst.done = true;
+          inst.remainPeriods = 0;
+          saveState();
+          renderAssets();
+          showToast(`已提前结清「${inst.title}」`);
+        }
+      });
+    });
+  }
+
+  // 渲染 Tab4 我的
+  function renderMine() {
+    const html = `
+      <div class="card">
+        <div class="card-title-row">
+          <div>
+            <div class="card-title">CloudKit 私有库双端同步</div>
+            <div class="card-sub">同步域：ApolloCostZone · ${state.lastSync}</div>
+          </div>
+          <span class="chip-soft">已连接</span>
+        </div>
+        <div class="switch-row" style="padding:8px 0 10px;">
+          <div>
+            <div style="font-size:13px;font-weight:600;">单设备周期记账主锁</div>
+            <div style="font-size:12px;color:var(--muted);">漏期周期仅提醒不静默扣款，防双端重复</div>
+          </div>
+          <button type="button" class="switch-btn ${state.singleDeviceLock ? 'on' : ''}" id="mine-lock-switch"><div class="switch-knob"></div></button>
+        </div>
+        <button type="button" class="btn-soft pressable" id="btn-sync-now" style="width:100%;">立即执行双端增量同步</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title">外观与语义配色</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
+          <button type="button" class="choice-card ${state.theme === 'light' ? 'active' : ''}" id="theme-light-btn">浅色 · 青瓷晴白</button>
+          <button type="button" class="choice-card ${state.theme === 'dark' ? 'active' : ''}" id="theme-dark-btn">深色 · 墨青暗室</button>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:12px;">收支语义色方案（同步 Mac 端偏好）</div>
+        <div class="choice-grid">
+          <button type="button" class="choice-card ${state.colorMode === 0 ? 'active' : ''}" data-cmode="0">
+            <span class="swatch-pair"><span class="swatch-dot" style="background:#D64535;"></span><span class="swatch-dot" style="background:#17874F;"></span></span>
+            <span>红支绿收</span>
+          </button>
+          <button type="button" class="choice-card ${state.colorMode === 1 ? 'active' : ''}" data-cmode="1">
+            <span class="swatch-pair"><span class="swatch-dot" style="background:#17874F;"></span><span class="swatch-dot" style="background:#D64535;"></span></span>
+            <span>绿支红收</span>
+          </button>
+          <button type="button" class="choice-card ${state.colorMode === 2 ? 'active' : ''}" data-cmode="2">
+            <span class="swatch-pair"><span class="swatch-dot" style="background:#D96818;"></span><span class="swatch-dot" style="background:#1D75D6;"></span></span>
+            <span>橙支蓝收</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title-row">
+          <div>
+            <div class="card-title">多币种基准汇率</div>
+            <div class="card-sub">修改后实时联动「资产」美元折合</div>
+          </div>
+          <span class="chip-soft">USD → CNY</span>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <input type="number" step="0.01" min="1" class="input-box num" id="input-usd-rate" value="${state.usdRate.toFixed(2)}" />
+          <button type="button" class="btn-primary pressable" id="btn-save-rate" style="flex-shrink:0;">更新汇率</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">数据维护与导入</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
+          <button type="button" class="btn-outline pressable" id="mine-open-import">CSV / 截图导入</button>
+          <button type="button" class="btn-outline pressable" id="mine-reset-btn">恢复默认数据</button>
+        </div>
+      </div>`;
+
+    const scroll = document.getElementById('mine-scroll');
+    scroll.innerHTML = html;
+
+    document.getElementById('mine-lock-switch').addEventListener('click', () => {
+      state.singleDeviceLock = !state.singleDeviceLock;
+      saveState();
+      renderMine();
+    });
+    document.getElementById('btn-sync-now').addEventListener('click', () => {
+      const now = new Date();
+      state.lastSync = `2026-12-07 ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+      saveState();
+      renderMine();
+      showToast('CloudKit 增量同步完成 · 无冲突');
+    });
+    document.getElementById('theme-light-btn').addEventListener('click', () => {
+      state.theme = 'light'; applyTheme(); saveState(); renderMine();
+    });
+    document.getElementById('theme-dark-btn').addEventListener('click', () => {
+      state.theme = 'dark'; applyTheme(); saveState(); renderMine();
+    });
+    document.querySelectorAll('[data-cmode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.colorMode = Number(btn.dataset.cmode);
+        applyTheme(); saveState(); renderAll();
+        showToast('收支语义配色已切换');
+      });
+    });
+    document.getElementById('btn-save-rate').addEventListener('click', () => {
+      const v = parseFloat(document.getElementById('input-usd-rate').value);
+      if (!isNaN(v) && v > 0) {
+        state.usdRate = v;
+        saveState();
+        renderMine();
+        showToast(`USD 汇率已更新为 ${v.toFixed(2)}`);
+      }
+    });
+    document.getElementById('mine-open-import').addEventListener('click', openImportSheet);
+    document.getElementById('mine-reset-btn').addEventListener('click', resetAllData);
+  }
+
+  function renderAll() {
+    applyTheme();
+    document.querySelectorAll('.tab-item').forEach(t => t.classList.toggle('active', t.dataset.tab === state.activeTab));
+    document.querySelectorAll('.tab-view').forEach(v => v.classList.toggle('active', v.id === `view-${state.activeTab}`));
+    if (state.activeTab === 'ledger') renderLedger();
+    if (state.activeTab === 'stats') renderStats();
+    if (state.activeTab === 'assets') renderAssets();
+    if (state.activeTab === 'mine') renderMine();
+  }
+
+  // 通用抽屉开关
+  const backdrop = document.getElementById('sheet-backdrop');
+  const panel = document.getElementById('sheet-panel');
+  function openSheet(innerHtml) {
+    panel.innerHTML = `<div class="sheet-handle"></div>${innerHtml}`;
+    backdrop.classList.add('open');
+    const closeBtn = panel.querySelector('.sheet-close');
+    if (closeBtn) closeBtn.addEventListener('click', closeSheet);
+  }
+  function closeSheet() { backdrop.classList.remove('open'); }
+  backdrop.addEventListener('click', e => { if (e.target === backdrop) closeSheet(); });
+
+  // 账单详情抽屉（渐进披露净额/退款/汇率/报销/组合付款）
+  function openEntryDetail(id) {
+    const item = state.entries.find(e => e.id === id);
+    if (!item) return;
+    const cat = findCat(item.catId, item.type);
+    const acc = getAcc(item.accountId);
+    const net = netExpense(item);
+
+    let rows = `
+      <div class="detail-kv"><span style="color:var(--muted);">日期</span><span class="num-ui">${item.date}</span></div>
+      <div class="detail-kv"><span style="color:var(--muted);">账户</span><span>${esc(acc.name)}</span></div>`;
+    if (item.type === 'transfer') {
+      const toAcc = getAcc(item.toAccountId);
+      rows += `
+        <div class="detail-kv"><span style="color:var(--muted);">转入账户</span><span>${esc(toAcc.name)}</span></div>
+        <div class="detail-kv"><span style="color:var(--muted);">汇率快照</span><span class="num-ui" style="color:var(--transfer);">${esc(item.rateText || '1:1')}</span></div>`;
+    } else if (item.refunded > 0) {
+      rows += `
+        <div class="detail-kv"><span style="color:var(--muted);">原始支出</span><span class="num-ui">${fmt(item.amount)}</span></div>
+        <div class="detail-kv"><span style="color:var(--muted);">已退回金额</span><span class="num-ui" style="color:var(--sem-inc);">-${fmt(item.refunded)}</span></div>
+        <div class="detail-kv"><span style="color:var(--muted);">净计入支出</span><span class="num-ui" style="font-weight:700;">${fmt(net)}</span></div>`;
+    }
+    if (item.splitDetail) {
+      rows += `<div class="detail-kv"><span style="color:var(--muted);">组合付款拆分</span><span class="num-ui">${esc(item.splitDetail)}</span></div>`;
+    }
+    if (item.reimbStatus && item.reimbStatus !== 'none') {
+      rows += `<div class="detail-kv"><span style="color:var(--muted);">报销状态</span><span class="chip-warn">${item.reimbStatus === 'pending' ? '待报销' : '已核销'}</span></div>`;
+    }
+    if (item.note) {
+      rows += `<div class="detail-kv"><span style="color:var(--muted);">备注</span><span>${esc(item.note)}</span></div>`;
+    }
+
+    const headAmt = item.type === 'expense' ? `-${fmt(net)}` : (item.type === 'income' ? `+${fmt(item.amount)}` : `+${fmt(item.toAmount || item.amount, item.toCurrency === 'USD' ? '$' : '¥')}`);
+    const headCls = item.type === 'expense' ? 'amt-exp' : (item.type === 'income' ? 'amt-inc' : 'amt-trf');
+
+    openSheet(`
+      <div class="sheet-head">
+        <div class="sheet-title">账单详情</div>
+        <button type="button" class="sheet-close">关闭</button>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0 4px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div class="cat-icon" style="background:${cat.bg};color:${cat.fg};">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${cat.svg}</svg>
+          </div>
+          <div>
+            <div style="font-size:16px;font-weight:700;">${esc(item.title)}</div>
+            <div style="font-size:12px;color:var(--muted);">${cat.name}</div>
+          </div>
+        </div>
+        <div class="num ${headCls}" style="font-size:22px;">${headAmt}</div>
+      </div>
+      <div style="background:var(--elev);border-radius:14px;padding:2px 14px;">${rows}</div>
+      <div style="display:flex;gap:8px;margin-top:4px;">
+        ${item.type === 'expense' ? `<button type="button" class="btn-soft pressable" id="det-refund" style="flex:1;">发起退款</button>` : ''}
+        <button type="button" class="btn-outline pressable" id="det-edit" style="flex:1;">编辑</button>
+        <button type="button" class="btn-outline pressable" id="det-del" style="flex:1;color:var(--danger);">删除</button>
+      </div>`);
+
+    const rBtn = document.getElementById('det-refund');
+    if (rBtn) rBtn.addEventListener('click', () => openRefundModal(item.id));
+    document.getElementById('det-edit').addEventListener('click', () => { closeSheet(); openEditFromRecord(item.id); });
+    document.getElementById('det-del').addEventListener('click', () => { closeSheet(); deleteEntry(item.id); });
+  }
+
+  // R03 超额退款拦截抽屉
+  function openRefundModal(id) {
+    const item = state.entries.find(e => e.id === id);
+    if (!item || item.type !== 'expense') return showToast('仅支出账单支持退款');
+    const remain = netExpense(item);
+    openSheet(`
+      <div class="sheet-head">
+        <div class="sheet-title">记录退款 · ${esc(item.title)}</div>
+        <button type="button" class="sheet-close">取消</button>
+      </div>
+      <div style="font-size:13px;color:var(--muted);">当前剩余可退净额：<strong class="num" style="color:var(--text);">${fmt(remain)}</strong>（已退 ${fmt(item.refunded || 0)}）</div>
+      <input type="number" step="0.01" class="input-box num" id="refund-input" value="${remain.toFixed(2)}" />
+      <div id="refund-err" style="font-size:12px;color:var(--danger);display:none;"></div>
+      <button type="button" class="btn-primary pressable" id="refund-confirm">确认退回</button>`);
+
+    document.getElementById('refund-confirm').addEventListener('click', () => {
+      const val = parseFloat(document.getElementById('refund-input').value);
+      const err = document.getElementById('refund-err');
+      if (isNaN(val) || val <= 0) {
+        err.textContent = '请输入大于 0 的退款金额'; err.style.display = 'block'; return;
+      }
+      if (val > remain + 0.001) {
+        err.textContent = `退款金额不可超过剩余净额 ${fmt(remain)}`; err.style.display = 'block'; return;
+      }
+      item.refunded = Number((Number(item.refunded || 0) + val).toFixed(2));
+      saveState(); closeSheet(); renderLedger();
+      showToast(`已退回 ${fmt(val)}，净额更新为 ${fmt(netExpense(item))}`);
+    });
+  }
+
+  // 待办与报销中心（R13 + R05 + R07）
+  function openTodoSheet() {
+    const pendingReimb = state.entries.filter(e => e.reimbStatus === 'pending');
+    const recHtml = state.recurringOverdue.length === 0
+      ? `<div style="font-size:13px;color:var(--muted);padding:8px 0;">暂无待确认的漏期周期账单</div>`
+      : state.recurringOverdue.map(r => `
+          <div style="background:var(--elev);border-radius:14px;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div>
+              <div style="font-size:14px;font-weight:600;">${esc(r.title)}</div>
+              <div style="font-size:12px;color:var(--muted);">应记日 ${r.dueDate} · <span class="num">-${fmt(r.amount)}</span></div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn-outline" data-rec-skip="${r.id}" style="height:30px;padding:0 10px;">跳过</button>
+              <button type="button" class="btn-primary" data-rec-ok="${r.id}" style="height:30px;padding:0 12px;font-size:12px;">确认</button>
+            </div>
+          </div>`).join('');
+
+    const reimbHtml = pendingReimb.length === 0
+      ? `<div style="font-size:13px;color:var(--muted);padding:8px 0;">暂无待报销账单</div>`
+      : pendingReimb.map(e => {
+          const isOtherBook = e.bookId !== state.activeBookId;
+          const bName = getBook(e.bookId).name;
+          return `
+            <div style="background:var(--elev);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                  <div style="font-size:14px;font-weight:600;">${esc(e.title)}</div>
+                  <div style="font-size:12px;color:var(--muted);">${esc(bName)} · ${e.date}</div>
+                </div>
+                <span class="num" style="font-size:15px;color:var(--sem-exp);">${fmt(netExpense(e))}</span>
+              </div>
+              ${isOtherBook
+                ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                    <span style="font-size:12px;color:var(--warn);">属其他账本（当前只读）</span>
+                    <button type="button" class="btn-soft" data-switch-book="${e.bookId}" style="height:28px;font-size:11px;">切至该账本</button>
+                  </div>`
+                : `<div style="display:flex;gap:8px;">
+                    <button type="button" class="btn-outline" data-reimb-short="${e.id}" style="flex:1;height:32px;">部分实收 80%</button>
+                    <button type="button" class="btn-primary" data-reimb-full="${e.id}" style="flex:1;height:32px;font-size:12px;">全额核销</button>
+                  </div>`}
+            </div>`;
+        }).join('');
+
+    openSheet(`
+      <div class="sheet-head">
+        <div class="sheet-title">待办与报销中心</div>
+        <button type="button" class="sheet-close">关闭</button>
+      </div>
+      <div style="font-size:13px;font-weight:700;">漏期周期确认（不静默自动入账）</div>
+      ${recHtml}
+      <div style="font-size:13px;font-weight:700;margin-top:4px;">待报销核销</div>
+      ${reimbHtml}`);
+
+    panel.querySelectorAll('[data-rec-ok]').forEach(b => {
+      b.addEventListener('click', () => {
+        const r = state.recurringOverdue.find(x => x.id === b.dataset.recOk);
+        if (!r) return;
+        const newId = 'tx_' + Date.now();
+        state.entries.unshift({ id: newId, bookId: 'book_main', date: '2026-12-07', type: 'expense', catId: r.catId, title: r.title, accountId: r.accountId, amount: r.amount, refunded: 0, refunds: [], reimbStatus: 'none', reimbursed: 0, note: `补记周期 ${r.dueDate}` });
+        state.recurringOverdue = state.recurringOverdue.filter(x => x.id !== r.id);
+        state.flashTxId = newId;
+        saveState(); openTodoSheet(); renderLedger();
+        showToast(`已确认入账：${r.title}`);
+      });
+    });
+    panel.querySelectorAll('[data-rec-skip]').forEach(b => {
+      b.addEventListener('click', () => {
+        state.recurringOverdue = state.recurringOverdue.filter(x => x.id !== b.dataset.recSkip);
+        saveState(); openTodoSheet(); renderLedger();
+        showToast('已跳过本期提醒');
+      });
+    });
+    panel.querySelectorAll('[data-switch-book]').forEach(b => {
+      b.addEventListener('click', () => {
+        state.activeBookId = b.dataset.switchBook;
+        saveState(); closeSheet(); renderAll();
+        showToast(`已切换至「${getBook().name}」`);
+      });
+    });
+    panel.querySelectorAll('[data-reimb-full]').forEach(b => {
+      b.addEventListener('click', () => {
+        const e = state.entries.find(x => x.id === b.dataset.reimbFull);
+        if (e) { e.reimbStatus = 'done'; e.reimbursed = netExpense(e); saveState(); openTodoSheet(); renderAll(); showToast('已完成全额报销核销'); }
+      });
+    });
+    panel.querySelectorAll('[data-reimb-short]').forEach(b => {
+      b.addEventListener('click', () => {
+        const e = state.entries.find(x => x.id === b.dataset.reimbShort);
+        if (e) { e.reimbStatus = 'done'; e.reimbursed = Number((netExpense(e) * 0.8).toFixed(2)); e.note = (e.note || '') + ' (部分到账80%，差额记损耗)'; saveState(); openTodoSheet(); renderAll(); showToast('已按实收结清，差额转损耗'); }
+      });
+    });
+  }
+
+  // 多账本切换抽屉
+  document.getElementById('btn-book-picker').addEventListener('click', () => {
+    openSheet(`
+      <div class="sheet-head">
+        <div class="sheet-title">切换账本</div>
+        <button type="button" class="sheet-close">关闭</button>
+      </div>
+      ${state.books.map(b => `
+        <button type="button" class="acc-row pressable" data-pick-book="${b.id}">
+          <div>
+            <div style="font-size:14px;font-weight:600;">${esc(b.name)} ${b.archived ? '<span class="chip-warn">已归档</span>' : ''}</div>
+            <div style="font-size:12px;color:var(--muted);">月预算 ${fmt(b.budget)} · ${b.currency}</div>
+          </div>
+          ${b.id === state.activeBookId ? '<span class="chip-soft">当前使用</span>' : ''}
+        </button>`).join('')}`);
+    panel.querySelectorAll('[data-pick-book]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeBookId = btn.dataset.pickBook;
+        saveState(); closeSheet(); renderAll();
+        showToast(`已切换至「${getBook().name}」`);
+      });
+    });
+  });
+
+  // 月份切换抽屉
+  document.getElementById('btn-month-picker').addEventListener('click', () => {
+    const months = ['2026-12', '2026-11', '2026-10'];
+    openSheet(`
+      <div class="sheet-head">
+        <div class="sheet-title">选择月份</div>
+        <button type="button" class="sheet-close">关闭</button>
+      </div>
+      ${months.map(m => {
+        const p = m.split('-');
+        return `<button type="button" class="acc-row pressable" data-pick-month="${m}">
+          <span style="font-size:14px;font-weight:600;">${p[0]}年${Number(p[1])}月</span>
+          ${m === state.month ? '<span class="chip-soft">当前</span>' : ''}
+        </button>`;
+      }).join('')}`);
+    panel.querySelectorAll('[data-pick-month]').forEach(btn => {
+      btn.addEventListener('click', () => { state.month = btn.dataset.pickMonth; saveState(); closeSheet(); renderLedger(); });
+    });
+  });
+
+  // 预算调整抽屉
+  function openBudgetSheet() {
+    const book = getBook();
+    openSheet(`
+      <div class="sheet-head">
+        <div class="sheet-title">设置月预算 · ${esc(book.name)}</div>
+        <button type="button" class="sheet-close">取消</button>
+      </div>
+      <input type="number" step="100" class="input-box num" id="budget-input" value="${book.budget}" />
+      <button type="button" class="btn-primary pressable" id="budget-save">保存预算</button>`);
+    document.getElementById('budget-save').addEventListener('click', () => {
+      const v = parseFloat(document.getElementById('budget-input').value);
+      if (!isNaN(v) && v >= 0) {
+        book.budget = v; saveState(); closeSheet(); renderAll(); showToast(`月预算已调整为 ${fmt(v)}`);
+      }
+    });
+  }
+  document.getElementById('btn-budget-card').addEventListener('click', openBudgetSheet);
+  document.getElementById('btn-todo-banner').addEventListener('click', openTodoSheet);
+
+  // 搜索抽屉
+  document.getElementById('btn-search').addEventListener('click', () => {
+    let filterType = 'all', q = '';
+    function renderSearchResults() {
+      const rows = state.entries.filter(e => {
+        if (filterType === 'reimb' && e.reimbStatus !== 'pending') return false;
+        if (filterType === 'refund' && !(e.refunded > 0)) return false;
+        if (filterType === 'fx' && e.type !== 'transfer') return false;
+        if (q && !(e.title.includes(q) || (e.note || '').includes(q))) return false;
+        return true;
+      });
+      const listEl = document.getElementById('search-results');
+      if (!listEl) return;
+      listEl.innerHTML = rows.length === 0
+        ? `<div style="text-align:center;padding:24px 0;color:var(--muted);">未找到匹配账单</div>`
+        : rows.map(r => `<button type="button" class="acc-row" data-s-id="${r.id}">
+            <div><div style="font-size:14px;font-weight:600;">${esc(r.title)}</div><div style="font-size:12px;color:var(--muted);">${r.date} · ${esc(getBook(r.bookId).name)}</div></div>
+            <span class="num" style="font-size:14px;">${r.type === 'income' ? '+' : '-'}${fmt(netExpense(r))}</span>
+          </button>`).join('');
+      listEl.querySelectorAll('[data-s-id]').forEach(b => b.addEventListener('click', () => openEntryDetail(b.dataset.sId)));
+    }
+    openSheet(`
+      <div class="sheet-head">
+        <div class="sheet-title">搜索全部账本</div>
+        <button type="button" class="sheet-close">关闭</button>
+      </div>
+      <input type="text" class="input-box" id="search-input" placeholder="输入标题或备注关键词..." />
+      <div style="display:flex;gap:6px;flex-wrap:wrap;" id="search-filters">
+        <button type="button" class="pill-select active" data-sf="all">全部</button>
+        <button type="button" class="pill-select" data-sf="reimb">待报销</button>
+        <button type="button" class="pill-select" data-sf="refund">有退款</button>
+        <button type="button" class="pill-select" data-sf="fx">跨币转账</button>
+      </div>
+      <div id="search-results"></div>`);
+    renderSearchResults();
+    document.getElementById('search-input').addEventListener('input', e => { q = e.target.value.trim(); renderSearchResults(); });
+    panel.querySelectorAll('[data-sf]').forEach(b => {
+      b.addEventListener('click', () => {
+        panel.querySelectorAll('[data-sf]').forEach(x => x.classList.remove('active'));
+        b.classList.add('active'); filterType = b.dataset.sf; renderSearchResults();
+      });
+    });
+  });
+
+  // CSV / 截图 OCR 导入抽屉（R12 + 快捷预填）
+  function openImportSheet() {
+    openSheet(`
+      <div class="sheet-head">
+        <div class="sheet-title">账单导入与识别</div>
+        <button type="button" class="sheet-close">关闭</button>
+      </div>
+      <div style="background:var(--elev);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:14px;font-weight:600;">微信账单 CSV 智能去重导入</div>
+        <div style="font-size:12px;color:var(--muted);">自动兼容 LF/CRLF 换行并按流水号跳过已重叠记录</div>
+        <button type="button" class="btn-primary pressable" id="btn-sim-csv">导入 12 月账单（跳过 4 笔重复）</button>
+      </div>
+      <div style="background:var(--elev);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:14px;font-weight:600;">消费截图 OCR 自动预填</div>
+        <div style="font-size:12px;color:var(--muted);">识别商户、金额与付款方式后直接调起记一笔核对</div>
+        <button type="button" class="btn-soft pressable" id="btn-sim-ocr">识别「星巴克 ¥38.00」并记账</button>
+      </div>`);
+    document.getElementById('btn-sim-csv').addEventListener('click', () => {
+      const id = 'tx_' + Date.now();
+      state.entries.unshift({ id, bookId: 'book_main', date: '2026-12-07', type: 'expense', catId: 'shop', title: '超市生鲜采购', accountId: 'acc_cmb', amount: 45.80, refunded: 0, refunds: [], reimbStatus: 'none', reimbursed: 0, note: 'CSV 导入（自动跳过4笔重叠）' });
+      state.flashTxId = id;
+      saveState(); closeSheet(); state.activeTab = 'ledger'; renderAll();
+      showToast('CSV 导入成功：新增 1 笔，跳过 4 笔重叠');
+    });
+    document.getElementById('btn-sim-ocr').addEventListener('click', () => {
+      closeSheet();
+      openRecordSheet({ type: 'expense', catId: 'drink', expr: '38', note: '星巴克臻选（OCR识别）' });
+    });
+  }
+  document.getElementById('btn-import').addEventListener('click', openImportSheet);
+
+  // 分类下钻抽屉（R11）
+  function openCatDrill(catId) {
+    const cat = findCat(catId, 'expense');
+    const items = state.entries.filter(e => e.catId === catId && e.type === 'expense');
+    openSheet(`
+      <div class="sheet-head">
+        <div class="sheet-title">${cat.name} · 净额明细</div>
+        <button type="button" class="sheet-close">关闭</button>
+      </div>
+      ${items.map(e => `
+        <div class="detail-kv">
+          <div><div style="font-weight:600;">${esc(e.title)}</div><div style="font-size:12px;color:var(--muted);">${e.date}${e.refunded > 0 ? ` · 原${fmt(e.amount)} 退${fmt(e.refunded)}` : ''}</div></div>
+          <span class="num" style="font-size:15px;">-${fmt(netExpense(e))}</span>
+        </div>`).join('')}`);
+  }
+
+  // 账户明细与 R04 美元本币 / R08 归档恢复
+  function openAccountDetail(accId) {
+    const acc = getAcc(accId);
+    if (acc.archived) {
+      openSheet(`
+        <div class="sheet-head">
+          <div class="sheet-title">已归档账户 · ${esc(acc.name)}</div>
+          <button type="button" class="sheet-close">取消</button>
+        </div>
+        <div style="font-size:13px;color:var(--muted);">当前余额 <strong class="num">${fmt(acc.balance)}</strong>，恢复后将重新纳入总资产与净资产统计。</div>
+        <button type="button" class="btn-primary pressable" id="btn-unarchive-acc">恢复为活跃资金账户</button>`);
+      document.getElementById('btn-unarchive-acc').addEventListener('click', () => {
+        acc.archived = false; acc.group = '资金';
+        saveState(); closeSheet(); renderAssets();
+        showToast(`已恢复「${acc.name}」计入净资产`);
+      });
+      return;
+    }
+
+    const rel = state.entries.filter(e => e.accountId === accId || e.toAccountId === accId);
+    openSheet(`
+      <div class="sheet-head">
+        <div class="sheet-title">${esc(acc.name)} (${acc.currency})</div>
+        <button type="button" class="sheet-close">关闭</button>
+      </div>
+      <div style="background:var(--elev);border-radius:14px;padding:12px 14px;">
+        <div style="font-size:12px;color:var(--muted);">账户本币余额</div>
+        <div class="num" style="font-size:24px;margin-top:2px;">${fmt(acc.balance, acc.currency === 'USD' ? '$' : '¥')}</div>
+      </div>
+      ${rel.length === 0 ? `<div style="font-size:13px;color:var(--muted);padding:10px 0;">暂无关联流水</div>` : rel.map(r => {
+        const isTo = r.toAccountId === accId;
+        const disp = acc.currency === 'USD' && isTo ? `+$${Number(r.toAmount || 0).toFixed(2)}` : (r.type === 'income' ? `+${fmt(r.amount)}` : `-${fmt(netExpense(r))}`);
+        return `<div class="detail-kv">
+          <div><div style="font-weight:600;">${esc(r.title)}</div><div style="font-size:12px;color:var(--muted);">${r.date}${r.rateText ? ' · ' + esc(r.rateText) : ''}</div></div>
+          <span class="num" style="font-size:14px;color:${isTo || r.type === 'income' ? 'var(--sem-inc)' : 'var(--sem-exp)'};">${disp}</span>
+        </div>`;
+      }).join('')}`);
+  }
+
+  // 3 秒记一笔全屏抽屉逻辑
+  const recOverlay = document.getElementById('record-overlay');
+  let recState = {
+    editId: null,
+    type: 'expense',
+    catId: 'food',
+    accountId: 'acc_cmb',
+    toAccountId: 'acc_usd',
+    date: '2026-12-07',
+    expr: '0',
+    reimb: false,
+    split: false,
+    hasAttach: false
+  };
+
+  function evalExpr(expr) {
+    const clean = expr.replace(/[^0-9+\-.]/g, '');
+    if (!clean) return 0;
+    const tokens = clean.match(/[+-]?[0-9]*\.?[0-9]+/g);
+    if (!tokens) return 0;
+    return tokens.reduce((s, t) => s + parseFloat(t || 0), 0);
+  }
+
+  function renderRecordBody() {
+    document.querySelectorAll('#rec-type-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.rtype === recState.type));
+    const area = document.getElementById('rec-cats-area');
+    if (recState.type === 'transfer') {
+      const activeAccs = state.accounts.filter(a => !a.archived);
+      const sameErr = recState.accountId === recState.toAccountId;
+      area.innerHTML = `
+        <div class="trf-panel">
+          <div class="trf-box">
+            <div style="font-size:12px;font-weight:600;color:var(--muted);">转出账户</div>
+            <div class="trf-pills">
+              ${activeAccs.slice(0, 4).map(a => `<button type="button" class="pill-select ${recState.accountId === a.id ? 'active' : ''}" data-from-acc="${a.id}">${esc(a.name)}</button>`).join('')}
+            </div>
+          </div>
+          <div class="trf-box">
+            <div style="font-size:12px;font-weight:600;color:var(--muted);">转入账户</div>
+            <div class="trf-pills">
+              ${activeAccs.slice(0, 4).map(a => `<button type="button" class="pill-select ${recState.toAccountId === a.id ? 'active' : ''}" data-to-acc="${a.id}">${esc(a.name)}</button>`).join('')}
+            </div>
+          </div>
+          ${sameErr ? `<div style="font-size:12px;color:var(--danger);font-weight:600;padding:0 4px;">转出与转入账户不能相同</div>` : ''}
+        </div>
+        <div class="rec-amount-hero">
+          <div class="rec-hero-left">
+            <div class="cat-icon" style="background:${CATEGORIES.transfer.bg};color:${CATEGORIES.transfer.fg};">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${CATEGORIES.transfer.svg}</svg>
+            </div>
+            <div>
+              <div style="font-size:14px;font-weight:600;">内部转账</div>
+              <div style="font-size:11px;color:var(--muted);">不计入收支</div>
+            </div>
+          </div>
+          <div class="rec-amount-box">
+            <div class="rec-expr num" id="rec-expr">0.00</div>
+            <div class="rec-eval-hint num-ui" id="rec-eval-hint">CNY</div>
+          </div>
+        </div>`;
+      area.querySelectorAll('[data-from-acc]').forEach(b => b.addEventListener('click', () => { recState.accountId = b.dataset.fromAcc; renderRecordBody(); renderRecordDock(); }));
+      area.querySelectorAll('[data-to-acc]').forEach(b => b.addEventListener('click', () => { recState.toAccountId = b.dataset.toAcc; renderRecordBody(); renderRecordDock(); }));
+    } else {
+      const list = CATEGORIES[recState.type];
+      if (!list.some(c => c.id === recState.catId)) recState.catId = list[0].id;
+      const curCat = findCat(recState.catId, recState.type);
+      area.innerHTML = `<div class="cat-grid">
+        ${list.map(c => `
+          <button type="button" class="cat-cell ${recState.catId === c.id ? 'active' : ''}" data-pick-cat="${c.id}">
+            <div class="cat-circle" style="background:${c.bg};color:${c.fg};">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${c.svg}</svg>
+            </div>
+            <span class="cat-cell-name">${c.name}</span>
+          </button>`).join('')}
+      </div>
+      <div class="rec-amount-hero">
+        <div class="rec-hero-left">
+          <div class="cat-icon" style="background:${curCat.bg};color:${curCat.fg};">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${curCat.svg}</svg>
+          </div>
+          <div>
+            <div style="font-size:14px;font-weight:600;">${curCat.name}</div>
+            <div style="font-size:11px;color:var(--muted);">${recState.type === 'expense' ? '支出' : '收入'}</div>
+          </div>
+        </div>
+        <div class="rec-amount-box">
+          <div class="rec-expr num" id="rec-expr">0.00</div>
+          <div class="rec-eval-hint num-ui" id="rec-eval-hint">CNY</div>
+        </div>
+      </div>`;
+      area.querySelectorAll('[data-pick-cat]').forEach(b => b.addEventListener('click', () => { recState.catId = b.dataset.pickCat; renderRecordBody(); }));
+    }
+    renderRecordDock();
+  }
+
+  function renderRecordDock() {
+    document.getElementById('chip-rec-account').textContent = getAcc(recState.accountId).name;
+    document.getElementById('chip-rec-date').textContent = recState.date === '2026-12-07' ? '今天 12-07' : recState.date.slice(5);
+    document.getElementById('rec-reimb-switch').classList.toggle('on', recState.reimb);
+    document.getElementById('rec-split-switch').classList.toggle('on', recState.split);
+    document.getElementById('rec-attach-label').textContent = recState.hasAttach ? '凭证附件：小票_1207.jpg' : '凭证附件：未添加';
+
+    const exprText = recState.expr === '0' ? '0.00' : recState.expr;
+    document.getElementById('rec-expr').textContent = exprText;
+    const val = evalExpr(recState.expr);
+    const hint = document.getElementById('rec-eval-hint');
+    if (/[+-]/.test(recState.expr) && recState.expr.length > 1) {
+      hint.textContent = `= ¥${val.toFixed(2)}`;
+    } else if (recState.type === 'transfer' && getAcc(recState.toAccountId).currency === 'USD') {
+      hint.textContent = `≈ $${(val / state.usdRate).toFixed(2)} USD`;
+    } else {
+      hint.textContent = getAcc(recState.accountId).currency;
+    }
+    document.getElementById('rec-error').classList.remove('show');
+  }
+
+  function openRecordSheet(preset = {}) {
+    recState = {
+      editId: preset.editId || null,
+      type: preset.type || 'expense',
+      catId: preset.catId || 'food',
+      accountId: preset.accountId || 'acc_cmb',
+      toAccountId: preset.toAccountId || 'acc_usd',
+      date: preset.date || '2026-12-07',
+      expr: preset.expr ? String(preset.expr) : '0',
+      reimb: Boolean(preset.reimb),
+      split: Boolean(preset.split),
+      hasAttach: false
+    };
+    document.getElementById('rec-note').value = preset.note || '';
+    document.getElementById('rec-more-box').classList.remove('open');
+    recOverlay.classList.add('open');
+    renderRecordBody();
+  }
+
+  function openEditFromRecord(id) {
+    const e = state.entries.find(x => x.id === id);
+    if (!e) return;
+    openRecordSheet({
+      editId: e.id,
+      type: e.type,
+      catId: e.catId,
+      accountId: e.accountId,
+      toAccountId: e.toAccountId || 'acc_usd',
+      date: e.date,
+      expr: String(e.amount),
+      reimb: e.reimbStatus === 'pending',
+      note: e.title
+    });
+  }
+
+  function closeRecordSheet() { recOverlay.classList.remove('open'); }
+  document.getElementById('btn-rec-close').addEventListener('click', closeRecordSheet);
+
+  document.querySelectorAll('#rec-type-seg .seg-btn').forEach(b => {
+    b.addEventListener('click', () => { recState.type = b.dataset.rtype; renderRecordBody(); });
+  });
+
+  document.getElementById('chip-rec-account').addEventListener('click', () => {
+    const pool = ['acc_cmb', 'acc_cash', 'acc_credit', 'acc_usd'];
+    const idx = pool.indexOf(recState.accountId);
+    recState.accountId = pool[(idx + 1) % pool.length];
+    renderRecordDock();
+  });
+  document.getElementById('chip-rec-date').addEventListener('click', () => {
+    recState.date = recState.date === '2026-12-07' ? '2026-12-06' : '2026-12-07';
+    renderRecordDock();
+  });
+  document.getElementById('chip-rec-more').addEventListener('click', () => {
+    document.getElementById('rec-more-box').classList.toggle('open');
+  });
+  document.getElementById('rec-reimb-switch').addEventListener('click', () => { recState.reimb = !recState.reimb; renderRecordDock(); });
+  document.getElementById('rec-split-switch').addEventListener('click', () => { recState.split = !recState.split; renderRecordDock(); });
+  document.getElementById('rec-attach-btn').addEventListener('click', () => { recState.hasAttach = !recState.hasAttach; renderRecordDock(); });
+
+  // 键盘输入
+  document.querySelectorAll('.keypad .key[data-key]').forEach(k => {
+    k.addEventListener('click', () => {
+      const key = k.dataset.key;
+      if (key === 'back') {
+        recState.expr = recState.expr.length <= 1 ? '0' : recState.expr.slice(0, -1);
+      } else if (key === '+' || key === '-') {
+        if (!/[+-]$/.test(recState.expr)) recState.expr += key;
+      } else if (key === '.') {
+        const lastNum = recState.expr.split(/[+-]/).pop();
+        if (!lastNum.includes('.')) recState.expr += '.';
+      } else {
+        recState.expr = recState.expr === '0' ? key : (recState.expr.length < 14 ? recState.expr + key : recState.expr);
+      }
+      renderRecordDock();
+    });
+  });
+
+  function commitRecord(keepOpen) {
+    const val = Number(evalExpr(recState.expr).toFixed(2));
+    const errEl = document.getElementById('rec-error');
+    if (isNaN(val) || val <= 0) {
+      errEl.textContent = '请输入大于 0 的金额';
+      errEl.classList.add('show');
+      return;
+    }
+    if (recState.type === 'transfer' && recState.accountId === recState.toAccountId) {
+      errEl.textContent = '转出与转入账户不能相同';
+      errEl.classList.add('show');
+      return;
+    }
+
+    const cat = findCat(recState.catId, recState.type);
+    const noteVal = document.getElementById('rec-note').value.trim();
+    const title = noteVal || cat.name;
+
+    if (recState.editId) {
+      const target = state.entries.find(e => e.id === recState.editId);
+      if (target) {
+        target.type = recState.type;
+        target.catId = recState.catId;
+        target.accountId = recState.accountId;
+        target.toAccountId = recState.toAccountId;
+        target.date = recState.date;
+        target.amount = val;
+        target.title = title;
+        target.reimbStatus = recState.reimb ? 'pending' : 'none';
+      }
+      state.flashTxId = recState.editId;
+      saveState(); closeRecordSheet(); state.activeTab = 'ledger'; renderAll();
+      showToast(`已更新：${cat.name} ${fmt(val)}`);
+      return;
+    }
+
+    const newId = 'tx_' + Date.now();
+    const isUsd = recState.type === 'transfer' && getAcc(recState.toAccountId).currency === 'USD';
+    state.entries.unshift({
+      id: newId,
+      bookId: state.activeBookId,
+      date: recState.date,
+      type: recState.type,
+      catId: recState.type === 'transfer' ? 'fx' : recState.catId,
+      title: recState.type === 'transfer' ? `转入${getAcc(recState.toAccountId).name}` : title,
+      accountId: recState.accountId,
+      toAccountId: recState.type === 'transfer' ? recState.toAccountId : undefined,
+      amount: val,
+      toAmount: isUsd ? Number((val / state.usdRate).toFixed(2)) : val,
+      toCurrency: isUsd ? 'USD' : 'CNY',
+      rateText: isUsd ? `来自 ¥${val.toFixed(2)} @ ${state.usdRate.toFixed(2)}` : undefined,
+      splitDetail: recState.split ? `${getAcc(recState.accountId).name} ¥${(val * 0.6).toFixed(2)} + 现金钱包 ¥${(val * 0.4).toFixed(2)}` : undefined,
+      refunded: 0,
+      refunds: [],
+      reimbStatus: recState.reimb ? 'pending' : 'none',
+      reimbursed: 0,
+      note: recState.hasAttach ? '含小票附件' : ''
+    });
+    state.flashTxId = newId;
+    saveState();
+
+    if (keepOpen) {
+      recState.expr = '0';
+      document.getElementById('rec-note').value = '';
+      renderRecordDock();
+      renderLedger();
+      showToast(`已入账：${cat.name} ${fmt(val)}，请记下一笔`);
+    } else {
+      closeRecordSheet();
+      state.activeTab = 'ledger';
+      renderAll();
+      showToast(`已入账：${cat.name} ${fmt(val)}`);
+    }
+  }
+
+  document.getElementById('btn-save-close').addEventListener('click', () => commitRecord(false));
+  document.getElementById('btn-save-more').addEventListener('click', () => commitRecord(true));
+
+  // 快捷模板抽屉（长按 + 或点模板）
+  function openTemplateSheet() {
+    const tpls = [
+      { name: '通勤地铁', type: 'expense', catId: 'transit', expr: '6', note: '早高峰地铁' },
+      { name: '工作午餐', type: 'expense', catId: 'food', expr: '32', note: '工作简餐' },
+      { name: '精品美式', type: 'expense', catId: 'drink', expr: '26', note: '冰美式' }
+    ];
+    openSheet(`
+      <div class="sheet-head">
+        <div class="sheet-title">快捷记账模板与导入</div>
+        <button type="button" class="sheet-close">关闭</button>
+      </div>
+      ${tpls.map((t, i) => `
+        <button type="button" class="acc-row pressable" data-tpl="${i}">
+          <div><div style="font-size:14px;font-weight:600;">${t.name}</div><div style="font-size:12px;color:var(--muted);">${t.note}</div></div>
+          <span class="num" style="font-size:15px;">¥${t.expr}.00</span>
+        </button>`).join('')}
+      <button type="button" class="btn-soft pressable" id="tpl-go-import" style="width:100%;">前往微信 CSV / 截图识别导入</button>`);
+    panel.querySelectorAll('[data-tpl]').forEach(b => {
+      b.addEventListener('click', () => {
+        const t = tpls[Number(b.dataset.tpl)];
+        closeSheet();
+        openRecordSheet(t);
+      });
+    });
+    document.getElementById('tpl-go-import').addEventListener('click', openImportSheet);
+  }
+  document.getElementById('btn-rec-templates').addEventListener('click', openTemplateSheet);
+
+  // 底部 5 栏导航 + 居中 + 短按/长按
+  document.querySelectorAll('.tab-item').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.activeTab = btn.dataset.tab;
+      saveState();
+      renderAll();
+    });
+  });
+
+  const fab = document.getElementById('fab-add');
+  let pressTimer = null, longFired = false;
+  fab.addEventListener('pointerdown', () => {
+    longFired = false;
+    pressTimer = setTimeout(() => { longFired = true; openTemplateSheet(); }, 460);
+  });
+  fab.addEventListener('pointerup', () => clearTimeout(pressTimer));
+  fab.addEventListener('pointercancel', () => clearTimeout(pressTimer));
+  fab.addEventListener('click', () => { if (!longFired) openRecordSheet(); });
+
+  // 统计分段 & 资产分段
+  document.querySelectorAll('#stats-period-seg .seg-btn').forEach(b => {
+    b.addEventListener('click', () => { state.statsPeriod = b.dataset.period; saveState(); renderStats(); });
+  });
+  document.querySelectorAll('#asset-sub-seg .seg-btn').forEach(b => {
+    b.addEventListener('click', () => { state.assetSubTab = b.dataset.asub; saveState(); renderAssets(); });
+  });
+
+  // 外部壳切换按钮与重置
+  function resetAllData() {
+    state = defaultState();
+    saveState();
+    renderAll();
+    showToast('已恢复初始演示数据');
+  }
+  document.getElementById('outer-theme-btn').addEventListener('click', () => {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    saveState(); renderAll();
+  });
+  document.getElementById('outer-reset-btn').addEventListener('click', resetAllData);
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

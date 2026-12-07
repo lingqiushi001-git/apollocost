@@ -9,7 +9,7 @@ date: 2026-12-07
 
 # ApolloCost（macOS 原生记账应用）
 
-**ApolloCost** 是一套以 Swift / SwiftUI 打造的原生 macOS 个人记账与财务管理应用。本项目现已正式结束“原版 1:1 复刻刷屏回归”阶段，冻结为 **`v0.9-baseline` 产品基线**（97 个 Swift 源码文件，约 49,561 行代码，数据模型 Schema v44），全面转向**自主产品设计与研发**。
+**ApolloCost** 是一套以 Swift / SwiftUI 打造的原生 macOS 个人记账与财务管理应用。本项目现已正式结束“原版 1:1 复刻刷屏回归”阶段，冻结为 **`v0.9-baseline` 产品基线**（96 个 Swift 源码文件，49,561 行代码，数据模型 Schema v44），全面转向 **1.0 自主双端研发（Mac + iOS 全量对等 + CloudKit 同步）**。
 
 ---
 
@@ -20,6 +20,10 @@ date: 2026-12-07
 | [prototype/](file:///Users/apollo/Workspace/apps/Apollo-Cost/prototype) | 唯一活跃主干源码（已升格自 `same-day-cutoff-fix-20261206` 修复版），含 `Sources/`、`Resources/`、`scripts/` | 是 |
 | [fixtures/synthetic/](file:///Users/apollo/Workspace/apps/Apollo-Cost/fixtures/synthetic) | 5 个纯合成测试夹具（同日开户跨币快照、微信/模板 CSV、XLSX、识别测试图） | 是 |
 | [PRODUCT_RULES_DECISION_LIST.md](file:///Users/apollo/Workspace/apps/Apollo-Cost/PRODUCT_RULES_DECISION_LIST.md) | 转向 1.0 自主设计的待拍板财务与产品规则清单（17 项决策 + `0ee632` 实机摸底指南） | 是 |
+| [docs/v1.0/APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](file:///Users/apollo/Workspace/apps/Apollo-Cost/docs/v1.0/APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md) | ApolloCost 1.0 产品需求、六大核心业务流程与双端架构蓝图 | 是 |
+| [docs/v1.0/APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md](file:///Users/apollo/Workspace/apps/Apollo-Cost/docs/v1.0/APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md) | 全量 96 文件功能盘点与定版 Phase 0–6 分阶段实现规划（`已定版`） | 是 |
+| [docs/v1.0/SESSION_SUMMARY_20261207.md](file:///Users/apollo/Workspace/apps/Apollo-Cost/docs/v1.0/SESSION_SUMMARY_20261207.md) | 2026-12-07 阶段工作压缩摘要与跨端接续指南 | 是 |
+| [ios-prototype/](file:///Users/apollo/Workspace/apps/Apollo-Cost/ios-prototype) | iOS 1.0 定选基线原型 **方案 A（[design-a-celadon-glass.html](file:///Users/apollo/Workspace/apps/Apollo-Cost/ios-prototype/compare/design-a-celadon-glass.html)）**、对比方案 B/C 与定版设计规范 [DESIGN_SPEC.md](file:///Users/apollo/Workspace/apps/Apollo-Cost/ios-prototype/DESIGN_SPEC.md) | 是 |
 | [docs/archive/](file:///Users/apollo/Workspace/apps/Apollo-Cost/docs/archive) | 历史交接、阶段执行计划、覆盖基线与 298 批验收总表快照 | 是 |
 | [ApolloCost-QA/](file:///Users/apollo/Workspace/apps/Apollo-Cost/ApolloCost-QA) | 本地独立构建包（含最新 `0ee632` 及合成预览账本），保留原路径供随时手动实机体验 | 否（`.gitignore`） |
 | [archive/](file:///Users/apollo/Workspace/apps/Apollo-Cost/archive) | 历史全量恢复包 `recovery-20261205`（约 6.9 GB）、旧版 `prototype/` 及旧校验清单本地冷备 | 否（`.gitignore`） |

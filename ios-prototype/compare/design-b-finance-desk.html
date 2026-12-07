@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>方案 B · 晴光金融工作台 · Liquid Finance Desk</title>
+<style>
+  @font-face { font-family: 'ICDIN'; src: url('../fonts/ICDIN-Bold.ttf') format('truetype'); font-weight: 700; }
+  :root {
+    --outer-bg: #E7ECF3;
+    --bg: #F6F8FB;
+    --card: #FFFFFF;
+    --soft: #EEF4FF;
+    --accent: #1B6EF3;
+    --accent-fg: #FFFFFF;
+    --accent-text: #1454BE;
+    --text: #111827;
+    --muted: #4B5563;
+    --hairline: #E5E9F0;
+    --track: #E5E9F0;
+    --sem-exp: #D93829;
+    --sem-inc: #0E8A55;
+    --transfer: #1B6EF3;
+    --danger: #D93829;
+    --glass-pill: rgba(255, 255, 255, 0.84);
+    --glass-border: rgba(255, 255, 255, 0.95);
+    --glass-active: rgba(27, 110, 243, 0.12);
+    --glass-ai-bg: rgba(27, 110, 243, 0.14);
+    --glass-ai-fg: #134FC2;
+  }
+  [data-color-mode="1"] { --sem-exp: #0E8A55; --sem-inc: #D93829; }
+  [data-color-mode="2"] { --sem-exp: #D96818; --sem-inc: #1B6EF3; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; -webkit-font-smoothing: antialiased; }
+  html, body { min-height: 100%; background: var(--outer-bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", sans-serif; font-size: 14px; line-height: 1.5; }
+  button { font-family: inherit; border: none; background: none; color: inherit; cursor: pointer; }
+  input { font-family: inherit; color: inherit; }
+  .num { font-family: 'ICDIN', "SF Pro Display", sans-serif; font-variant-numeric: tabular-nums; }
+  .num-ui { font-family: -apple-system, "SF Pro Text", "PingFang SC", sans-serif; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pressable:active { transform: scale(0.97); }
+  .stage { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px 12px; gap: 10px; }
+  .stage-bar { display: flex; gap: 8px; }
+  .stage-pill { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--card); font-size: 12px; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+  .phone-shell { width: 393px; height: 852px; border-radius: 46px; background: var(--card); box-shadow: 0 24px 60px rgba(17,24,39,0.16), 0 0 0 8px rgba(255,255,255,0.75); overflow: hidden; position: relative; display: flex; flex-direction: column; }
+  @media (max-width: 430px) { .stage { padding: 0; display: block; } .stage-bar { display: none; } .phone-shell { width: 100vw; max-width: 393px; height: 100vh; min-height: 852px; border-radius: 0; box-shadow: none; margin: 0 auto; } }
+
+  .status-bar { height: 59px; padding: 14px 24px 0; display: flex; align-items: flex-start; justify-content: space-between; flex-shrink: 0; position: relative; z-index: 50; pointer-events: none; }
+  .status-time { font-size: 15px; font-weight: 600; line-height: 22px; }
+  .dynamic-island { position: absolute; left: 50%; top: 11px; transform: translateX(-50%); width: 120px; height: 34px; background: #111414; border-radius: 20px; }
+  .status-icons { display: flex; align-items: center; gap: 6px; height: 22px; font-size: 12px; font-weight: 600; }
+
+  .viewport { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; overflow: hidden; background: var(--card); }
+  .tab-view { flex: 1; min-height: 0; display: none; flex-direction: column; overflow: hidden; }
+  .tab-view.active { display: flex; }
+
+  /* 方案 B 专属金融工作台顶部（对齐参考图结构） */
+  .top-bar-b { height: 48px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+  .top-b-left { display: flex; align-items: center; gap: 10px; }
+  .avatar-b { width: 32px; height: 32px; border-radius: 50%; background: var(--soft); color: var(--accent-text); font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .title-b-main { font-size: 20px; font-weight: 700; }
+  .title-b-sub { font-size: 16px; font-weight: 500; color: var(--muted); }
+  .glass-pair { display: inline-flex; padding: 2px; border-radius: 999px; background: var(--bg); border: 1px solid var(--hairline); gap: 2px; }
+  .icon-circle { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+
+  .seg-strip-b { padding: 4px 16px 6px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex-shrink: 0; }
+  .seg-strip-b::-webkit-scrollbar { display: none; }
+  .seg-tab-b { height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .seg-tab-b.active { background: var(--bg); color: var(--text); }
+
+  .tool-icons-b { padding: 4px 16px 8px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--hairline); flex-shrink: 0; }
+  .t-btn-b { height: 30px; padding: 0 11px; border-radius: 8px; background: var(--bg); font-size: 12px; font-weight: 600; color: var(--text); display: inline-flex; align-items: center; gap: 4px; }
+  .t-btn-b.primary { background: var(--accent); color: var(--accent-fg); }
+
+  .kpi-bar-b { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px 12px; background: var(--bg); border-radius: 14px; }
+  .k-lbl { font-size: 11px; color: var(--muted); }
+  .k-val { font-size: 16px; margin-top: 2px; }
+  .inc-txt { color: var(--sem-inc); }
+
+  .top-bar { height: 48px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+  .page-title { font-size: 18px; font-weight: 700; }
+  .scroll-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 16px 108px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: none; }
+  .scroll-body::-webkit-scrollbar { display: none; }
+
+  .day-group { display: flex; flex-direction: column; gap: 4px; }
+  .day-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); padding: 4px 2px 2px; }
+  .day-card { border-top: 1px solid var(--hairline); }
+  .tx-row { width: 100%; height: 60px; padding: 0 2px; display: flex; align-items: center; gap: 11px; text-align: left; border-bottom: 1px solid var(--hairline); }
+  .cat-icon { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .tx-info { flex: 1; min-width: 0; }
+  .tx-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tx-sub { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tx-right { text-align: right; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .tx-amt { font-size: 15px; }
+  .row-pill-tag { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 5px; background: var(--soft); color: var(--accent-text); }
+  .amt-exp { color: var(--sem-exp); }
+  .amt-inc { color: var(--sem-inc); }
+  .amt-trf { color: var(--transfer); }
+
+  .card { background: var(--bg); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .hero-card { background: var(--bg); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .hero-top { display: flex; align-items: flex-start; justify-content: space-between; }
+  .hero-lbl { font-size: 12px; color: var(--muted); }
+  .hero-amt { font-size: 28px; margin-top: 2px; }
+  .hero-foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); padding-top: 6px; border-top: 1px solid var(--hairline); }
+  .card-head-row { display: flex; align-items: center; justify-content: space-between; }
+  .card-t { font-size: 14px; font-weight: 600; }
+  .card-sub { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .chip-soft { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--soft); color: var(--accent-text); }
+  .q-chip { height: 32px; padding: 0 12px; border-radius: 999px; background: var(--bg); border: 1px solid var(--hairline); font-size: 12px; font-weight: 600; }
+  .q-chip.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+  .prog-track { height: 5px; border-radius: 999px; background: var(--track); overflow: hidden; }
+  .prog-fill { height: 100%; border-radius: 999px; background: var(--accent); }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .g-lbl { font-size: 11px; color: var(--muted); }
+  .g-val { font-size: 14px; margin-top: 2px; }
+  .sub-line { font-size: 12px; color: var(--muted); padding-top: 6px; border-top: 1px solid var(--hairline); }
+  .bar-chart { height: 128px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; align-items: end; padding-top: 10px; }
+  .bar-col { display: flex; flex-direction: column; align-items: center; gap: 5px; height: 100%; justify-content: flex-end; }
+  .bar-val { font-size: 11px; color: var(--muted); }
+  .bar-rect { width: 100%; max-width: 26px; border-radius: 7px 7px 3px 3px; background: var(--soft); }
+  .bar-col.active .bar-rect { background: var(--accent); }
+  .bar-col.active .bar-val { color: var(--accent-text); font-weight: 700; }
+  .bar-lbl { font-size: 11px; color: var(--muted); }
+  .svg-chart-wrap { width: 100%; }
+  .donut-row { display: flex; align-items: center; gap: 14px; }
+  .donut-box { position: relative; width: 116px; height: 116px; flex-shrink: 0; }
+  .donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; }
+  .donut-legend { flex: 1; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; width: 100%; }
+  .legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .sub-dot-badge { position: absolute; right: -2px; bottom: -2px; width: 15px; height: 15px; border-radius: 50%; background: var(--card); color: var(--text); border: 1px solid var(--hairline); font-size: 11px; line-height: 11px; display: flex; align-items: center; justify-content: center; }
+  .subcat-strip { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; background: var(--bg); border-radius: 14px; margin-top: 4px; }
+  .subcat-pill { height: 28px; padding: 0 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--hairline); font-size: 12px; font-weight: 500; color: var(--text); }
+  .subcat-pill.active { background: var(--soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .rank-item { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
+  .rank-top { display: flex; justify-content: space-between; font-size: 13px; }
+  .seg-mini { display: inline-flex; padding: 3px; background: var(--bg); border: 1px solid var(--hairline); border-radius: 999px; gap: 2px; }
+  .seg-mini-btn { height: 28px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .seg-mini-btn.active { background: var(--card); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+  .acc-item { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; }
+  .acc-item + .acc-item { border-top: 1px solid var(--hairline); }
+  .acc-n { font-size: 14px; font-weight: 600; }
+  .acc-s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .acc-v { font-size: 14px; }
+  .set-group-lbl { font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px 2px 0; }
+  .set-row { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 12px 0; text-align: left; }
+  .set-row + .set-row { border-top: 1px solid var(--hairline); }
+  .set-t { font-size: 14px; font-weight: 500; }
+  .set-r { font-size: 12px; color: var(--muted); }
+
+  /* 通用 iOS 26 Liquid Glass 底栏 */
+  .lg-dock { position: absolute; left: 16px; right: 16px; bottom: 22px; z-index: 15; display: flex; align-items: center; gap: 10px; }
+  .lg-pill { flex: 1; height: 60px; padding: 4px; border-radius: 30px; background: var(--glass-pill); border: 1px solid var(--glass-border); backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); box-shadow: 0 10px 28px rgba(17,24,39,0.12), inset 0 1px 0 rgba(255,255,255,0.9); display: grid; grid-template-columns: repeat(4, 1fr); }
+  .lg-tab { border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .lg-tab.active { background: var(--glass-active); color: var(--accent-text); }
+  .lg-ai-fab { width: 60px; height: 60px; border-radius: 50%; flex-shrink: 0; background: var(--glass-ai-bg); border: 1px solid var(--glass-border); backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); box-shadow: 0 10px 28px rgba(27,110,243,0.18), inset 0 1px 0 rgba(255,255,255,0.9); color: var(--glass-ai-fg); display: flex; align-items: center; justify-content: center; }
+  .home-indicator { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); width: 134px; height: 5px; border-radius: 999px; background: var(--text); opacity: 0.2; pointer-events: none; z-index: 16; }
+
+  .overlay-full { position: absolute; inset: 0; background: var(--card); z-index: 25; display: none; flex-direction: column; padding-top: 59px; }
+  .overlay-full.open { display: flex; }
+  .rec-top { height: 48px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; }
+  .rec-area { flex: 1; min-height: 0; padding: 10px 16px; display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto; }
+  .cat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px 6px; }
+  .cat-cell { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .cat-circle { width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid transparent; }
+  .cat-cell.active .cat-circle { border-color: var(--accent); }
+  .cat-cell-name { font-size: 12px; color: var(--muted); }
+  .rec-hero-box { background: var(--bg); border-radius: 18px; padding: 14px 16px; text-align: right; }
+  .rec-dock { background: var(--bg); border-top: 1px solid var(--hairline); padding: 8px 12px 34px; display: flex; flex-direction: column; gap: 8px; }
+  .keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .key { height: 44px; border-radius: 12px; background: var(--card); font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .key-done { background: var(--accent); color: var(--accent-fg); font-size: 15px; }
+  .sheet-backdrop { position: absolute; inset: 0; background: rgba(17,24,39,0.36); z-index: 35; display: none; align-items: flex-end; }
+  .sheet-backdrop.open { display: flex; }
+  .sheet-panel { width: 100%; max-height: 78%; background: var(--card); border-radius: 24px 24px 0 0; padding: 10px 18px 34px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+  .sheet-handle { width: 36px; height: 4px; border-radius: 999px; background: var(--hairline); margin: 0 auto; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; }
+  .sheet-title { font-size: 16px; font-weight: 700; }
+  .sheet-close { font-size: 13px; font-weight: 600; color: var(--accent-text); }
+  .box-soft { background: var(--bg); border-radius: 14px; padding: 12px; }
+  .kv-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--hairline); font-size: 13px; }
+  .mini-input { height: 34px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--hairline); background: var(--card); outline: none; font-size: 13px; }
+  .btn-primary { height: 40px; border-radius: 12px; background: var(--accent); color: var(--accent-fg); font-size: 13px; font-weight: 600; }
+  .btn-soft { height: 34px; padding: 0 12px; border-radius: 10px; background: var(--soft); color: var(--accent-text); font-size: 12px; font-weight: 600; }
+  .toast { position: absolute; left: 50%; top: 112px; transform: translateX(-50%); background: #111827; color: #FFFFFF; padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 600; z-index: 45; display: none; white-space: nowrap; }
+  .toast.show { display: block; }
+</style>
+</head>
+<body data-color-mode="0">
+<script>window.APOLLO_DESIGN = 'b';</script>
+<div class="stage">
+  <div class="stage-bar">
+    <button type="button" class="stage-pill pressable" id="outer-reset-btn">重置演示数据</button>
+  </div>
+  <div class="phone-shell">
+    <header class="status-bar">
+      <span class="status-time">9:41</span>
+      <div class="dynamic-island"></div>
+      <div class="status-icons"><span>5G</span><span>100%</span></div>
+    </header>
+
+    <div class="viewport">
+      <section class="tab-view active" id="view-ledger"><div id="ledger-root" style="flex:1;display:flex;flex-direction:column;min-height:0;"></div></section>
+      <section class="tab-view" id="view-stats"><div id="stats-root" style="flex:1;display:flex;flex-direction:column;min-height:0;"></div></section>
+      <section class="tab-view" id="view-assets"><div id="assets-root" style="flex:1;display:flex;flex-direction:column;min-height:0;"></div></section>
+      <section class="tab-view" id="view-mine"><div id="mine-root" style="flex:1;display:flex;flex-direction:column;min-height:0;"></div></section>
+    </div>
+
+    <nav class="lg-dock" aria-label="主导航">
+      <div class="lg-pill">
+        <button type="button" class="lg-tab active" data-tab="ledger">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17l5-5 4 4 7-8"/></svg>
+          <span>账本</span>
+        </button>
+        <button type="button" class="lg-tab" data-tab="stats">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>
+          <span>统计</span>
+        </button>
+        <button type="button" class="lg-tab" data-tab="assets">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l7 4"/></svg>
+          <span>资产</span>
+        </button>
+        <button type="button" class="lg-tab" data-tab="mine">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12h6"/></svg>
+          <span>我的</span>
+        </button>
+      </div>
+      <button type="button" class="lg-ai-fab pressable" id="btn-ai-fab" aria-label="AI 财务助手">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>
+      </button>
+    </nav>
+    <div class="home-indicator"></div>
+
+    <section class="overlay-full" id="record-overlay">
+      <div class="rec-top">
+        <button type="button" class="icon-circle" id="btn-rec-close">✕</button>
+        <div class="seg-mini" id="rec-type-seg">
+          <button type="button" class="seg-mini-btn active" data-rt="expense">支出</button>
+          <button type="button" class="seg-mini-btn" data-rt="income">收入</button>
+          <button type="button" class="seg-mini-btn" data-rt="transfer">转账</button>
+        </div>
+        <button type="button" class="q-chip" id="chip-cur">CNY</button>
+      </div>
+      <div class="rec-area">
+        <div class="cat-grid" id="rec-grid"></div>
+        <div class="rec-hero-box">
+          <div class="num" style="font-size:30px;" id="rec-expr">0.00</div>
+          <div class="num-ui" style="font-size:12px;color:var(--accent-text);" id="rec-hint">= ¥0.00</div>
+        </div>
+      </div>
+      <div class="rec-dock">
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" class="q-chip" id="chip-acc">招商储蓄卡</button>
+          <input type="text" class="mini-input" style="flex:1;" id="rec-note" placeholder="添加备注（商户/用途）" />
+        </div>
+        <div class="keypad">
+          <button type="button" class="key" data-k="7">7</button><button type="button" class="key" data-k="8">8</button><button type="button" class="key" data-k="9">9</button><button type="button" class="key" data-k="back" aria-label="退格"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 6H9l-6 6 6 6h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2Z"/><path d="M16 10l-4 4"/><path d="M12 10l4 4"/></svg></button>
+          <button type="button" class="key" data-k="4">4</button><button type="button" class="key" data-k="5">5</button><button type="button" class="key" data-k="6">6</button><button type="button" class="key" data-k="+">+</button>
+          <button type="button" class="key" data-k="1">1</button><button type="button" class="key" data-k="2">2</button><button type="button" class="key" data-k="3">3</button><button type="button" class="key" data-k="-">-</button>
+          <button type="button" class="key" data-k=".">.</button><button type="button" class="key" data-k="0">0</button><button type="button" class="key" id="btn-rec-more-save">再记</button><button type="button" class="key key-done" id="btn-rec-done">完成</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="overlay-full" id="ai-overlay">
+      <div class="top-bar">
+        <button type="button" class="icon-circle" id="btn-ai-close">‹</button>
+        <span class="page-title">AI 财务助手</span>
+        <span class="chip-soft">远期预留</span>
+      </div>
+      <div class="scroll-body">
+        <div class="card" style="padding:20px;">
+          <div style="width:44px;height:44px;border-radius:14px;background:var(--soft);color:var(--accent-text);display:flex;align-items:center;justify-content:center;margin-bottom:4px;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>
+          </div>
+          <div class="card-t" style="font-size:16px;">独立 AI 对话 / Agent 模块</div>
+          <div class="card-sub">当前阶段仅保留独立入口占位，具体交互与排期暂缓（Phase 6）。</div>
+        </div>
+        <div class="card"><div class="card-t">1. 自然语言自动检索</div><div class="card-sub">按时间、商户、退款、报销与多币种口语条件查账。</div></div>
+        <div class="card"><div class="card-t">2. 对话式智能记账</div><div class="card-sub">语音或文字描述消费，自动匹配分类、账户与分期规则。</div></div>
+        <div class="card"><div class="card-t">3. 智能财务统计分析</div><div class="card-sub">跨周期异常波动归因、预算预警与现金流诊断。</div></div>
+      </div>
+    </section>
+
+    <div class="sheet-backdrop" id="sheet-backdrop"><div class="sheet-panel" id="sheet-panel"></div></div>
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+<script src="./shared-core.js"></script>
+</body>
+</html>
