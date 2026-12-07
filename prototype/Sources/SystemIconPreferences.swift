@@ -1,7 +1,10 @@
 import Foundation
 import Combine
+#if canImport(AppKit)
 import AppKit
+#endif
 import ImageIO
+import UniformTypeIdentifiers
 
 // Appearance only. Never stored in, or migrated with, a financial ledger.
 @MainActor final class SystemIconPreferences: ObservableObject {
@@ -37,7 +40,10 @@ import ImageIO
     }
     func color(for title: String) -> String { colors[title] ?? Self.defaultColor(title) }
     func hasOverride(_ title: String) -> Bool { colors[title] != nil || images[title] != nil }
-    func image(for title: String) -> NSImage? { images[title].flatMap { NSImage(data: $0) } }
+    func imageData(for title: String) -> Data? { images[title] }
+    #if canImport(AppKit)
+    func image(for title: String) -> NSImage? { imageData(for: title).flatMap { NSImage(data: $0) } }
+    #endif
 
     @discardableResult func setStyle(_ style: LedgerSystemIconSpec.Style) -> Bool {
         let key = LedgerLocalPreferenceSnapshot.recordPreferencesKey
@@ -67,10 +73,12 @@ import ImageIO
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: 512
-              ] as CFDictionary),
-              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
-              png.count <= maximumImageBytes else { return nil }
-        return png
+              ] as CFDictionary) else { return nil }
+        let png = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination), png.length <= maximumImageBytes else { return nil }
+        return png as Data
     }
     @discardableResult func setImage(_ data: Data, for title: String) -> Bool {
         guard Self.titles.contains(title), let png = Self.normalizedPNG(data) else { return false }

@@ -25,6 +25,7 @@ xcrun swiftc \
   "$spm_project_dir/Sources/LedgerPreferenceContext.swift" \
   "$spm_project_dir/Sources/LedgerStartup.swift" \
   "$spm_project_dir/Sources/LedgerPersistence.swift" \
+  "$spm_project_dir/Sources/LedgerZipArchive.swift" \
   "$spm_project_dir/Sources/LedgerExcelExport.swift" \
   "$spm_project_dir/Sources/LedgerWechatFile.swift" "$spm_project_dir/Sources/LedgerCSVImport.swift" \
   "$spm_project_dir/Sources/LedgerAttachments.swift" \

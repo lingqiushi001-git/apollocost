@@ -2,6 +2,11 @@ import Darwin
 import Foundation
 
 enum LedgerLocalPreferenceScope {
+    struct RestoredCopy {
+        let ledgerURL: URL
+        let canInitializePreferences: Bool
+    }
+
     private struct Marker: Codable { let format: String; let version: Int }
     static var markerData: Data { Data("{\"format\":\"ApolloCostLocalPreferenceScope\",\"version\":1}".utf8) }
     static func markerURL(for ledgerURL: URL) -> URL {
@@ -33,7 +38,7 @@ enum LedgerLocalPreferenceScope {
         configure(for: ledgerURL, fallback: UnavailablePreferences(message: "缺少预览版的独立偏好文件，已停止写入。"))
     }
 
-    static func configureForRestoredCopy(_ copy: LedgerBackupRestore.CopyLocation) throws {
+    static func configureForRestoredCopy(_ copy: LedgerLocalPreferenceScope.RestoredCopy) throws {
         if copy.canInitializePreferences {
             let url = copy.ledgerURL.deletingPathExtension().appendingPathExtension("preferences.json")
             active = try LedgerFilePreferences(fileURL: url)

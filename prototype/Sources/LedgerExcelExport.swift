@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 // XLSX is an export for inspection, not a restorable backup.
 enum LedgerExcelExporter {
@@ -23,29 +24,33 @@ enum LedgerExcelExporter {
         let bookRows: [[Cell]] = [["账本ID", "账本", "币种", "已归档"].map(Cell.text)] + ledger.books.map { b in
             [.text(b.id.uuidString), .text(b.name), .text(b.currencyCode), .text(b.isArchived ? "是" : "否")]
         }
-        let root = destination.deletingLastPathComponent().appendingPathComponent(".apollocost-excel-\(UUID().uuidString)", isDirectory: true)
-        try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        defer { try? fm.removeItem(at: root) }
-        try fm.createDirectory(at: root.appendingPathComponent("_rels"), withIntermediateDirectories: false)
-        try fm.createDirectory(at: root.appendingPathComponent("xl/_rels"), withIntermediateDirectories: true)
-        try fm.createDirectory(at: root.appendingPathComponent("xl/worksheets"), withIntermediateDirectories: true)
-        func put(_ path: String, _ content: String) throws { try Data(content.utf8).write(to: root.appendingPathComponent(path)) }
-        try put("[Content_Types].xml", xmlHeader + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" + (1...3).map { "<Override PartName=\"/xl/worksheets/sheet\($0).xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" }.joined() + "</Types>")
-        try put("_rels/.rels", xmlHeader + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>")
-        try put("xl/workbook.xml", xmlHeader + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"流水\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"账户\" sheetId=\"2\" r:id=\"rId2\"/><sheet name=\"账本\" sheetId=\"3\" r:id=\"rId3\"/></sheets></workbook>")
-        try put("xl/_rels/workbook.xml.rels", xmlHeader + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + (1...3).map { "<Relationship Id=\"rId\($0)\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet\($0).xml\"/>" }.joined() + "</Relationships>")
+        var entries: [(path: String, data: Data)] = []
+        func put(_ path: String, _ content: String) { entries.append((path, Data(content.utf8))) }
+        put("[Content_Types].xml", xmlHeader + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" + (1...3).map { "<Override PartName=\"/xl/worksheets/sheet\($0).xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" }.joined() + "</Types>")
+        put("_rels/.rels", xmlHeader + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>")
+        put("xl/workbook.xml", xmlHeader + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"流水\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"账户\" sheetId=\"2\" r:id=\"rId2\"/><sheet name=\"账本\" sheetId=\"3\" r:id=\"rId3\"/></sheets></workbook>")
+        put("xl/_rels/workbook.xml.rels", xmlHeader + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + (1...3).map { "<Relationship Id=\"rId\($0)\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet\($0).xml\"/>" }.joined() + "</Relationships>")
         for (index, rows) in [entryRows, accountRows, bookRows].enumerated() {
-            try put("xl/worksheets/sheet\(index + 1).xml", try sheet(rows))
+            put("xl/worksheets/sheet\(index + 1).xml", try sheet(rows))
         }
-        let zip = Process()
-        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        zip.currentDirectoryURL = root
-        let output = root.appendingPathComponent("output.xlsx")
-        zip.arguments = ["-q", "-r", output.path, "[Content_Types].xml", "_rels", "xl"]
-        zip.standardOutput = FileHandle.nullDevice; zip.standardError = FileHandle.nullDevice
-        try zip.run(); zip.waitUntilExit()
-        guard zip.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
-        try fm.moveItem(at: output, to: destination)
+        let archive = try LedgerZipArchive.write(entries: entries)
+        let temporary = destination.deletingLastPathComponent().appendingPathComponent(".apollocost-excel-\(UUID().uuidString)")
+        let descriptor = temporary.path.withCString { Darwin.open($0, O_WRONLY | O_CREAT | O_EXCL, mode_t(0o600)) }
+        guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        defer { try? fm.removeItem(at: temporary) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        try handle.write(contentsOf: archive)
+        try handle.close()
+        // FileManager.moveItem can overwrite a competing export between its check and rename.
+        // Publish the complete file and check for a collision in one filesystem operation.
+        let result = temporary.path.withCString { source in
+            destination.path.withCString { target in Darwin.renamex_np(source, target, UInt32(RENAME_EXCL)) }
+        }
+        if result != 0 {
+            let code = errno
+            if code == EEXIST { throw CocoaError(.fileWriteFileExists) }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: destination.path])
+        }
     }
 
     private static func moneyString(_ value: Int64) -> String {

@@ -940,6 +940,95 @@ enum LedgerCSVImport {
     }
 }
 
+private final class WorkbookXMLNode {
+    private enum Content {
+        case text(String)
+        case element(WorkbookXMLNode)
+    }
+
+    let localName: String
+    let uri: String?
+    let attributes: [String: String]
+    private var content: [Content] = []
+    private var pendingText = ""
+
+    init(localName: String, uri: String?, attributes: [String: String]) {
+        self.localName = localName
+        self.uri = uri
+        self.attributes = attributes
+    }
+
+    func appendText(_ text: String) { pendingText += text }
+
+    func appendChild(_ child: WorkbookXMLNode) {
+        if !pendingText.isEmpty {
+            content.append(.text(pendingText))
+            pendingText = ""
+        }
+        content.append(.element(child))
+    }
+
+    func elements(named name: String) -> [WorkbookXMLNode] {
+        content.compactMap { item in
+            guard case .element(let child) = item, child.localName == name, child.uri == uri else { return nil }
+            return child
+        }
+    }
+
+    var stringValue: String {
+        var text = ""
+        appendStringValue(to: &text)
+        return text
+    }
+
+    private func appendStringValue(to text: inout String) {
+        for item in content {
+            switch item {
+            case .text(let value): text += value
+            case .element(let child): child.appendStringValue(to: &text)
+            }
+        }
+        text += pendingText
+    }
+}
+
+private final class WorkbookXMLParserDelegate: NSObject, XMLParserDelegate {
+    private var stack: [WorkbookXMLNode] = []
+    private(set) var root: WorkbookXMLNode?
+    private var elementCount = 0
+    private(set) var aborted = false
+
+    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
+                qualifiedName: String?, attributes attributeDict: [String: String]) {
+        // Bound the object graph as well as the inflated XML bytes. A full template
+        // with 5,001 rows of 11 inline-string cells needs fewer than 175,000 nodes.
+        elementCount += 1
+        guard elementCount <= 500_000, stack.count < 128, root == nil || !stack.isEmpty else {
+            aborted = true
+            parser.abortParsing()
+            return
+        }
+        let element = WorkbookXMLNode(localName: elementName, uri: namespaceURI, attributes: attributeDict)
+        if let parent = stack.last {
+            parent.appendChild(element)
+        } else {
+            root = element
+        }
+        stack.append(element)
+    }
+
+    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?) {
+        _ = stack.popLast()
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) { stack.last?.appendText(string) }
+
+    func parser(_ parser: XMLParser, foundCDATA data: Data) {
+        guard let text = String(data: data, encoding: .utf8) else { aborted = true; parser.abortParsing(); return }
+        stack.last?.appendText(text)
+    }
+}
+
 private enum LedgerWorkbookImport {
     private static let spreadsheetNamespaces: Set<String> = [
         "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
@@ -949,48 +1038,42 @@ private enum LedgerWorkbookImport {
     private static let maximumPartBytes = 12 * 1024 * 1024
 
     static func rows(from data: Data) throws -> [[String]] {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("apollocost-xlsx-\(UUID())")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
-                                                attributes: [.posixPermissions: 0o700])
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let archive = directory.appendingPathComponent("input.xlsx")
-        try data.write(to: archive)
-
-        let workbook = try readPart("xl/workbook.xml", from: archive)
-        let relationships = try readPart("xl/_rels/workbook.xml.rels", from: archive)
+        guard data.count <= LedgerCSVImport.maximumFileBytes else { throw error("XLSX 文件超过 5 MiB 上限。") }
+        let workbook = try readPart("xl/workbook.xml", from: data)
+        let relationships = try readPart("xl/_rels/workbook.xml.rels", from: data)
         guard workbook.localName == "workbook", spreadsheetNamespaces.contains(workbook.uri ?? ""),
               relationships.localName == "Relationships", relationships.uri == relationshipNamespace else {
             throw error("无法识别 Excel 工作簿结构。")
         }
-        let sheets = elements(workbook, "sheets").flatMap { elements($0, "sheet") }
+        let sheets = workbook.elements(named: "sheets").flatMap { $0.elements(named: "sheet") }
         guard sheets.count == 1, let sheet = sheets.first,
-              sheet.attribute(forName: "state").map({ $0.stringValue == "visible" }) ?? true,
-              let sheetID = sheet.attributes?.first(where: { $0.localName == "id" })?.stringValue else {
+              sheet.attributes["state"].map({ $0 == "visible" }) ?? true,
+              let sheetID = sheet.attributes.first(where: { $0.key.split(separator: ":").last == "id" })?.value else {
             throw error("XLSX 必须只包含一张可见的模板工作表。")
         }
         let uses1904: Bool
-        switch elements(workbook, "workbookPr").first?.attribute(forName: "date1904")?.stringValue {
+        switch workbook.elements(named: "workbookPr").first?.attributes["date1904"] {
         case nil, "0", "false": uses1904 = false
         case "1", "true": uses1904 = true
         default: throw error("无法识别 XLSX 日期系统。")
         }
-        let links = elements(relationships, "Relationship")
-        let sheetPart = try partPath(in: links.filter { $0.attribute(forName: "Id")?.stringValue == sheetID },
+        let links = relationships.elements(named: "Relationship")
+        let sheetPart = try partPath(in: links.filter { $0.attributes["Id"] == sheetID },
                                      kind: "worksheet")
         let sharedLinks = links.filter { isRelationship($0, kind: "sharedStrings") }
         let shared: [String]
         if sharedLinks.isEmpty {
             shared = []
         } else {
-            let root = try readPart(partPath(in: sharedLinks, kind: "sharedStrings"), from: archive)
+            let root = try readPart(partPath(in: sharedLinks, kind: "sharedStrings"), from: data)
             guard root.localName == "sst", spreadsheetNamespaces.contains(root.uri ?? "") else {
                 throw error("无法识别 XLSX 文本数据。")
             }
-            shared = elements(root, "si").map(stringContent)
+            shared = root.elements(named: "si").map(stringContent)
         }
 
-        let worksheet = try readPart(sheetPart, from: archive)
-        let tables = elements(worksheet, "sheetData")
+        let worksheet = try readPart(sheetPart, from: data)
+        let tables = worksheet.elements(named: "sheetData")
         guard worksheet.localName == "worksheet", spreadsheetNamespaces.contains(worksheet.uri ?? ""),
               tables.count == 1 else {
             throw error("无法识别 XLSX 工作表数据。")
@@ -998,21 +1081,21 @@ private enum LedgerWorkbookImport {
 
         var rows: [[String]] = []
         var totalBytes = 0
-        let physicalRows = elements(tables[0], "row")
+        let physicalRows = tables[0].elements(named: "row")
         for row in physicalRows {
             // The header may add one bill-ID column. Later rows use the
             // header's width so unexpected data beyond it is still rejected.
             var fields = Array(repeating: "", count: rows.first?.count ?? 11)
             var previousColumn = -1
-            guard let number = row.attribute(forName: "r")?.stringValue.flatMap(Int.init),
+            guard let number = row.attributes["r"].flatMap(Int.init),
                   number == rows.count + 1 else {
                 throw error("XLSX 数据必须从第 1 行连续填写。")
             }
             guard number <= LedgerCSVImport.maximumRows + 1 else {
                 throw error("XLSX 数据行超过 5000 行上限。")
             }
-            for cell in elements(row, "c") {
-                guard let reference = cell.attribute(forName: "r")?.stringValue,
+            for cell in row.elements(named: "c") {
+                guard let reference = cell.attributes["r"],
                       let first = reference.utf8.first, (65...75).contains(first),
                       Int(first) - 65 < fields.count,
                       String(reference.dropFirst()) == String(number), Int(first) - 65 > previousColumn else {
@@ -1039,14 +1122,14 @@ private enum LedgerWorkbookImport {
         return rows
     }
 
-    private static func readValue(_ cell: XMLElement, shared: [String], isDate: Bool, uses1904: Bool) throws -> String {
-        guard elements(cell, "f").isEmpty else { throw error("XLSX 含有公式。请将公式替换为值后再导入。") }
-        let raw = elements(cell, "v").first?.stringValue ?? ""
-        switch cell.attribute(forName: "t")?.stringValue {
+    private static func readValue(_ cell: WorkbookXMLNode, shared: [String], isDate: Bool, uses1904: Bool) throws -> String {
+        guard cell.elements(named: "f").isEmpty else { throw error("XLSX 含有公式。请将公式替换为值后再导入。") }
+        let raw = cell.elements(named: "v").first?.stringValue ?? ""
+        switch cell.attributes["t"] {
         case nil, "n":
             return isDate && !raw.isEmpty ? try dateText(raw, uses1904: uses1904) : raw
         case "inlineStr":
-            return elements(cell, "is").first.map(stringContent) ?? ""
+            return cell.elements(named: "is").first.map(stringContent) ?? ""
         case "s":
             guard let index = Int(raw), shared.indices.contains(index) else { throw error("XLSX 单元格的文本引用无效。") }
             return shared[index]
@@ -1070,25 +1153,21 @@ private enum LedgerWorkbookImport {
         return formatter.string(from: epoch.addingTimeInterval(Double(corrected)))
     }
 
-    private static func stringContent(_ node: XMLElement) -> String {
-        elements(node, "t").compactMap(\.stringValue).joined()
-            + elements(node, "r").flatMap { elements($0, "t") }.compactMap(\.stringValue).joined()
+    private static func stringContent(_ node: WorkbookXMLNode) -> String {
+        node.elements(named: "t").map(\.stringValue).joined()
+            + node.elements(named: "r").flatMap { $0.elements(named: "t") }.map(\.stringValue).joined()
     }
 
-    private static func elements(_ element: XMLElement, _ name: String) -> [XMLElement] {
-        (element.children ?? []).compactMap { $0 as? XMLElement }.filter { $0.localName == name && $0.uri == element.uri }
-    }
-
-    private static func isRelationship(_ element: XMLElement, kind: String) -> Bool {
-        guard let type = element.attribute(forName: "Type")?.stringValue else { return false }
+    private static func isRelationship(_ element: WorkbookXMLNode, kind: String) -> Bool {
+        guard let type = element.attributes["Type"] else { return false }
         return type == "http://schemas.openxmlformats.org/officeDocument/2006/relationships/\(kind)"
             || type == "http://purl.oclc.org/ooxml/officeDocument/relationships/\(kind)"
     }
 
-    private static func partPath(in links: [XMLElement], kind: String) throws -> String {
+    private static func partPath(in links: [WorkbookXMLNode], kind: String) throws -> String {
         guard links.count == 1, let link = links.first, isRelationship(link, kind: kind),
-              link.attribute(forName: "TargetMode").map({ $0.stringValue == "Internal" }) ?? true,
-              let target = link.attribute(forName: "Target")?.stringValue else {
+              link.attributes["TargetMode"].map({ $0 == "Internal" }) ?? true,
+              let target = link.attributes["Target"] else {
             throw error("XLSX 工作簿的内部文件引用无效。")
         }
         let path = target.hasPrefix("/") ? String(target.dropFirst()) : "xl/" + target
@@ -1101,32 +1180,29 @@ private enum LedgerWorkbookImport {
         return path
     }
 
-    private static func readPart(_ member: String, from archive: URL) throws -> XMLElement {
-        let process = Process()
-        let output = Pipe()
-        let input = output.fileHandleForReading
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        process.arguments = ["-p", "-P", "", archive.path, member]
-        process.standardOutput = output
-        process.standardInput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        defer {
-            if process.isRunning { process.terminate() }
-            try? input.close()
-            process.waitUntilExit()
+    private static func readPart(_ member: String, from archiveData: Data) throws -> WorkbookXMLNode {
+        let unreadable = "无法读取 XLSX 工作簿。请检查文件是否损坏或加密。"
+        let bytes: Data
+        do {
+            bytes = try LedgerZipArchive.readEntry(named: member, from: archiveData, maxBytes: maximumPartBytes)
+        } catch let failure as NSError where failure.domain == LedgerZipArchive.errorDomain
+            && failure.code == LedgerZipArchive.ErrorCode.sizeLimit.rawValue {
+            throw error("XLSX 内部文件超过读取上限。")
+        } catch {
+            throw Self.error(unreadable)
         }
-        var bytes = Data()
-        while let chunk = try input.read(upToCount: 64 * 1024), !chunk.isEmpty {
-            bytes.append(chunk)
-            guard bytes.count <= maximumPartBytes else { throw error("XLSX 内部文件超过读取上限。") }
+        guard !bytes.contains(0), bytes.range(of: Data("<!DOCTYPE".utf8)) == nil,
+              String(data: bytes, encoding: .utf8) != nil else {
+            throw error(unreadable)
         }
-        process.waitUntilExit()
-        guard process.terminationStatus == 0, let xml = String(data: bytes, encoding: .utf8),
-              !xml.utf8.contains(0), !xml.contains("<!DOCTYPE"),
-              let root = try XMLDocument(data: bytes, options: [.nodeLoadExternalEntitiesNever]).rootElement() else {
-            throw error("无法读取 XLSX 工作簿。请检查文件是否损坏或加密。")
-        }
+        let delegate = WorkbookXMLParserDelegate()
+        let parser = XMLParser(data: bytes)
+        parser.delegate = delegate
+        parser.shouldProcessNamespaces = true
+        parser.shouldReportNamespacePrefixes = false
+        parser.shouldResolveExternalEntities = false
+        parser.externalEntityResolvingPolicy = .never
+        guard parser.parse(), !delegate.aborted, parser.parserError == nil, let root = delegate.root else { throw error(unreadable) }
         return root
     }
 

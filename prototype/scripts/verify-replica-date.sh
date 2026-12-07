@@ -12,7 +12,7 @@ xcrun swiftc -parse-as-library -target arm64-apple-macos13.0 -module-cache-path 
   "$project_dir/Sources/LedgerBackupSupplement.swift" \
   "$project_dir/Sources/LedgerPreferenceStorage.swift" \
   "$project_dir/Sources/LedgerPreferenceContext.swift" \
-  "$project_dir/Sources/LedgerPersistence.swift" "$project_dir/Sources/LedgerExcelExport.swift" \
+  "$project_dir/Sources/LedgerPersistence.swift" "$project_dir/Sources/LedgerZipArchive.swift" "$project_dir/Sources/LedgerExcelExport.swift" \
   "$project_dir/Sources/LedgerAttachments.swift" \
   "$project_dir/Sources/LedgerWechatFile.swift" "$project_dir/Sources/LedgerCSVImport.swift" "$project_dir/Sources/LedgerStore.swift" "$project_dir/Sources/ReplicaControls.swift" \
   "$script_dir/verify-replica-date.swift" -o "$check_dir/verify-replica-date"

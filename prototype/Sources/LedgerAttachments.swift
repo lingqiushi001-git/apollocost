@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(AppKit)
 import AppKit
+#endif
 import Darwin
 import ImageIO
 import UniformTypeIdentifiers
@@ -73,12 +75,18 @@ struct LedgerImageStorage {
         else { throw failure("这不是可读取的图片，请重新选择。") }
         return image
     }
-    func thumbnail(_ selection: LedgerImageSelection) -> NSImage? {
+    func thumbnailCGImage(_ selection: LedgerImageSelection) -> CGImage? {
         let url: URL?
         switch selection { case .existing(let path): url = ownedURL(path); case .file(let selected): url = selected }
-        guard let url, let cg = try? decoded(url) else { return nil }
+        guard let url else { return nil }
+        return try? decoded(url)
+    }
+    #if canImport(AppKit)
+    func thumbnail(_ selection: LedgerImageSelection) -> NSImage? {
+        guard let cg = thumbnailCGImage(selection) else { return nil }
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
+    #endif
     func prepare(_ selections: [LedgerImageSelection], allowedExisting: [String], quality: LedgerImageQuality = .standard) throws -> PreparedLedgerImages {
         guard selections.count <= Self.maximumAttachmentCount else { throw failure("最多选择3张图片。") }
         guard Set(selections.map(\.id)).count == selections.count else { throw failure("不能重复选择同一张图片。") }

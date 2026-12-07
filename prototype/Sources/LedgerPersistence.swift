@@ -494,10 +494,7 @@ enum LedgerBackupRestore {
     static let openCopyArgument = "--open-restored-copy"
     private static let copyMarkerName = ".apollocost-restored-copy"
 
-    struct CopyLocation {
-        let ledgerURL: URL
-        let canInitializePreferences: Bool
-    }
+    typealias CopyLocation = LedgerLocalPreferenceScope.RestoredCopy
 
     static func copyLocation(at directory: URL) throws -> CopyLocation {
         guard directory.isFileURL, try fileKind(at: directory) == S_IFDIR else {

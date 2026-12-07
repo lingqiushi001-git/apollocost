@@ -3,6 +3,7 @@ set -euo pipefail
 
 script_dir="${0:A:h}"
 project_dir="${script_dir:h}"
+source_dir="$project_dir/Sources"
 check_dir="$(mktemp -d "${TMPDIR:-/tmp}/apollocost-split-coupon.XXXXXX")"
 trap 'rm -rf -- "$check_dir"' EXIT
 
@@ -19,6 +20,7 @@ xcrun swiftc \
   "$project_dir/Sources/LedgerPreferenceStorage.swift" \
   "$project_dir/Sources/LedgerPreferenceContext.swift" \
   "$project_dir/Sources/LedgerPersistence.swift" \
+  "$source_dir/LedgerZipArchive.swift" \
   "$project_dir/Sources/LedgerExcelExport.swift" \
   "$project_dir/Sources/LedgerAttachments.swift" \
   "$project_dir/Sources/LedgerWechatFile.swift" "$project_dir/Sources/LedgerCSVImport.swift" "$project_dir/Sources/LedgerStore.swift" \

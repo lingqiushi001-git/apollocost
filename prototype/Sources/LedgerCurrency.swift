@@ -7,7 +7,7 @@ struct LedgerDisplayConversion: Equatable {
 }
 
 enum LedgerCurrency {
-    static let codes = ["CNY", "USD", "HKD", "GBP"]
+    static let codes = LedgerRateValidation.codes
     static func name(_ code: String) -> String {
         ["CNY": "人民币", "USD": "美元", "HKD": "港币", "GBP": "英镑"][code] ?? code
     }
@@ -15,16 +15,7 @@ enum LedgerCurrency {
         ["CNY": "¥", "USD": "$", "HKD": "HK$", "GBP": "£"][code] ?? code
     }
     static func convert(_ minor: Int64, rate text: String) -> Int64? {
-        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
-        guard minor >= 0, (1...2).contains(parts.count), !parts[0].isEmpty,
-              parts.allSatisfy({ $0.allSatisfy { $0 >= "0" && $0 <= "9" } }),
-              parts.count == 1 || (!parts[1].isEmpty && parts[1].count <= 10),
-              let rate = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), rate > 0 else { return nil }
-        var amount = Decimal(minor), multiplier = rate, result = Decimal(), rounded = Decimal()
-        guard NSDecimalMultiply(&result, &amount, &multiplier, .plain) == .noError else { return nil }
-        NSDecimalRound(&rounded, &result, 0, .plain)
-        guard rounded >= 0 && rounded <= Decimal(Int64.max) else { return nil }
-        return NSDecimalNumber(decimal: rounded).int64Value
+        LedgerRateValidation.convert(minor, rate: text)
     }
     static func convertSigned(_ minor: Int64, rate text: String) -> Int64? {
         guard convert(0, rate: text) == 0, var multiplier = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
@@ -36,7 +27,7 @@ enum LedgerCurrency {
     }
 
     static func isValidCustomRate(_ rate: String, for code: String) -> Bool {
-        code != "CNY" && codes.contains(code) && rate.utf8.count <= 32 && convert(1, rate: rate) != nil
+        LedgerRateValidation.isValidCustomRate(rate, for: code)
     }
     static func reciprocalRate(_ text: String) -> String? {
         guard convert(0, rate: text) == 0, var divisor = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) else { return nil }

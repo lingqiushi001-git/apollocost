@@ -2,6 +2,28 @@ import CoreFoundation
 import Foundation
 import ImageIO
 
+/// Currency rules shared by standalone preference validation and ledger accounting.
+enum LedgerRateValidation {
+    static let codes = ["CNY", "USD", "HKD", "GBP"]
+
+    static func convert(_ minor: Int64, rate text: String) -> Int64? {
+        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
+        guard minor >= 0, (1...2).contains(parts.count), !parts[0].isEmpty,
+              parts.allSatisfy({ $0.allSatisfy { $0 >= "0" && $0 <= "9" } }),
+              parts.count == 1 || (!parts[1].isEmpty && parts[1].count <= 10),
+              let rate = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), rate > 0 else { return nil }
+        var amount = Decimal(minor), multiplier = rate, result = Decimal(), rounded = Decimal()
+        guard NSDecimalMultiply(&result, &amount, &multiplier, .plain) == .noError else { return nil }
+        NSDecimalRound(&rounded, &result, 0, .plain)
+        guard rounded >= 0 && rounded <= Decimal(Int64.max) else { return nil }
+        return NSDecimalNumber(decimal: rounded).int64Value
+    }
+
+    static func isValidCustomRate(_ rate: String, for code: String) -> Bool {
+        code != "CNY" && codes.contains(code) && rate.utf8.count <= 32 && convert(1, rate: rate) != nil
+    }
+}
+
 /// Shared validation rules for the existing system-icon preference surface.
 /// Kept in Foundation/ImageIO so the backup codec does not depend on SwiftUI/AppKit.
 enum LedgerSystemIconSpec {
@@ -413,7 +435,7 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         if let mode = values.recordCurrencySelectionMode, !(0...3).contains(mode) {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "recordCurrencySelectionMode")
         }
-        let currencyCodes = Set(["CNY", "USD", "HKD", "GBP"])
+        let currencyCodes = Set(LedgerRateValidation.codes)
         if let code = values.defaultRecordCurrencyCode, !currencyCodes.contains(code) {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "defaultRecordCurrencyCode")
         }
@@ -426,7 +448,7 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "currencyListOrder")
         }
         if let rates = values.customCurrencyRates,
-           !rates.allSatisfy({ LedgerCurrency.isValidCustomRate($0.value, for: $0.key) }) {
+           !rates.allSatisfy({ LedgerRateValidation.isValidCustomRate($0.value, for: $0.key) }) {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "customCurrencyRates")
         }
         if let order = values.mainNavigationOrder {

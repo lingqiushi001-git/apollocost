@@ -26,6 +26,7 @@ xcrun swiftc \
   "$base_sources/LedgerPreferenceStorage.swift" \
   "$base_sources/LedgerPreferenceContext.swift" \
   "$base_sources/LedgerPersistence.swift" \
+  "$base_sources/LedgerZipArchive.swift" \
   "$base_sources/LedgerExcelExport.swift" \
   "$base_sources/LedgerAttachments.swift" \
   "$base_sources/LedgerWechatFile.swift" "$base_sources/LedgerCSVImport.swift" \
