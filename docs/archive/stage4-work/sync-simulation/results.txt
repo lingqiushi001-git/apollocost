@@ -1,0 +1,10 @@
+test_idempotence_rejects_reused_operation_with_different_payload (test_simulation.SyncSimulationTests) ... ok
+test_local_rollback_is_a_separate_isolated_copy (test_simulation.SyncSimulationTests) ... ok
+test_offline_delete_new_and_replay (test_simulation.SyncSimulationTests) ... ok
+test_snapshot_merges_newer_and_rejects_equal_version_divergence (test_simulation.SyncSimulationTests) ... ok
+test_stale_edit_delete_conflict_and_recovery (test_simulation.SyncSimulationTests) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.001s
+
+OK

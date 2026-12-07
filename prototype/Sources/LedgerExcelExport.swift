@@ -1,0 +1,81 @@
+import Foundation
+
+// XLSX is an export for inspection, not a restorable backup.
+enum LedgerExcelExporter {
+    private enum Cell { case text(String), money(Int64) }
+    private static let xmlHeader = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+
+    static func write(_ ledger: LedgerDocument, to destination: URL) throws {
+        guard destination.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: destination.path) else { throw CocoaError(.fileWriteFileExists) }
+        let books = Dictionary(ledger.books.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let accounts = Dictionary(ledger.accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let formatter = ISO8601DateFormatter()
+        func name(_ id: UUID?, _ table: [UUID: String]) -> String { id.flatMap { table[$0] } ?? "" }
+        let entryRows: [[Cell]] = [["流水ID", "账本", "时间（UTC）", "类型", "本位币金额", "原币币种", "账户", "转出账户", "转入账户", "分类", "备注", "手续费", "优惠", "原支出ID", "不计收支", "不计预算", "组合付款明细", "手续费账户", "优惠账户", "报销状态", "已报销金额", "原币金额", "汇率（原币兑本位币）", "原币手续费", "原币优惠"].map(Cell.text)] + ledger.entries.map { e in
+            [.text(e.id.uuidString), .text(name(e.bookID, books)), .text(formatter.string(from: e.date)), .text(e.kind.title), .money(e.amountMinor), .text(e.currencyCode), .text(name(e.accountID, accounts)), .text(name(e.fromAccountID, accounts)), .text(name(e.toAccountID, accounts)), .text(e.category), .text(e.note), .money(e.feeMinor), .money(e.discountMinor), .text(e.sourceExpenseID?.uuidString ?? ""), .text(e.excludeFromIncomeExpense ? "是" : "否"), .text(e.excludeFromBudget ? "是" : "否"), .text(e.splitLines.map { "\(name($0.accountID, accounts))：\(moneyString($0.amountMinor))" }.joined(separator: "；")), .text(name(e.feeAccountID, accounts)), .text(name(e.discountAccountID, accounts)), .text(e.reimbursementStatus.rawValue), .money(e.reimbursementAmountMinor), e.originalAmountMinor.map(Cell.money) ?? .text(""), .text(e.exchangeRate ?? ""),
+             e.originalFeeMinor.map(Cell.money) ?? .text(""), e.originalDiscountMinor.map(Cell.money) ?? .text("")]
+        }
+        let accountRows: [[Cell]] = [["账户ID", "账本", "账户", "类型", "期初金额", "币种", "已隐藏", "已归档"].map(Cell.text)] + ledger.accounts.map { a in
+            [.text(a.id.uuidString), .text(name(a.bookID, books)), .text(a.name), .text(a.kind.title), .money(a.openingBalanceMinor), .text(a.currencyCode), .text(a.isHidden ? "是" : "否"), .text(a.isArchived ? "是" : "否")]
+        }
+        let bookRows: [[Cell]] = [["账本ID", "账本", "币种", "已归档"].map(Cell.text)] + ledger.books.map { b in
+            [.text(b.id.uuidString), .text(b.name), .text(b.currencyCode), .text(b.isArchived ? "是" : "否")]
+        }
+        let root = destination.deletingLastPathComponent().appendingPathComponent(".apollocost-excel-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root.appendingPathComponent("_rels"), withIntermediateDirectories: false)
+        try fm.createDirectory(at: root.appendingPathComponent("xl/_rels"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("xl/worksheets"), withIntermediateDirectories: true)
+        func put(_ path: String, _ content: String) throws { try Data(content.utf8).write(to: root.appendingPathComponent(path)) }
+        try put("[Content_Types].xml", xmlHeader + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" + (1...3).map { "<Override PartName=\"/xl/worksheets/sheet\($0).xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" }.joined() + "</Types>")
+        try put("_rels/.rels", xmlHeader + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>")
+        try put("xl/workbook.xml", xmlHeader + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"流水\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"账户\" sheetId=\"2\" r:id=\"rId2\"/><sheet name=\"账本\" sheetId=\"3\" r:id=\"rId3\"/></sheets></workbook>")
+        try put("xl/_rels/workbook.xml.rels", xmlHeader + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + (1...3).map { "<Relationship Id=\"rId\($0)\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet\($0).xml\"/>" }.joined() + "</Relationships>")
+        for (index, rows) in [entryRows, accountRows, bookRows].enumerated() {
+            try put("xl/worksheets/sheet\(index + 1).xml", try sheet(rows))
+        }
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.currentDirectoryURL = root
+        let output = root.appendingPathComponent("output.xlsx")
+        zip.arguments = ["-q", "-r", output.path, "[Content_Types].xml", "_rels", "xl"]
+        zip.standardOutput = FileHandle.nullDevice; zip.standardError = FileHandle.nullDevice
+        try zip.run(); zip.waitUntilExit()
+        guard zip.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+        try fm.moveItem(at: output, to: destination)
+    }
+
+    private static func moneyString(_ value: Int64) -> String {
+        let amount = value.magnitude
+        return "\(value < 0 ? "-" : "")\(amount / 100).\(String(format: "%02llu", amount % 100))"
+    }
+    private static func sheet(_ rows: [[Cell]]) throws -> String {
+        guard rows.count <= 1_048_576 else { throw CocoaError(.fileWriteOutOfSpace) }
+        let formattedColumns = max(17, rows.first?.count ?? 0)
+        var xml = xmlHeader + "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews><cols><col min=\"1\" max=\"\(formattedColumns)\" width=\"20\" customWidth=\"1\"/></cols><sheetData>"
+        for (index, row) in rows.enumerated() {
+            xml += "<row r=\"\(index + 1)\">"
+            for (column, cell) in row.enumerated() {
+                let reference = "\(String(UnicodeScalar(65 + column)!))\(index + 1)"
+                switch cell {
+                case .money(let value) where value.magnitude <= 999_999_999_999_999:
+                    xml += "<c r=\"\(reference)\"><v>\(moneyString(value))</v></c>"
+                case .money(let value):
+                    xml += "<c r=\"\(reference)\" t=\"inlineStr\"><is><t>\(moneyString(value))</t></is></c>"
+                case .text(let value):
+                    guard value.utf16.count <= 32767, value.unicodeScalars.allSatisfy({ $0.value == 9 || $0.value == 10 || $0.value == 13 || (0x20...0xD7FF).contains($0.value) || (0xE000...0xFFFD).contains($0.value) || (0x10000...0x10FFFF).contains($0.value) }) else {
+                        throw NSError(domain: "ApolloCost.Excel", code: 1, userInfo: [NSLocalizedDescriptionKey: "文本包含 Excel 不支持的字符或超过单元格长度限制。"])
+                    }
+                    let escaped = value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+                    xml += "<c r=\"\(reference)\" t=\"inlineStr\"><is><t xml:space=\"preserve\">\(escaped)</t></is></c>"
+                }
+            }
+            xml += "</row>"
+        }
+        let lastColumn = String(UnicodeScalar(65 + (rows.first?.count ?? 1) - 1)!)
+        return xml + "</sheetData><autoFilter ref=\"A1:\(lastColumn)\(rows.count)\"/></worksheet>"
+    }
+}

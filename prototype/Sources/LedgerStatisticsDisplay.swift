@@ -1,0 +1,64 @@
+import Foundation
+
+/// Display-only statistics choices. The host injects scoped local preferences;
+/// this value never filters source entries or changes financial aggregation.
+struct LedgerStatisticsDisplayOptions: Equatable, Sendable {
+    let allowsCustomStatisticsRange: Bool
+    let showsNonConsumptionPeriods: Bool
+
+    init(allowsCustomStatisticsRange: Bool = true,
+         showsNonConsumptionPeriods: Bool = false) {
+        self.allowsCustomStatisticsRange = allowsCustomStatisticsRange
+        self.showsNonConsumptionPeriods = showsNonConsumptionPeriods
+    }
+
+    /// Hides only new all/custom choices, without resetting an existing range.
+    func allowsRangeChoice(_ isRange: Bool) -> Bool {
+        !isRange || allowsCustomStatisticsRange
+    }
+
+    /// Activity means source economic records in either flow, not a nonzero net.
+    /// A failed snapshot is unknown; keep its elapsed placeholder visible.
+    func showsSummaryPeriod(begin: Date, hasIncomeOrExpense: Bool?, now: Date) -> Bool {
+        if hasIncomeOrExpense == true { return true }
+        guard begin <= now else { return false }
+        guard let hasIncomeOrExpense else { return true }
+        return hasIncomeOrExpense || showsNonConsumptionPeriods
+    }
+
+    /// Category averages use this category's existing period values. The source
+    /// filters nonzero values when off; when on, the existing elapsed-period
+    /// boundary is the bounded local adaptation, not a bill-count denominator.
+    func categoryAverageDivisor(periodStarts: [Date], categoryAmounts: [Int64], now: Date) -> Int {
+        let elapsed = periodStarts.filter { $0 <= now }.count
+        // Mismatched arrays cannot identify category activity safely. Retain
+        // only the known elapsed boundary, including a real zero when all future.
+        guard periodStarts.count == categoryAmounts.count else { return elapsed }
+        return showsNonConsumptionPeriods ? elapsed : categoryAmounts.filter { $0 != 0 }.count
+    }
+
+    /// An absent/invalid denominator displays zero, matching the source guard.
+    /// Positive divisors cannot grow the magnitude, so Int64 endpoints remain
+    /// representable in exact minor units without Double.
+    static func roundedCategoryAverage(_ amount: Int64, divisor: Int) -> Int64 {
+        guard divisor > 0 else { return 0 }
+        var decimal = Decimal(amount) / Decimal(divisor), rounded = Decimal()
+        NSDecimalRound(&rounded, &decimal, 0, .plain)
+        return NSDecimalNumber(decimal: rounded).int64Value
+    }
+}
+
+#if canImport(SwiftUI)
+import SwiftUI
+
+private struct LedgerStatisticsDisplayEnvironmentKey: EnvironmentKey {
+    static let defaultValue = LedgerStatisticsDisplayOptions()
+}
+
+extension EnvironmentValues {
+    var ledgerStatisticsDisplay: LedgerStatisticsDisplayOptions {
+        get { self[LedgerStatisticsDisplayEnvironmentKey.self] }
+        set { self[LedgerStatisticsDisplayEnvironmentKey.self] = newValue }
+    }
+}
+#endif

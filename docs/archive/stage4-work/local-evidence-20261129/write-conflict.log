@@ -1,0 +1,17 @@
+PASS first session can record a bill
+PASS stale session receives a retryable conflict explanation
+PASS stale save leaves the first bill on disk
+PASS failed stale save rolls back its tentative in-memory changes
+PASS an older session cannot export a backup missing another session's bill
+PASS an older session cannot export a workbook missing another session's bill
+PASS stale export produces neither destination file
+PASS save lock contention reports an in-progress save
+PASS save lock contention does not overwrite the ledger
+PASS a fresh session can retry after the writer releases the lock
+PASS a writer cannot change the ledger while a current export holds its read lock
+PASS reopening retains both successful bills and the correct balance
+PASS a reopened session can export a fresh backup
+PASS the exported backup contains both successful bills
+PASS a reopened session can export a fresh workbook
+PASS the exported workbook contains both successful bills
+PASS a legacy ledger upgrades and its backup preserves the exact source bytes

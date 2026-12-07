@@ -1,0 +1,358 @@
+import Foundation
+
+enum LedgerSearchSort: String, CaseIterable {
+    case standard = "默认排序", newest = "按时间降序", oldest = "按时间升序", largest = "按金额降序", smallest = "按金额升序"
+}
+
+enum LedgerSearchTime: String, CaseIterable {
+    case all = "全部", week = "本周", month = "本月", previousMonth = "上月", quarter = "近三月", year = "今年", previousYear = "去年", custom = "自定义时间"
+    func interval(asOf date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> DateInterval? {
+        switch self {
+        case .all, .custom: return nil
+        case .week: return LedgerBudgetCycle.week.interval(containing: date, calendar: calendar, rules: rules)
+        case .month: return rules.monthInterval(containing: date, calendar: calendar)
+        case .previousMonth:
+            guard let current = rules.monthInterval(containing: date, calendar: calendar),
+                  let previous = calendar.date(byAdding: .day, value: -1, to: current.start) else { return nil }
+            return rules.monthInterval(containing: previous, calendar: calendar)
+        case .year: return calendar.dateInterval(of: .year, for: date)
+        case .previousYear: return calendar.date(byAdding: .year, value: -1, to: date).flatMap { calendar.dateInterval(of: .year, for: $0) }
+        case .quarter:
+            guard let current = rules.monthInterval(containing: date, calendar: calendar), let start = calendar.date(byAdding: .month, value: -2, to: current.start) else { return nil }
+            return DateInterval(start: start, end: current.end)
+        }
+    }
+}
+
+struct LedgerSearchFilter: Equatable {
+    var entryIDs: Set<UUID>? = nil
+    var entryIdentities: Set<LedgerSearchEntryIdentity>? = nil
+    var query = ""
+    var time: LedgerSearchTime = .all
+    var start: Date?
+    var end: Date?
+    var minimumMinor: Int64?
+    var maximumMinor: Int64?
+    var bookIDs: Set<UUID> = []
+    var accountIDs: Set<UUID> = []
+    var categoryIDs: Set<UUID> = []
+    var tagIDs: Set<UUID> = []
+    var matchesAllTags = false
+    var kinds: Set<EntryKind> = []
+    var sort: LedgerSearchSort = .standard
+
+    static func reimbursementSources(of receipt: LedgerEntry) -> LedgerSearchFilter {
+        let identities = Set(receipt.claimSourceIDs.map {
+            LedgerSearchEntryIdentity(bookID: receipt.bookID, entryID: $0)
+        })
+        return LedgerSearchFilter(entryIdentities: identities, kinds: [.expense])
+    }
+
+    var validationMessage: String? {
+        if time == .custom, let start, let end, Calendar.current.startOfDay(for: start) > Calendar.current.startOfDay(for: end) { return "开始日期不能晚于结束日期。" }
+        if let minimumMinor, minimumMinor < 0 { return "金额不能为负数。" }
+        if let maximumMinor, maximumMinor < 0 { return "金额不能为负数。" }
+        if let minimumMinor, let maximumMinor, minimumMinor > maximumMinor { return "最小金额不能大于最大金额。" }
+        return nil
+    }
+}
+
+struct LedgerSearchRetentionSession {
+    enum SaveAction: Equatable { case unchanged, write, conflict }
+
+    private var resolvedData: Data?
+    private var pending: (encoded: Data, previousData: Data?)?
+
+    init(initial data: Data? = nil) {
+        resolvedData = data
+    }
+
+    mutating func prepareSave(_ encoded: Data, stored: Data?) -> SaveAction {
+        if encoded == resolvedData || encoded == stored {
+            resolve(encoded)
+            return .unchanged
+        }
+        if let pending, pending.encoded == encoded, pending.previousData != stored {
+            return .conflict
+        }
+        pending = (encoded, stored)
+        return .write
+    }
+
+    mutating func resolve(_ encoded: Data) {
+        resolvedData = encoded
+        pending = nil
+    }
+}
+
+struct LedgerSearchSummary {
+    var expense: Int64 = 0
+    var income: Int64 = 0
+    var excludedExpense: Int64 = 0
+    var excludedIncome: Int64 = 0
+    var fee: Int64 = 0
+    var discount: Int64 = 0
+    var refund: Int64 = 0
+    var refundIncome: Int64 = 0
+    var refundTransfer: Int64 = 0
+    var transfer: Int64 = 0
+    var pendingReimbursement: Int64 = 0
+    var reimbursed: Int64 = 0
+    var reimbursementIncome: Int64 = 0
+}
+
+struct LedgerSearchResultRow: Identifiable {
+    let entry: LedgerEntry
+    let refundIncomeAmount: Int64?
+    var identity: LedgerSearchEntryIdentity { LedgerSearchEntryIdentity(entry) }
+    var id: String {
+        [identity.bookID?.uuidString ?? "", identity.entryID.uuidString,
+         refundIncomeAmount == nil ? "record" : "refund-income"].joined(separator: ":")
+    }
+}
+
+struct LedgerSearchBatchSelection {
+    private let identities: Set<LedgerSearchEntryIdentity>
+    private let records: [UUID: LedgerEntry]
+    private let includesRelated: Bool
+
+    var count: Int { identities.count }
+
+    init?(identities: Set<LedgerSearchEntryIdentity>, activeBookID: UUID?, entries: [LedgerEntry], includesRelated: Bool) {
+        guard let ids = LedgerSearchEngine.batchWriteIDs(identities, activeBookID: activeBookID), !ids.isEmpty else { return nil }
+        let activeRows = entries.filter { $0.bookID == activeBookID }
+        let affected = includesRelated ? Self.relatedIDs(to: ids, in: activeRows) : ids
+        let rows = activeRows.filter { affected.contains($0.id) }
+        guard rows.count == affected.count, Set(rows.map(\.id)) == affected else { return nil }
+        self.identities = identities
+        self.records = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        self.includesRelated = includesRelated
+    }
+
+    func writeIDs(visibleSelection: Set<LedgerSearchEntryIdentity>, activeBookID: UUID?, entries: [LedgerEntry]) -> Set<UUID>? {
+        guard visibleSelection == identities,
+              let current = Self(identities: identities, activeBookID: activeBookID, entries: entries, includesRelated: includesRelated),
+              current.records == records else { return nil }
+        return Set(identities.map(\.entryID))
+    }
+
+    private static func relatedIDs(to roots: Set<UUID>, in entries: [LedgerEntry]) -> Set<UUID> {
+        var neighbors: [UUID: Set<UUID>] = [:]
+        for entry in entries {
+            var links = entry.claimSourceIDs
+            if let original = entry.sourceExpenseID { links.insert(original) }
+            if let receipt = entry.reimbursementAdjustmentReceiptID { links.insert(receipt) }
+            for link in links {
+                neighbors[entry.id, default: []].insert(link)
+                neighbors[link, default: []].insert(entry.id)
+            }
+        }
+        var result = roots
+        var pending = Array(roots)
+        while let entryID = pending.popLast() {
+            for linkedID in neighbors[entryID] ?? [] where result.insert(linkedID).inserted {
+                pending.append(linkedID)
+            }
+        }
+        return result
+    }
+}
+
+enum LedgerSearchEngine {
+    static func batchWriteIDs(_ selected: Set<LedgerSearchEntryIdentity>, activeBookID: UUID?) -> Set<UUID>? {
+        guard let activeBookID, selected.allSatisfy({ $0.bookID == activeBookID }) else { return nil }
+        return Set(selected.map(\.entryID))
+    }
+
+    // Statistics income drilldowns present a component while retaining the real record ID.
+    static func incomeComponent(_ entry: LedgerEntry, document: LedgerDocument) -> Int64? {
+        guard !entry.excludeFromIncomeExpense else { return nil }
+        switch entry.kind {
+        case .income: return entry.isReimbursementReceipt ? nil : entry.amountMinor
+        case .transfer: return entry.discountMinor > 0 ? entry.discountMinor : nil
+        case .refund:
+            return LedgerRefundIncome.portion(forRefund: entry, in: document.entries)?.amount
+        default: return nil
+        }
+    }
+    static let suggestions = ["全部", "仅支出", "仅收入", "报销", "退款", "优惠", "不计收支", "不计预算", "转账", "还款", "包含图片", "不包含图片", "不包含账户"]
+    static func accountIDs(_ entry: LedgerEntry) -> Set<UUID> {
+        Set([entry.accountID, entry.relatedLoanAccountID, entry.fromAccountID, entry.toAccountID, entry.feeAccountID, entry.discountAccountID].compactMap { $0 } + entry.splitLines.compactMap(\.accountID))
+    }
+    static func isBatchSelectable(_ entry: LedgerEntry) -> Bool { entry.kind != .refund }
+
+    static func filter(_ document: LedgerDocument, using filter: LedgerSearchFilter, asOf date: Date, calendar: Calendar = .current, showsHidden: Bool = false, incomeComponents: Bool = false, refundIncomeProjection: Bool = false, fuzzyAmountSearch: Bool = false, periodRules: LedgerPeriodRules = .init()) -> [LedgerEntry] {
+        guard filter.validationMessage == nil else { return [] }
+        let accountNames = Dictionary(uniqueKeysWithValues: document.accounts.map { ($0.id, $0.name) })
+        let tagNames = Dictionary(uniqueKeysWithValues: document.tags.map { ($0.id, $0.name) })
+        let hidden = Set(document.accounts.filter(\.isHidden).map(\.id))
+        let selectedCategories = filter.categoryIDs.union(document.categories.filter { $0.parentID.map(filter.categoryIDs.contains) == true }.map(\.id))
+        let range: DateInterval?
+        if filter.time == .custom {
+            guard let start = filter.start, let end = filter.end, let exclusiveEnd = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end)) else { return [] }
+            range = DateInterval(start: calendar.startOfDay(for: start), end: exclusiveEnd)
+        } else { range = filter.time.interval(asOf: date, calendar: calendar, rules: periodRules) }
+        let query = filter.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let priceQuery = !refundIncomeProjection && !incomeComponents ? LedgerPriceSearchPolicy.query(query) : nil
+        let result = document.entries.filter { entry in
+            if entry.kind == .balanceAdjustment || (refundIncomeProjection && entry.kind != .refund) { return false }
+            if let selected = filter.entryIDs, !selected.contains(entry.id) { return false }
+            if let selected = filter.entryIdentities, !selected.contains(LedgerSearchEntryIdentity(entry)) { return false }
+            let ids = accountIDs(entry)
+            if !showsHidden && !ids.isDisjoint(with: hidden) { return false }
+            if !filter.bookIDs.isEmpty && entry.bookID.map(filter.bookIDs.contains) != true { return false }
+            if !filter.accountIDs.isEmpty && ids.isDisjoint(with: filter.accountIDs) { return false }
+            if !filter.categoryIDs.isEmpty && Set([entry.categoryID].compactMap { $0 } + entry.splitLines.compactMap(\.categoryID)).isDisjoint(with: selectedCategories) { return false }
+            if !filter.tagIDs.isEmpty {
+                let assigned = Set(entry.tagIDs)
+                if filter.matchesAllTags ? !filter.tagIDs.isSubset(of: assigned) : assigned.isDisjoint(with: filter.tagIDs) { return false }
+            }
+            if !filter.kinds.isEmpty && !filter.kinds.contains(refundIncomeProjection ? .income : entry.kind) { return false }
+            if let range, !(entry.date >= range.start && entry.date < range.end) { return false }
+            let displayedAmount = refundIncomeProjection ? refundIncomeAmount(entry, document: document) : incomeComponents ? incomeComponent(entry, document: document) : entry.amountMinor
+            guard let displayedAmount else { return false }
+            // Ordinary search uses the original amount; income drilldowns use their visible component.
+            if let minimum = filter.minimumMinor, displayedAmount < minimum { return false }
+            if let maximum = filter.maximumMinor, displayedAmount > maximum { return false }
+            switch query {
+            case "", "全部": return true
+            case "仅支出": return !refundIncomeProjection && entry.kind == .expense
+            case "仅收入": return refundIncomeProjection || entry.kind == .income
+            case "转账": return entry.kind == .transfer
+            case "退款": return entry.kind == .refund
+            case "报销": return entry.isReimbursable || (entry.kind == .income && entry.sourceExpenseID != nil)
+            case "优惠": return entry.discountMinor > 0
+            case "不计收支": return refundIncomeProjection ? entry.refundIncomeExcluded == true : entry.excludeFromIncomeExpense
+            case "不计预算": return entry.excludeFromBudget
+            case "包含图片": return !entry.attachmentPaths.isEmpty
+            case "不包含图片": return entry.attachmentPaths.isEmpty
+            case "不包含账户": return ids.isEmpty
+            case "还款":
+                return entry.kind == .transfer && document.accounts.contains { $0.id == entry.toAccountID && $0.kind == .credit }
+            default:
+                if let priceQuery, let price = entry.resolvedSearchPrice,
+                   LedgerPriceSearchPolicy.matches(price, query: priceQuery, fuzzy: fuzzyAmountSearch) { return true }
+                var fields = [entry.category, entry.note, entry.kind.title] + ids.compactMap { accountNames[$0] } + entry.tagIDs.compactMap { tagNames[$0] }
+                if entry.kind == .refund,
+                   let original = LedgerRefundIncome.sourceExpense(for: entry, in: document.entries),
+                   showsHidden || accountIDs(original).isDisjoint(with: hidden) {
+                    fields += [original.category, original.note]
+                }
+                // BL runtime: a keyword shared by the two source expenses also
+                // finds their grouped receipt and derived difference. Explicit
+                // ID, book, date and account filters above still constrain each row.
+                if let receipt = entry.groupedReimbursementReceipt(in: document.entries) {
+                    for source in document.entries where receipt.claimSourceIDs.contains(source.id)
+                        && source.kind == .expense && source.bookID == receipt.bookID {
+                        if showsHidden || accountIDs(source).isDisjoint(with: hidden) {
+                            fields += [source.category, source.note]
+                        }
+                    }
+                }
+                return fields.contains { $0.localizedCaseInsensitiveContains(query) }
+            }
+        }
+        return result.sorted { a, b in
+            let left = incomeComponents ? incomeComponent(a, document: document) ?? 0 : a.amountMinor
+            let right = incomeComponents ? incomeComponent(b, document: document) ?? 0 : b.amountMinor
+            switch filter.sort {
+            case .largest: if left != right { return left > right }
+            case .smallest: if left != right { return left < right }
+            case .oldest: if a.date != b.date { return a.date < b.date }
+            case .standard, .newest: if a.date != b.date { return a.date > b.date }
+            }
+            if a.date != b.date { return a.date > b.date }
+            if a.createdAt != b.createdAt { return a.createdAt > b.createdAt }
+            return a.id.uuidString < b.id.uuidString
+        }
+    }
+
+    static func refundIncomeAmount(_ entry: LedgerEntry, document: LedgerDocument) -> Int64? {
+        LedgerRefundIncome.portion(forRefund: entry, in: document.entries, includesExcluded: true)?.amount
+    }
+
+    // AQ runtime: one refund can have two visible rows, but only one stored cash movement.
+    static func resultRows(_ document: LedgerDocument, using filter: LedgerSearchFilter, asOf date: Date, showsHidden: Bool = false, fuzzyAmountSearch: Bool = false, periodRules: LedgerPeriodRules = .init()) -> [LedgerSearchResultRow] {
+        let records = self.filter(document, using: filter, asOf: date, showsHidden: showsHidden, fuzzyAmountSearch: fuzzyAmountSearch, periodRules: periodRules)
+            .map { LedgerSearchResultRow(entry: $0, refundIncomeAmount: nil) }
+        let income = self.filter(document, using: filter, asOf: date, showsHidden: showsHidden, refundIncomeProjection: true, periodRules: periodRules)
+            .compactMap { entry in refundIncomeAmount(entry, document: document).map { LedgerSearchResultRow(entry: entry, refundIncomeAmount: $0) } }
+        return (records + income).sorted { a, b in
+            let left = a.refundIncomeAmount ?? a.entry.amountMinor, right = b.refundIncomeAmount ?? b.entry.amountMinor
+            switch filter.sort {
+            case .largest: if left != right { return left > right }
+            case .smallest: if left != right { return left < right }
+            case .oldest: if a.entry.date != b.entry.date { return a.entry.date < b.entry.date }
+            case .standard, .newest: if a.entry.date != b.entry.date { return a.entry.date > b.entry.date }
+            }
+            if a.entry.date != b.entry.date { return a.entry.date > b.entry.date }
+            if a.entry.createdAt != b.entry.createdAt { return a.entry.createdAt > b.entry.createdAt }
+            if a.identity == b.identity { return a.refundIncomeAmount != nil && b.refundIncomeAmount == nil }
+            if a.entry.id == b.entry.id { return a.id < b.id }
+            return a.entry.id.uuidString < b.entry.id.uuidString
+        }
+    }
+
+    static func summary(rows: [LedgerSearchResultRow], document: LedgerDocument) -> LedgerSearchSummary? {
+        let records = rows.filter { $0.refundIncomeAmount == nil }.map(\.entry)
+        guard var value = summary(records, document: document) else { return nil }
+        let recordIdentities = Set(records.map(LedgerSearchEntryIdentity.init))
+        for row in rows {
+            guard let amount = row.refundIncomeAmount else { continue }
+            let key: WritableKeyPath<LedgerSearchSummary, Int64> = row.entry.refundIncomeExcluded == true ? \.excludedIncome : \.income
+            let sum = value[keyPath: key].addingReportingOverflow(amount)
+            guard !sum.overflow else { return nil }; value[keyPath: key] = sum.partialValue
+            if !recordIdentities.contains(row.identity) && row.entry.refundIncomeExcluded != true {
+                let sum = value.refundIncome.addingReportingOverflow(amount)
+                guard !sum.overflow else { return nil }; value.refundIncome = sum.partialValue
+            }
+        }
+        return value
+    }
+
+    static func summary(_ entries: [LedgerEntry], document: LedgerDocument) -> LedgerSearchSummary? {
+        var result = LedgerSearchSummary()
+        func add(_ value: Int64, to key: WritableKeyPath<LedgerSearchSummary, Int64>) -> Bool {
+            let (sum, overflow) = result[keyPath: key].addingReportingOverflow(value)
+            guard !overflow else { return false }; result[keyPath: key] = sum; return true
+        }
+        for entry in entries {
+            let (undiscounted, discountOverflow) = entry.amountMinor.subtractingReportingOverflow(entry.discountMinor)
+            guard !discountOverflow else { return nil }
+            let paid = entry.foreignExpensePaidMinor ?? max(0, undiscounted)
+            switch entry.kind {
+            case .expense:
+                let refunds = LedgerRefundIncome.linkedRefunds(for: entry, in: document.entries)
+                var refunded: Int64 = 0
+                for refund in refunds { let (next, overflow) = refunded.addingReportingOverflow(refund.amountMinor); guard !overflow else { return nil }; refunded = next }
+                let applied = LedgerRefundIncome.preciseAppliedBaseMinor(for: entry, in: document.entries) ?? min(paid, refunded)
+                let net = paid - min(paid, applied)
+                guard add(refunded, to: \.refund) else { return nil }
+                if !entry.isReimbursable {
+                    guard add(net, to: entry.excludeFromIncomeExpense ? \.excludedExpense : \.expense) else { return nil }
+                }
+                if entry.isReimbursable {
+                    guard add(entry.reimbursementAmountMinor, to: \.reimbursed), add(max(0, net - entry.reimbursementAmountMinor), to: \.pendingReimbursement) else { return nil }
+                }
+                if entry.excludeFromIncomeExpense { continue }
+            case .income:
+                if entry.isReimbursementReceipt {
+                    guard add(entry.amountMinor, to: \.reimbursementIncome) else { return nil }
+                } else {
+                    guard add(entry.amountMinor, to: entry.excludeFromIncomeExpense ? \.excludedIncome : \.income) else { return nil }
+                }
+                if entry.excludeFromIncomeExpense { continue }
+            case .transfer: guard add(entry.amountMinor, to: \.transfer) else { return nil }
+            case .refund:
+                guard add(entry.amountMinor, to: \.refundTransfer) else { return nil }
+                if let portion = LedgerRefundIncome.portion(forRefund: entry, in: document.entries) {
+                    guard add(portion.amount, to: \.refundIncome) else { return nil }
+                }
+            case .balanceAdjustment: break
+            }
+            guard add(entry.feeMinor, to: \.fee), add(entry.discountMinor, to: \.discount) else { return nil }
+        }
+        return result
+    }
+}
+

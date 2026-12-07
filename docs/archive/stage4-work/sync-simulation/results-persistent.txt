@@ -1,0 +1,16 @@
+test_multiple_offline_edits_restart_and_replay (test_persistent.PersistentSyncTests) ... ok
+test_partial_success_keeps_failed_and_following_operations (test_persistent.PersistentSyncTests) ... ok
+test_process_crash_after_server_commit_before_ack (test_persistent.PersistentSyncTests) ... ok
+test_reopen_identity_and_changed_operation_payload_fail_closed (test_persistent.PersistentSyncTests) ... ok
+test_same_balance_different_ledger_is_rejected (test_persistent.PersistentSyncTests) ... ok
+test_stale_edit_does_not_resurrect_confirmed_delete (test_persistent.PersistentSyncTests) ... ok
+test_idempotence_rejects_reused_operation_with_different_payload (test_simulation.SyncSimulationTests) ... ok
+test_local_rollback_is_a_separate_isolated_copy (test_simulation.SyncSimulationTests) ... ok
+test_offline_delete_new_and_replay (test_simulation.SyncSimulationTests) ... ok
+test_snapshot_merges_newer_and_rejects_equal_version_divergence (test_simulation.SyncSimulationTests) ... ok
+test_stale_edit_delete_conflict_and_recovery (test_simulation.SyncSimulationTests) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.049s
+
+OK

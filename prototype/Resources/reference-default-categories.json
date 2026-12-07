@@ -1,0 +1,320 @@
+{
+  "source": "/Applications/iCost.app/Contents/Resources/presetCategory.plist",
+  "sha256": "8ef419d051ed3944706368ffe399440387adf5b8f2c2911b535f1a8180b7f794",
+  "expense": [
+    {
+      "title": "餐饮",
+      "imageName": "餐饮",
+      "code": "food",
+      "subTypes": [
+        {
+          "imageName": "food_17",
+          "title": "三餐",
+          "code": "threemeals"
+        },
+        {
+          "imageName": "food_14",
+          "title": "零食",
+          "code": "snack"
+        },
+        {
+          "imageName": "icon_26",
+          "title": "水果",
+          "code": "fruit"
+        },
+        {
+          "imageName": "food_7",
+          "title": "蔬菜",
+          "code": "vegetable"
+        }
+      ]
+    },
+    {
+      "title": "购物",
+      "imageName": "shop_3",
+      "code": "shop"
+    },
+    {
+      "imageName": "icon_146",
+      "title": "服饰",
+      "code": "apparel"
+    },
+    {
+      "imageName": "icon_45",
+      "title": "日用",
+      "code": "dailyuse"
+    },
+    {
+      "imageName": "digital_6",
+      "title": "数码",
+      "code": "digital"
+    },
+    {
+      "imageName": "icon_46",
+      "title": "美妆",
+      "code": "beauty"
+    },
+    {
+      "imageName": "护肤",
+      "title": "护肤",
+      "code": "skincare"
+    },
+    {
+      "imageName": "digital_1",
+      "title": "应用软件",
+      "code": "software"
+    },
+    {
+      "title": "住房",
+      "imageName": "住房",
+      "code": "house",
+      "subTypes": [
+        {
+          "imageName": "finance_3",
+          "title": "房租",
+          "code": "rent"
+        },
+        {
+          "imageName": "维修",
+          "title": "维修",
+          "code": "fix"
+        },
+        {
+          "imageName": "daily_5",
+          "title": "水电费",
+          "code": "utilitybills"
+        }
+      ]
+    },
+    {
+      "title": "交通",
+      "imageName": "icon_83",
+      "code": "transportation",
+      "subTypes": [
+        {
+          "imageName": "icon_151",
+          "title": "公交",
+          "code": "bus"
+        },
+        {
+          "imageName": "icon_86",
+          "title": "地铁",
+          "code": "subway"
+        },
+        {
+          "imageName": "icon_84",
+          "title": "火车",
+          "code": "train"
+        },
+        {
+          "imageName": "travel_4",
+          "title": "飞机",
+          "code": "plane"
+        },
+        {
+          "imageName": "icon_83",
+          "title": "打车",
+          "code": "taxi"
+        }
+      ]
+    },
+    {
+      "title": "娱乐",
+      "imageName": "icon_115",
+      "code": "entertainment"
+    },
+    {
+      "title": "医疗",
+      "imageName": "health_7",
+      "code": "health",
+      "subTypes": [
+        {
+          "imageName": "health_9",
+          "title": "门诊",
+          "code": "clinic"
+        },
+        {
+          "imageName": "icon_112",
+          "title": "住院",
+          "code": "hospitalized"
+        },
+        {
+          "imageName": "icon_113",
+          "title": "疫苗",
+          "code": "vaccine"
+        },
+        {
+          "imageName": "health_3",
+          "title": "体检",
+          "code": "examination"
+        },
+        {
+          "imageName": "health_12",
+          "title": "保险",
+          "code": "insurance"
+        }
+      ]
+    },
+    {
+      "title": "通讯",
+      "imageName": "通讯",
+      "code": "communication"
+    },
+    {
+      "imageName": "icon_80",
+      "title": "汽车",
+      "code": "car"
+    },
+    {
+      "title": "学习",
+      "imageName": "icon_76",
+      "code": "study",
+      "subTypes": [
+        {
+          "imageName": "书籍",
+          "title": "书籍",
+          "code": "book"
+        },
+        {
+          "imageName": "教育",
+          "title": "教育",
+          "code": "education"
+        }
+      ]
+    },
+    {
+      "title": "办公",
+      "imageName": "icon_71",
+      "code": "work"
+    },
+    {
+      "title": "运动",
+      "imageName": "icon_98",
+      "code": "sport"
+    },
+    {
+      "title": "社交",
+      "imageName": "社交",
+      "code": "social"
+    },
+    {
+      "title": "人情",
+      "imageName": "icon_127",
+      "code": "favor",
+      "subTypes": [
+        {
+          "imageName": "家人",
+          "title": "家人",
+          "code": "family"
+        },
+        {
+          "imageName": "礼金",
+          "title": "礼金",
+          "code": "giftmoney"
+        },
+        {
+          "imageName": "礼物",
+          "title": "礼物",
+          "code": "gift"
+        },
+        {
+          "imageName": "捐赠",
+          "title": "捐赠",
+          "code": "donate"
+        }
+      ]
+    },
+    {
+      "title": "育儿",
+      "imageName": "icon_124",
+      "code": "parenting"
+    },
+    {
+      "title": "宠物",
+      "imageName": "icon_144",
+      "code": "pet"
+    },
+    {
+      "title": "旅行",
+      "imageName": "icon_96",
+      "code": "travel"
+    },
+    {
+      "title": "度假",
+      "imageName": "度假",
+      "code": "vacation"
+    },
+    {
+      "imageName": "icon_35",
+      "title": "烟酒",
+      "code": "alcohol"
+    },
+    {
+      "imageName": "彩票",
+      "title": "彩票",
+      "code": "lottery"
+    }
+  ],
+  "income": [
+    {
+      "title": "工资",
+      "imageName": "工资",
+      "code": "salary"
+    },
+    {
+      "title": "奖金",
+      "imageName": "奖金",
+      "code": "bonus"
+    },
+    {
+      "title": "加班",
+      "imageName": "digital_12",
+      "code": "workovertime"
+    },
+    {
+      "title": "福利",
+      "imageName": "福利",
+      "code": "welfare"
+    },
+    {
+      "title": "公积金",
+      "imageName": "finance_3",
+      "code": "providentund"
+    },
+    {
+      "title": "红包",
+      "imageName": "红包",
+      "code": "redenvelope"
+    },
+    {
+      "title": "兼职",
+      "imageName": "兼职",
+      "code": "parttime"
+    },
+    {
+      "title": "副业",
+      "imageName": "work_12",
+      "code": "sideline"
+    },
+    {
+      "title": "退税",
+      "imageName": "退款",
+      "code": "refund"
+    },
+    {
+      "title": "投资",
+      "imageName": "投资",
+      "code": "invest"
+    },
+    {
+      "title": "意外收入",
+      "imageName": "icon_12",
+      "code": "unexpectedincome"
+    },
+    {
+      "title": "其他",
+      "imageName": "icon_2",
+      "code": "other"
+    }
+  ]
+}

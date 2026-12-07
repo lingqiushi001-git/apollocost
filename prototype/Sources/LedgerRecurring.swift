@@ -1,0 +1,1141 @@
+import Foundation
+
+enum LedgerRecurringCategoryKind: String, Codable {
+    case expense
+    case income
+    case other
+}
+
+enum LedgerRecurringEntryKind: String, Codable, CaseIterable {
+    case expense
+    case income
+    case transfer
+
+    var categoryKind: LedgerRecurringCategoryKind {
+        switch self {
+        case .expense: return .expense
+        case .income: return .income
+        case .transfer: return .other
+        }
+    }
+}
+
+enum LedgerRecurringRule: Codable, Equatable {
+    case daily(everyDays: Int)
+    case weekly(everyWeeks: Int, isoWeekdays: [Int])
+    case monthly(everyMonths: Int, monthDays: [Int], includesLastDay: Bool)
+}
+
+enum LedgerRecurringAccountKind: String, Codable {
+    case cash
+    case bank
+    case otherAsset
+    case creditCard
+    case loan
+    case other
+
+    var isSupportedOrdinaryAccount: Bool {
+        self == .cash || self == .bank || self == .otherAsset
+    }
+}
+
+struct LedgerRecurringOccurrence: Codable, Identifiable, Equatable {
+    var id: UUID
+    var sequence: Int
+    var scheduledAt: Date
+    var postedAt: Date
+    var entryID: UUID
+    var executionExchangeRate: String? = nil
+
+    init(id: UUID = UUID(), sequence: Int, scheduledAt: Date, postedAt: Date, entryID: UUID = UUID()) {
+        self.id = id
+        self.sequence = sequence
+        self.scheduledAt = scheduledAt
+        self.postedAt = postedAt
+        self.entryID = entryID
+    }
+}
+
+struct LedgerRecurringForeignAmount: Codable, Equatable {
+    let currencyCode: String
+    let originalMinor: Int64
+    let exchangeRate: String
+
+    func usingRate(_ rate: String?) -> Self {
+        .init(currencyCode: currencyCode, originalMinor: originalMinor, exchangeRate: rate ?? exchangeRate)
+    }
+}
+
+struct LedgerRecurringTransfer: Codable, Equatable {
+    var fromAccountID: UUID?
+    var toAccountID: UUID?
+    var feeMinor: Int64 = 0
+    var feeAccountID: UUID? = nil
+    var discountMinor: Int64 = 0
+    var discountAccountID: UUID? = nil
+
+    static func postingMinor(_ nominal: Int64, foreign: LedgerRecurringForeignAmount?) -> Int64? {
+        guard let foreign, nominal != 0 else { return nominal }
+        guard let amount = LedgerCurrency.convert(nominal, rate: foreign.exchangeRate), amount > 0 else { return nil }
+        return amount
+    }
+
+    var hasExternalEndpoint: Bool { fromAccountID == nil || toAccountID == nil }
+
+    func usesAccount(_ id: UUID) -> Bool {
+        fromAccountID == id || toAccountID == id || feeAccountID == id || discountAccountID == id
+    }
+}
+
+struct LedgerRecurringPlan: Codable, Identifiable, Equatable {
+    var id: UUID
+    var bookID: UUID
+    var name: String
+    var kind: LedgerRecurringEntryKind
+    var accountID: UUID?
+    var categoryID: UUID?
+    var amountMinor: Int64
+    var note: String
+    var startAt: Date
+    var endDate: Date?
+    var intervalDays: Int
+    var totalOccurrences: Int
+    var isPaused: Bool
+    var timeZoneIdentifier: String
+    var createdAt: Date
+    var updatedAt: Date
+    var nextDueAt: Date?
+    var pendingOccurrenceID: UUID?
+    var occurrences: [LedgerRecurringOccurrence]
+    var rule: LedgerRecurringRule? = nil
+    var isUnlimited: Bool? = nil
+    var isReimbursable: Bool? = nil
+    var excludeFromIncomeExpense: Bool? = nil
+    var excludeFromBudget: Bool? = nil
+    var tagIDs: [UUID]? = nil
+    var foreignAmount: LedgerRecurringForeignAmount? = nil
+    var transfer: LedgerRecurringTransfer? = nil
+
+    var completedCount: Int { occurrences.count }
+    var effectiveRule: LedgerRecurringRule { rule ?? .daily(everyDays: intervalDays) }
+    var executionLimit: Int? { isUnlimited == true ? nil : totalOccurrences }
+    var remainingLimit: Int? { executionLimit.map { max(0, $0 - completedCount) } }
+    /// Finite compatibility value for existing consumers. Unlimited plans
+    /// must use `remainingLimit` to distinguish “unlimited” from zero.
+    var remainingCount: Int { remainingLimit ?? 0 }
+    var isFinished: Bool { nextDueAt == nil || remainingLimit == 0 }
+
+    init(
+        id: UUID,
+        bookID: UUID,
+        name: String,
+        kind: LedgerRecurringEntryKind = .expense,
+        accountID: UUID?,
+        categoryID: UUID?,
+        amountMinor: Int64,
+        note: String,
+        startAt: Date,
+        endDate: Date?,
+        intervalDays: Int,
+        totalOccurrences: Int,
+        isPaused: Bool = false,
+        timeZoneIdentifier: String,
+        createdAt: Date,
+        updatedAt: Date,
+        nextDueAt: Date?,
+        pendingOccurrenceID: UUID?,
+        occurrences: [LedgerRecurringOccurrence] = [],
+        rule: LedgerRecurringRule? = nil,
+        isUnlimited: Bool? = nil,
+        isReimbursable: Bool? = nil,
+        excludeFromIncomeExpense: Bool? = nil,
+        excludeFromBudget: Bool? = nil,
+        tagIDs: [UUID]? = nil,
+        foreignAmount: LedgerRecurringForeignAmount? = nil,
+        transfer: LedgerRecurringTransfer? = nil
+    ) {
+        self.id = id
+        self.bookID = bookID
+        self.name = name
+        self.kind = kind
+        self.accountID = accountID
+        self.categoryID = categoryID
+        self.amountMinor = amountMinor
+        self.note = note
+        self.startAt = startAt
+        self.endDate = endDate
+        self.intervalDays = intervalDays
+        self.totalOccurrences = totalOccurrences
+        self.isPaused = isPaused
+        self.timeZoneIdentifier = timeZoneIdentifier
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.nextDueAt = nextDueAt
+        self.pendingOccurrenceID = pendingOccurrenceID
+        self.occurrences = occurrences
+        self.rule = rule
+        self.isUnlimited = isUnlimited
+        self.isReimbursable = isReimbursable
+        self.excludeFromIncomeExpense = excludeFromIncomeExpense
+        self.excludeFromBudget = excludeFromBudget
+        self.tagIDs = tagIDs
+        self.foreignAmount = foreignAmount
+        self.transfer = transfer
+    }
+}
+
+struct LedgerRecurringPlanDraft: Equatable {
+    var id: UUID
+    var bookID: UUID
+    var name: String
+    var kind: LedgerRecurringEntryKind
+    var accountID: UUID?
+    var categoryID: UUID?
+    var amountMinor: Int64
+    var note: String
+    var startAt: Date
+    var endDate: Date?
+    var intervalDays: Int
+    var totalOccurrences: Int
+    var timeZoneIdentifier: String
+    var rule: LedgerRecurringRule? = nil
+    var isUnlimited: Bool? = nil
+    var isReimbursable: Bool? = nil
+    var excludeFromIncomeExpense: Bool? = nil
+    var excludeFromBudget: Bool? = nil
+    var tagIDs: [UUID]? = nil
+    var foreignAmount: LedgerRecurringForeignAmount? = nil
+    var transfer: LedgerRecurringTransfer? = nil
+
+    init(
+        id: UUID = UUID(),
+        bookID: UUID,
+        name: String,
+        kind: LedgerRecurringEntryKind = .expense,
+        accountID: UUID?,
+        categoryID: UUID?,
+        amountMinor: Int64,
+        note: String = "",
+        startAt: Date,
+        endDate: Date? = nil,
+        intervalDays: Int = 1,
+        totalOccurrences: Int,
+        timeZoneIdentifier: String,
+        rule: LedgerRecurringRule? = nil,
+        isUnlimited: Bool? = nil,
+        isReimbursable: Bool? = nil,
+        excludeFromIncomeExpense: Bool? = nil,
+        excludeFromBudget: Bool? = nil,
+        tagIDs: [UUID]? = nil,
+        foreignAmount: LedgerRecurringForeignAmount? = nil,
+        transfer: LedgerRecurringTransfer? = nil
+    ) {
+        self.id = id
+        self.bookID = bookID
+        self.name = name
+        self.kind = kind
+        self.accountID = accountID
+        self.categoryID = categoryID
+        self.amountMinor = amountMinor
+        self.note = note
+        self.startAt = startAt
+        self.endDate = endDate
+        self.intervalDays = intervalDays
+        self.totalOccurrences = totalOccurrences
+        self.timeZoneIdentifier = timeZoneIdentifier
+        self.rule = rule
+        self.isUnlimited = isUnlimited
+        self.isReimbursable = isReimbursable
+        self.excludeFromIncomeExpense = excludeFromIncomeExpense
+        self.excludeFromBudget = excludeFromBudget
+        self.tagIDs = tagIDs
+        self.foreignAmount = foreignAmount
+        self.transfer = transfer
+    }
+}
+
+/// The domain receives only the account properties needed to validate a plan.
+/// It never reads an application store, ledger file, preference, or UI object.
+struct LedgerRecurringAccountSnapshot: Equatable {
+    var id: UUID
+    var bookID: UUID
+    var kind: LedgerRecurringAccountKind
+    var currencyCode: String
+    var isSharedAcrossBooks: Bool
+    var isAvailableForRecords: Bool
+}
+
+struct LedgerRecurringCategorySnapshot: Equatable {
+    var id: UUID
+    var bookID: UUID
+    var kind: LedgerRecurringCategoryKind
+    var isArchived: Bool
+}
+
+struct LedgerRecurringTagSnapshot: Equatable {
+    var id: UUID
+    var bookID: UUID
+    var isArchived: Bool
+    var sharedAcrossBooks: Bool
+
+    func isAvailable(in bookID: UUID) -> Bool {
+        self.bookID == bookID || sharedAcrossBooks
+    }
+}
+
+struct LedgerRecurringContext {
+    var activeBookID: UUID
+    var bookIDs: Set<UUID>
+    var accounts: [LedgerRecurringAccountSnapshot]
+    var categories: [LedgerRecurringCategorySnapshot]
+    var tags: [LedgerRecurringTagSnapshot] = []
+}
+
+enum LedgerRecurringDomainError: Error, Equatable, CustomStringConvertible, LocalizedError {
+    case invalid(String)
+    case reference(String)
+    case duplicateIdentifier(String)
+    case staleOccurrence
+    case notDue
+    case paused
+    case finished
+    case editedAfterExecution
+    case dateCalculation
+
+    var description: String {
+        switch self {
+        case .invalid(let message): return message
+        case .reference(let message): return message
+        case .duplicateIdentifier(let label): return "重复的\(label)标识。"
+        case .staleOccurrence: return "周期已变化，请刷新后重试。"
+        case .notDue: return "该周期尚未到执行日期。"
+        case .paused: return "该周期已暂停，不能执行。"
+        case .finished: return "该周期已结束，没有待执行次数。"
+        case .editedAfterExecution: return "周期已有执行记录；首版不支持修改金额或计划规则。"
+        case .dateCalculation: return "无法按保存的时区计算下一个有效执行日期。"
+        }
+    }
+
+    var errorDescription: String? { description }
+}
+
+struct LedgerRecurringPostResult: Equatable {
+    var plans: [LedgerRecurringPlan]
+    var occurrence: LedgerRecurringOccurrence?
+    var wasIdempotentNoOp: Bool
+}
+
+enum LedgerRecurringDomain {
+    /// Product safety bound for finite plans; unlimited plans do not use it.
+    static let maximumOccurrenceCount = 10_000
+    /// Product bound for intervals, not an iCost limit.
+    static let maximumRuleInterval = 365
+    static let supportedCurrencyCode = "CNY"
+    static let supportedIntervalDays = 1
+    static let minimumCalendarYear = 1900
+    static let maximumCalendarYear = 2100
+    static let maximumNameLength = 60
+    static let metadataSchemaVersion = 26
+    static let incomeSchemaVersion = 31
+    static let foreignAmountSchemaVersion = 32
+    static let transferSchemaVersion = 33
+    static let externalTransferSchemaVersion = 34
+    static let foreignTransferSchemaVersion = 35
+    private static let maximumCalendarSearchDays = (maximumCalendarYear - minimumCalendarYear + 1) * 366
+
+    static func calendar(timeZoneIdentifier: String) throws -> Calendar {
+        guard let timeZone = TimeZone(identifier: timeZoneIdentifier) else {
+            throw LedgerRecurringDomainError.invalid("周期时区标识无效。")
+        }
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = timeZone
+        value.locale = Locale(identifier: "en_US_POSIX")
+        return value
+    }
+
+    static func makePlan(
+        from draft: LedgerRecurringPlanDraft,
+        context: LedgerRecurringContext,
+        existingPlans: [LedgerRecurringPlan],
+        now: Date,
+        preservingArchivedTagIDs: Set<UUID> = []
+    ) throws -> LedgerRecurringPlan {
+        try validateGraph(existingPlans, context: context)
+        guard draft.bookID == context.activeBookID, context.bookIDs.contains(context.activeBookID) else {
+            throw LedgerRecurringDomainError.reference("周期必须属于当前有效账本。")
+        }
+        guard !existingPlans.contains(where: { $0.id == draft.id }) else {
+            throw LedgerRecurringDomainError.duplicateIdentifier("周期计划")
+        }
+        let normalizedName = try validatedName(draft.name)
+        guard draft.amountMinor > 0 else {
+            throw LedgerRecurringDomainError.invalid("周期金额必须大于 0。")
+        }
+        let rule = try validatedRule(draft.rule, legacyIntervalDays: draft.intervalDays)
+        try validateExecutionLimit(totalOccurrences: draft.totalOccurrences, isUnlimited: draft.isUnlimited)
+        let storedIntervalDays: Int
+        switch rule {
+        case .daily(let days): storedIntervalDays = days
+        case .weekly, .monthly: storedIntervalDays = supportedIntervalDays
+        }
+        let scheduleCalendar = try calendar(timeZoneIdentifier: draft.timeZoneIdentifier)
+        let startAt = scheduleCalendar.startOfDay(
+            for: try normalizedValidDate(draft.startAt, calendar: scheduleCalendar, label: "开始日期")
+        )
+        let endDate: Date?
+        if let draftEndDate = draft.endDate {
+            let rawEndDate = try normalizedValidDate(draftEndDate, calendar: scheduleCalendar, label: "结束日期")
+            endDate = scheduleCalendar.startOfDay(for: rawEndDate)
+            guard isSameOrEarlierDay(startAt, than: endDate!, calendar: scheduleCalendar) else {
+                throw LedgerRecurringDomainError.invalid("结束日期不能早于开始日期。")
+            }
+        } else {
+            endDate = nil
+        }
+        if draft.kind != .transfer {
+            try validateOrdinaryDraftReferences(draft, context: context)
+        }
+        let normalizedTagIDs = try selectedTagIDs(
+            draft.tagIDs,
+            bookID: context.activeBookID,
+            context: context,
+            preservingArchivedTagIDs: preservingArchivedTagIDs
+        )
+
+        let persistedNow = try normalizedValidDate(now, calendar: scheduleCalendar, label: "创建时间")
+        let initialDue = try firstScheduledDate(rule: rule, startAt: startAt,
+                                                endDate: endDate, calendar: scheduleCalendar)
+        let plan = LedgerRecurringPlan(
+            id: draft.id,
+            bookID: context.activeBookID,
+            name: normalizedName,
+            kind: draft.kind,
+            accountID: draft.accountID,
+            categoryID: draft.categoryID,
+            amountMinor: draft.amountMinor,
+            note: draft.note,
+            startAt: startAt,
+            endDate: endDate,
+            intervalDays: storedIntervalDays,
+            totalOccurrences: draft.totalOccurrences,
+            timeZoneIdentifier: draft.timeZoneIdentifier,
+            createdAt: persistedNow,
+            updatedAt: persistedNow,
+            nextDueAt: initialDue,
+            pendingOccurrenceID: initialDue == nil ? nil : UUID(),
+            rule: draft.rule,
+            isUnlimited: draft.isUnlimited,
+            isReimbursable: draft.isReimbursable == true ? true : nil,
+            excludeFromIncomeExpense: draft.excludeFromIncomeExpense == true ? true : nil,
+            excludeFromBudget: draft.excludeFromBudget == true ? true : nil,
+            tagIDs: normalizedTagIDs,
+            foreignAmount: draft.foreignAmount,
+            transfer: draft.transfer
+        )
+        try validateSupportedSchedule(plan, rule: rule, calendar: scheduleCalendar)
+        try validateGraph(existingPlans + [plan], context: context)
+        return plan
+    }
+
+    private static func validateOrdinaryDraftReferences(_ draft: LedgerRecurringPlanDraft, context: LedgerRecurringContext) throws {
+        guard let account = uniqueAccount(draft.accountID, in: context.accounts),
+              account.bookID == context.activeBookID,
+              account.kind.isSupportedOrdinaryAccount,
+              !account.isSharedAcrossBooks,
+              accountAccepts(account.currencyCode, currencyCode: draft.foreignAmount?.currencyCode),
+              account.isAvailableForRecords else {
+            throw LedgerRecurringDomainError.reference(draft.foreignAmount == nil
+                ? "请选择当前账本中可用的人民币账户。" : "请选择人民币账户或与账单同币种的账户。")
+        }
+        guard let category = uniqueCategory(draft.categoryID, in: context.categories),
+              category.bookID == context.activeBookID,
+              category.kind == draft.kind.categoryKind,
+              !category.isArchived else {
+            let message = draft.kind == .income
+                ? "请选择当前账本中有效的收入分类。"
+                : "请选择当前账本中有效的支出分类。"
+            throw LedgerRecurringDomainError.reference(message)
+        }
+    }
+
+    static func validateGraph(_ plans: [LedgerRecurringPlan], context: LedgerRecurringContext) throws {
+        try requireUnique(plans.map(\.id), label: "周期计划")
+        try requireUnique(context.accounts.map(\.id), label: "账户")
+        try requireUnique(context.categories.map(\.id), label: "分类")
+        try requireUnique(context.tags.map(\.id), label: "标签")
+        let allOccurrenceIDs = plans.flatMap { plan in
+            plan.occurrences.map(\.id) + (plan.pendingOccurrenceID.map { [$0] } ?? [])
+        }
+        try requireUnique(allOccurrenceIDs, label: "执行记录")
+        let allEntryIDs = plans.flatMap { $0.occurrences.map(\.entryID) }
+        try requireUnique(allEntryIDs, label: "周期流水")
+
+        for plan in plans {
+            guard context.bookIDs.contains(plan.bookID) else {
+                throw LedgerRecurringDomainError.reference("周期计划所属账本不存在。")
+            }
+            guard let scheduleCalendar = try? calendar(timeZoneIdentifier: plan.timeZoneIdentifier) else {
+                throw LedgerRecurringDomainError.invalid("周期计划时区标识无效。")
+            }
+            let rule = try validatedRule(plan.rule, legacyIntervalDays: plan.intervalDays)
+            let canonicalInterval: Int
+            switch rule {
+            case .daily(let days): canonicalInterval = days
+            case .weekly, .monthly: canonicalInterval = supportedIntervalDays
+            }
+            try validateExecutionLimit(totalOccurrences: plan.totalOccurrences, isUnlimited: plan.isUnlimited)
+            let name = plan.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name.count <= maximumNameLength,
+                  plan.amountMinor > 0,
+                  plan.intervalDays == canonicalInterval,
+                  plan.executionLimit.map({ plan.occurrences.count <= $0 }) ?? true else {
+                throw LedgerRecurringDomainError.invalid("周期名称、金额、类型、规则或执行次数无效。")
+            }
+            try validatePostingReferences(plan, context: context)
+            try validatePersistedTagIDs(plan.tagIDs, bookID: plan.bookID, context: context)
+            try validateMetadataValues(plan)
+            try validateSupportedSchedule(plan, rule: rule, calendar: scheduleCalendar)
+
+            let startSequence = try normalizedValidDate(plan.startAt, calendar: scheduleCalendar, label: "开始日期")
+            guard startSequence == plan.startAt,
+                  scheduleCalendar.startOfDay(for: plan.startAt) == plan.startAt else {
+                throw LedgerRecurringDomainError.invalid("周期开始日期未按当地日期边界保存。")
+            }
+            let expectedEndDate: Date?
+            if let endDate = plan.endDate {
+                let normalized = try normalizedValidDate(endDate, calendar: scheduleCalendar, label: "结束日期")
+                expectedEndDate = scheduleCalendar.startOfDay(for: normalized)
+                guard expectedEndDate == endDate,
+                      isSameOrEarlierDay(plan.startAt, than: endDate, calendar: scheduleCalendar) else {
+                    throw LedgerRecurringDomainError.invalid("周期结束日期未规范化或早于开始日期。")
+                }
+            } else {
+                expectedEndDate = nil
+            }
+            guard plan.createdAt == (try normalizedValidDate(plan.createdAt, calendar: scheduleCalendar, label: "创建时间")),
+                  plan.updatedAt == (try normalizedValidDate(plan.updatedAt, calendar: scheduleCalendar, label: "修改时间")) else {
+                throw LedgerRecurringDomainError.invalid("周期创建或修改时间未按整秒保存。")
+            }
+            guard plan.updatedAt >= plan.createdAt,
+                  (plan.occurrences.last?.postedAt ?? plan.createdAt) <= plan.updatedAt else {
+                throw LedgerRecurringDomainError.reference("周期修改时间必须不早于创建时间和最近一次执行时间。")
+            }
+
+            var expectedDue = try firstScheduledDate(rule: rule, startAt: plan.startAt,
+                                                     endDate: expectedEndDate, calendar: scheduleCalendar)
+            var previousPostedAt = plan.createdAt
+            for (offset, occurrence) in plan.occurrences.enumerated() {
+                let (expectedSequence, sequenceOverflow) = offset.addingReportingOverflow(1)
+                guard !sequenceOverflow,
+                      let dueAt = expectedDue,
+                      occurrence.sequence == expectedSequence,
+                      occurrence.scheduledAt == dueAt,
+                      occurrence.id != plan.pendingOccurrenceID,
+                      occurrence.postedAt.timeIntervalSince1970.isFinite,
+                      occurrence.postedAt == (try normalizedValidDate(occurrence.postedAt, calendar: scheduleCalendar, label: "执行时间")),
+                      occurrence.postedAt >= occurrence.scheduledAt,
+                      occurrence.postedAt >= plan.createdAt,
+                      occurrence.postedAt >= previousPostedAt,
+                      occurrence.postedAt <= plan.updatedAt else {
+                    throw LedgerRecurringDomainError.reference("周期执行记录顺序、日期或时间不匹配。")
+                }
+                if let rate = occurrence.executionExchangeRate {
+                    guard let foreign = plan.foreignAmount,
+                          LedgerCurrency.isValidCustomRate(rate, for: foreign.currencyCode),
+                          let amount = LedgerCurrency.convert(foreign.originalMinor, rate: rate), amount > 0 else {
+                        throw LedgerRecurringDomainError.invalid("周期执行汇率或入账金额无效。")
+                    }
+                }
+                previousPostedAt = occurrence.postedAt
+                if let endDate = expectedEndDate,
+                   !isSameOrEarlierDay(occurrence.scheduledAt, than: endDate, calendar: scheduleCalendar) {
+                    throw LedgerRecurringDomainError.reference("周期执行日期超过结束日期。")
+                }
+                if offset + 1 < plan.occurrences.count {
+                    expectedDue = try nextScheduledDate(after: dueAt, startAt: plan.startAt,
+                        rule: rule, endDate: expectedEndDate, calendar: scheduleCalendar)
+                    guard let nextDue = expectedDue,
+                          nextDue == plan.occurrences[offset + 1].scheduledAt else {
+                        throw LedgerRecurringDomainError.reference("周期执行记录日期不连续。")
+                    }
+                }
+            }
+
+            let expectedNextDue: Date?
+            if let limit = plan.executionLimit, plan.occurrences.count >= limit {
+                expectedNextDue = nil
+            } else if let latest = plan.occurrences.last {
+                expectedNextDue = try nextScheduledDate(after: latest.scheduledAt, startAt: plan.startAt,
+                    rule: rule, endDate: expectedEndDate, calendar: scheduleCalendar)
+            } else {
+                expectedNextDue = try firstScheduledDate(rule: rule, startAt: plan.startAt,
+                    endDate: expectedEndDate, calendar: scheduleCalendar)
+            }
+            guard plan.nextDueAt == expectedNextDue,
+                  (plan.nextDueAt == nil) == (plan.pendingOccurrenceID == nil) else {
+                throw LedgerRecurringDomainError.reference("周期下次日期与待执行编号不匹配。")
+            }
+        }
+    }
+
+    static func editUnexecutedPlan(
+        planID: UUID,
+        name: String,
+        amountMinor: Int64,
+        plans: [LedgerRecurringPlan],
+        context: LedgerRecurringContext,
+        now: Date
+    ) throws -> [LedgerRecurringPlan] {
+        try validateGraph(plans, context: context)
+        guard let index = plans.firstIndex(where: { $0.id == planID }), plans[index].bookID == context.activeBookID else {
+            throw LedgerRecurringDomainError.reference("周期计划不属于当前账本。")
+        }
+        let current = plans[index]
+        let draft = LedgerRecurringPlanDraft(
+            id: current.id, bookID: current.bookID, name: name, kind: current.kind,
+            accountID: current.accountID, categoryID: current.categoryID,
+            amountMinor: amountMinor, note: current.note, startAt: current.startAt,
+            endDate: current.endDate, intervalDays: current.intervalDays,
+            totalOccurrences: current.totalOccurrences,
+            timeZoneIdentifier: current.timeZoneIdentifier,
+            rule: current.rule, isUnlimited: current.isUnlimited,
+            isReimbursable: current.isReimbursable,
+            excludeFromIncomeExpense: current.excludeFromIncomeExpense,
+            excludeFromBudget: current.excludeFromBudget,
+            tagIDs: current.tagIDs,
+            foreignAmount: current.foreignAmount, transfer: current.transfer
+        )
+        return try replaceUnexecutedPlan(planID: planID, draft: draft, plans: plans,
+                                         context: context, now: now)
+    }
+
+    static func replaceUnexecutedPlan(
+        planID: UUID,
+        draft: LedgerRecurringPlanDraft,
+        plans: [LedgerRecurringPlan],
+        context: LedgerRecurringContext,
+        now: Date,
+        destinationBookID: UUID? = nil
+    ) throws -> [LedgerRecurringPlan] {
+        try validateGraph(plans, context: context)
+        guard let index = plans.firstIndex(where: { $0.id == planID }),
+              plans[index].bookID == context.activeBookID else {
+            throw LedgerRecurringDomainError.reference("周期计划不属于当前账本。")
+        }
+        let previous = plans[index]
+        guard previous.occurrences.isEmpty else { throw LedgerRecurringDomainError.editedAfterExecution }
+        let destination = destinationBookID ?? previous.bookID
+        guard draft.id == previous.id, draft.bookID == destination else {
+            throw LedgerRecurringDomainError.reference("周期计划编号或所选关联账本已变化。")
+        }
+        let scheduleCalendar = try calendar(timeZoneIdentifier: previous.timeZoneIdentifier)
+        let persistedNow = try normalizedMutationDate(now, after: previous.updatedAt,
+                                                      calendar: scheduleCalendar, label: "修改时间")
+        let otherPlans = plans.enumerated().filter { $0.offset != index }.map(\.element)
+        let existingTagIDs = Set(previous.tagIDs ?? [])
+        let requestedTagIDs = Set(draft.tagIDs ?? [])
+        var destinationContext = context
+        destinationContext.activeBookID = destination
+        let archivedTagIDs = previous.bookID == destination ? existingTagIDs.intersection(requestedTagIDs) : []
+        var replacement = try makePlan(from: draft, context: destinationContext,
+                                       existingPlans: otherPlans, now: persistedNow,
+                                       preservingArchivedTagIDs: archivedTagIDs)
+        replacement.createdAt = previous.createdAt
+        replacement.updatedAt = persistedNow
+        replacement.isPaused = previous.isPaused
+
+        let sameMeaning = replacement.name == previous.name
+            && replacement.bookID == previous.bookID
+            && replacement.kind == previous.kind
+            && replacement.accountID == previous.accountID
+            && replacement.categoryID == previous.categoryID
+            && replacement.amountMinor == previous.amountMinor
+            && replacement.note == previous.note
+            && replacement.startAt == previous.startAt
+            && replacement.endDate == previous.endDate
+            && replacement.effectiveRule == previous.effectiveRule
+            && replacement.executionLimit == previous.executionLimit
+            && replacement.timeZoneIdentifier == previous.timeZoneIdentifier
+            && replacement.isReimbursable == previous.isReimbursable
+            && replacement.excludeFromIncomeExpense == previous.excludeFromIncomeExpense
+            && replacement.excludeFromBudget == previous.excludeFromBudget
+            && replacement.tagIDs == previous.tagIDs
+            && replacement.foreignAmount == previous.foreignAmount
+            && replacement.transfer == previous.transfer
+        if sameMeaning {
+            replacement.pendingOccurrenceID = previous.pendingOccurrenceID
+        } else if replacement.nextDueAt != nil,
+                  replacement.pendingOccurrenceID == previous.pendingOccurrenceID {
+            replacement.pendingOccurrenceID = UUID()
+        }
+
+        var updated = otherPlans
+        updated.insert(replacement, at: index)
+        try validateGraph(updated, context: context)
+        return updated
+    }
+
+    static func pause(
+        planID: UUID,
+        plans: [LedgerRecurringPlan],
+        context: LedgerRecurringContext,
+        now: Date
+    ) throws -> [LedgerRecurringPlan] {
+        try changePauseState(planID: planID, paused: true, plans: plans, context: context, now: now)
+    }
+
+    static func resume(
+        planID: UUID,
+        plans: [LedgerRecurringPlan],
+        context: LedgerRecurringContext,
+        now: Date
+    ) throws -> [LedgerRecurringPlan] {
+        try changePauseState(planID: planID, paused: false, plans: plans, context: context, now: now)
+    }
+
+    static func isDueForAutomaticExecution(_ plan: LedgerRecurringPlan, now: Date) -> Bool {
+        guard !plan.isPaused, !plan.isFinished, let due = plan.nextDueAt, plan.pendingOccurrenceID != nil,
+              now.timeIntervalSinceReferenceDate.isFinite, now >= due, now >= plan.updatedAt,
+              let scheduleCalendar = try? calendar(timeZoneIdentifier: plan.timeZoneIdentifier) else { return false }
+        return scheduleCalendar.startOfDay(for: now) == due
+    }
+
+    static func postNext(
+        planID: UUID,
+        capturedOccurrenceID: UUID,
+        plans: [LedgerRecurringPlan],
+        context: LedgerRecurringContext,
+        now: Date,
+        executionExchangeRate: String? = nil,
+        generatedEntryID: UUID = UUID(),
+        nextPendingOccurrenceID: UUID = UUID()
+    ) throws -> LedgerRecurringPostResult {
+        try validateGraph(plans, context: context)
+        guard let index = plans.firstIndex(where: { $0.id == planID }), plans[index].bookID == context.activeBookID else {
+            throw LedgerRecurringDomainError.reference("周期计划不属于当前账本。")
+        }
+        let plan = plans[index]
+        if let prior = plan.occurrences.first(where: { $0.id == capturedOccurrenceID }) {
+            return LedgerRecurringPostResult(plans: plans, occurrence: prior, wasIdempotentNoOp: true)
+        }
+        guard plan.pendingOccurrenceID == capturedOccurrenceID else { throw LedgerRecurringDomainError.staleOccurrence }
+        guard !plan.isPaused else { throw LedgerRecurringDomainError.paused }
+        guard let dueAt = plan.nextDueAt,
+              plan.executionLimit.map({ plan.completedCount < $0 }) ?? true else {
+            throw LedgerRecurringDomainError.finished
+        }
+        let scheduleCalendar = try calendar(timeZoneIdentifier: plan.timeZoneIdentifier)
+        let persistedNow = try normalizedMutationDate(now, after: plan.updatedAt,
+                                                      calendar: scheduleCalendar, label: "执行时间")
+        guard scheduleCalendar.startOfDay(for: persistedNow) >= dueAt else {
+            throw LedgerRecurringDomainError.notDue
+        }
+
+        let (sequence, sequenceOverflow) = plan.completedCount.addingReportingOverflow(1)
+        guard !sequenceOverflow else { throw LedgerRecurringDomainError.invalid("周期执行序号超出支持范围。") }
+        var occurrence = LedgerRecurringOccurrence(
+            id: capturedOccurrenceID,
+            sequence: sequence,
+            scheduledAt: dueAt,
+            postedAt: persistedNow,
+            entryID: generatedEntryID
+        )
+        var updatedPlans = plans
+        occurrence.executionExchangeRate = executionExchangeRate
+        updatedPlans[index].occurrences.append(occurrence)
+        updatedPlans[index].updatedAt = persistedNow
+        if let limit = plan.executionLimit, updatedPlans[index].occurrences.count >= limit {
+            updatedPlans[index].nextDueAt = nil
+            updatedPlans[index].pendingOccurrenceID = nil
+        } else {
+            let nextDue = try nextScheduledDate(after: dueAt, startAt: plan.startAt,
+                rule: plan.effectiveRule, endDate: plan.endDate, calendar: scheduleCalendar)
+            updatedPlans[index].nextDueAt = nextDue
+            updatedPlans[index].pendingOccurrenceID = nextDue == nil ? nil : nextPendingOccurrenceID
+        }
+        try validateGraph(updatedPlans, context: context)
+        return LedgerRecurringPostResult(plans: updatedPlans, occurrence: occurrence, wasIdempotentNoOp: false)
+    }
+
+    private static func changePauseState(
+        planID: UUID,
+        paused: Bool,
+        plans: [LedgerRecurringPlan],
+        context: LedgerRecurringContext,
+        now: Date
+    ) throws -> [LedgerRecurringPlan] {
+        try validateGraph(plans, context: context)
+        guard let index = plans.firstIndex(where: { $0.id == planID }), plans[index].bookID == context.activeBookID else {
+            throw LedgerRecurringDomainError.reference("周期计划不属于当前账本。")
+        }
+        guard !plans[index].isFinished else { throw LedgerRecurringDomainError.finished }
+        let scheduleCalendar = try calendar(timeZoneIdentifier: plans[index].timeZoneIdentifier)
+        let persistedNow = try normalizedMutationDate(now, after: plans[index].updatedAt,
+                                                      calendar: scheduleCalendar, label: "修改时间")
+        var updated = plans
+        updated[index].isPaused = paused
+        updated[index].updatedAt = persistedNow
+        try validateGraph(updated, context: context)
+        return updated
+    }
+
+    private static func validateSupportedSchedule(_ plan: LedgerRecurringPlan,
+                                                  rule: LedgerRecurringRule,
+                                                  calendar: Calendar) throws {
+        try validateRule(rule)
+        let initial = try firstScheduledDate(rule: rule, startAt: plan.startAt,
+                                             endDate: plan.endDate, calendar: calendar)
+        if let initial { try requireSupportedYear(initial, calendar: calendar, label: "计划日期") }
+        guard let limit = plan.executionLimit else { return }
+
+        var due = initial
+        if limit == 0 { return }
+        for index in 0..<limit {
+            guard let current = due else {
+                // An inclusive end date can intentionally stop a finite plan
+                // before its requested count; the schedule is then finished.
+                if plan.endDate != nil { return }
+                throw LedgerRecurringDomainError.invalid("有限周期的全部执行日期必须位于支持的日历范围内。")
+            }
+            try requireSupportedYear(current, calendar: calendar, label: "计划日期")
+            if index + 1 < limit {
+                due = try nextScheduledDate(after: current, startAt: plan.startAt,
+                    rule: rule, endDate: plan.endDate, calendar: calendar)
+                if due == nil && plan.endDate != nil { return }
+            }
+        }
+    }
+
+    private static func firstScheduledDate(rule: LedgerRecurringRule, startAt: Date,
+                                           endDate: Date?, calendar: Calendar) throws -> Date? {
+        try searchScheduledDate(onOrAfter: calendar.startOfDay(for: startAt),
+                                startAt: startAt, rule: rule, endDate: endDate,
+                                calendar: calendar)
+    }
+
+    private static func nextScheduledDate(after date: Date, startAt: Date,
+                                          rule: LedgerRecurringRule, endDate: Date?,
+                                          calendar: Calendar) throws -> Date? {
+        guard let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date)) else {
+            throw LedgerRecurringDomainError.dateCalculation
+        }
+        let start = calendar.startOfDay(for: normalizeToPersistedPrecision(next))
+        guard start > date else { throw LedgerRecurringDomainError.dateCalculation }
+        return try searchScheduledDate(onOrAfter: start, startAt: startAt, rule: rule,
+                                       endDate: endDate, calendar: calendar)
+    }
+
+    private static func searchScheduledDate(onOrAfter firstDay: Date, startAt: Date,
+                                            rule: LedgerRecurringRule, endDate: Date?,
+                                            calendar: Calendar) throws -> Date? {
+        try validateRule(rule)
+        var candidate = calendar.startOfDay(for: firstDay)
+        let normalizedStart = calendar.startOfDay(for: startAt)
+        for _ in 0..<maximumCalendarSearchDays {
+            if let endDate, !isSameOrEarlierDay(candidate, than: endDate, calendar: calendar) {
+                return nil
+            }
+            let year = calendar.component(.year, from: candidate)
+            guard (minimumCalendarYear...maximumCalendarYear).contains(year) else { return nil }
+            if matches(rule: rule, candidate: candidate, startAt: normalizedStart, calendar: calendar) {
+                return candidate
+            }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: candidate) else {
+                throw LedgerRecurringDomainError.dateCalculation
+            }
+            let normalizedNext = calendar.startOfDay(for: normalizeToPersistedPrecision(next))
+            guard normalizedNext > candidate else { throw LedgerRecurringDomainError.dateCalculation }
+            candidate = normalizedNext
+        }
+        return nil
+    }
+
+    private static func matches(rule: LedgerRecurringRule, candidate: Date,
+                                startAt: Date, calendar: Calendar) -> Bool {
+        switch rule {
+        case .daily(let everyDays):
+            guard let dayOffset = calendar.dateComponents([.day], from: startAt, to: candidate).day,
+                  dayOffset >= 0 else { return false }
+            return dayOffset % everyDays == 0
+        case .weekly(let everyWeeks, let isoWeekdays):
+            let candidateISO = isoWeekday(candidate, calendar: calendar)
+            guard isoWeekdays.contains(candidateISO),
+                  let startMonday = mondayOfCivilWeek(containing: startAt, calendar: calendar),
+                  let candidateMonday = mondayOfCivilWeek(containing: candidate, calendar: calendar),
+                  let days = utcGregorianCalendar.dateComponents([.day], from: startMonday, to: candidateMonday).day,
+                  days >= 0, days % 7 == 0 else { return false }
+            return (days / 7) % everyWeeks == 0
+        case .monthly(let everyMonths, let monthDays, let includesLastDay):
+            let start = calendar.dateComponents([.year, .month], from: startAt)
+            let current = calendar.dateComponents([.year, .month, .day], from: candidate)
+            guard let startYear = start.year, let startMonth = start.month,
+                  let year = current.year, let month = current.month, let day = current.day else { return false }
+            let monthOffset = (year - startYear) * 12 + month - startMonth
+            guard monthOffset >= 0, monthOffset % everyMonths == 0 else { return false }
+            if monthDays.contains(day) { return true }
+            guard includesLastDay,
+                  let monthRange = calendar.range(of: .day, in: .month, for: candidate) else { return false }
+            return day == monthRange.upperBound - 1
+        }
+    }
+
+    private static func isoWeekday(_ date: Date, calendar: Calendar) -> Int {
+        let weekday = calendar.component(.weekday, from: date) // Gregorian: Sunday=1.
+        return weekday == 1 ? 7 : weekday - 1
+    }
+
+    /// Weekly cadence is based on civil Gregorian dates, not elapsed local
+    /// calendar days. Some time zones have skipped a whole date (Apia, 2011),
+    /// so local day-component differences can report six days between two
+    /// consecutive Mondays. Mapping local Y/M/D to UTC midnight gives a stable
+    /// civil-week index while candidates are still enumerated in local time.
+    private static var utcGregorianCalendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = TimeZone(secondsFromGMT: 0)!
+        value.locale = Locale(identifier: "en_US_POSIX")
+        return value
+    }
+
+    private static func mondayOfCivilWeek(containing date: Date, calendar: Calendar) -> Date? {
+        let localComponents = calendar.dateComponents([.year, .month, .day], from: date)
+        guard let year = localComponents.year, let month = localComponents.month,
+              let day = localComponents.day else { return nil }
+        let utc = utcGregorianCalendar
+        var civilDateComponents = DateComponents()
+        civilDateComponents.timeZone = utc.timeZone
+        civilDateComponents.year = year
+        civilDateComponents.month = month
+        civilDateComponents.day = day
+        guard let civilDate = utc.date(from: civilDateComponents) else { return nil }
+        let weekday = isoWeekday(civilDate, calendar: utc)
+        return utc.date(byAdding: .day, value: -(weekday - 1), to: civilDate)
+    }
+
+    private static func validatedRule(_ rule: LedgerRecurringRule?, legacyIntervalDays: Int) throws -> LedgerRecurringRule {
+        let value: LedgerRecurringRule
+        if let rule {
+            value = rule
+        } else {
+            guard legacyIntervalDays == supportedIntervalDays else {
+                throw LedgerRecurringDomainError.invalid("旧版每日周期间隔无效；请选择明确的周期规则。")
+            }
+            value = .daily(everyDays: legacyIntervalDays)
+        }
+        try validateRule(value)
+        return value
+    }
+
+    private static func validateRule(_ rule: LedgerRecurringRule) throws {
+        switch rule {
+        case .daily(let everyDays):
+            guard (1...maximumRuleInterval).contains(everyDays) else {
+                throw LedgerRecurringDomainError.invalid("每日间隔必须在 1 至 \(maximumRuleInterval) 天内。")
+            }
+        case .weekly(let everyWeeks, let isoWeekdays):
+            guard (1...maximumRuleInterval).contains(everyWeeks),
+                  !isoWeekdays.isEmpty,
+                  isoWeekdays.allSatisfy({ (1...7).contains($0) }),
+                  isoWeekdays == Array(Set(isoWeekdays)).sorted() else {
+                throw LedgerRecurringDomainError.invalid("每周间隔或星期选择无效；星期需按 ISO 1 至 7 升序且不可重复。")
+            }
+        case .monthly(let everyMonths, let monthDays, let includesLastDay):
+            guard (1...maximumRuleInterval).contains(everyMonths),
+                  monthDays.allSatisfy({ (1...31).contains($0) }),
+                  monthDays == Array(Set(monthDays)).sorted(),
+                  !monthDays.isEmpty || includesLastDay else {
+                throw LedgerRecurringDomainError.invalid("每月间隔或日期选择无效；日期需按 1 至 31 升序且不可重复。")
+            }
+        }
+    }
+
+    private static func validateExecutionLimit(totalOccurrences: Int, isUnlimited: Bool?) throws {
+        if isUnlimited == true {
+            guard totalOccurrences == 0 else {
+                throw LedgerRecurringDomainError.invalid("不限次数计划的执行次数字段必须为 0。")
+            }
+        } else {
+            guard (1...maximumOccurrenceCount).contains(totalOccurrences) else {
+                throw LedgerRecurringDomainError.invalid("有限执行次数必须在 1 至 \(maximumOccurrenceCount) 次内。")
+            }
+        }
+    }
+
+    private static func validatedName(_ raw: String) throws -> String {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= maximumNameLength else {
+            throw LedgerRecurringDomainError.invalid("请输入 1 至 \(maximumNameLength) 个字符的周期名称。")
+        }
+        return name
+    }
+
+    private static func normalizedValidDate(_ date: Date, calendar: Calendar, label: String) throws -> Date {
+        guard date.timeIntervalSince1970.isFinite else {
+            throw LedgerRecurringDomainError.invalid("\(label)无效。")
+        }
+        let normalized = normalizeToPersistedPrecision(date)
+        try requireSupportedYear(normalized, calendar: calendar, label: label)
+        return normalized
+    }
+
+    private static func normalizedMutationDate(
+        _ date: Date,
+        after previous: Date,
+        calendar: Calendar,
+        label: String
+    ) throws -> Date {
+        let normalized = try normalizedValidDate(date, calendar: calendar, label: label)
+        guard normalized >= previous else {
+            throw LedgerRecurringDomainError.invalid("\(label)不能早于上次周期变更时间。")
+        }
+        return normalized
+    }
+
+    private static func normalizeToPersistedPrecision(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: floor(date.timeIntervalSince1970))
+    }
+
+    private static func requireSupportedYear(_ date: Date, calendar: Calendar, label: String) throws {
+        let year = calendar.component(.year, from: date)
+        guard (minimumCalendarYear...maximumCalendarYear).contains(year) else {
+            throw LedgerRecurringDomainError.invalid("\(label)仅支持 \(minimumCalendarYear) 至 \(maximumCalendarYear) 年。")
+        }
+    }
+
+    private static func isSameOrEarlierDay(_ lhs: Date, than rhs: Date, calendar: Calendar) -> Bool {
+        let left = calendar.dateComponents([.era, .year, .month, .day], from: lhs)
+        let right = calendar.dateComponents([.era, .year, .month, .day], from: rhs)
+        let leftTuple = (left.era ?? 0, left.year ?? 0, left.month ?? 0, left.day ?? 0)
+        let rightTuple = (right.era ?? 0, right.year ?? 0, right.month ?? 0, right.day ?? 0)
+        if leftTuple.0 != rightTuple.0 { return leftTuple.0 < rightTuple.0 }
+        if leftTuple.1 != rightTuple.1 { return leftTuple.1 < rightTuple.1 }
+        if leftTuple.2 != rightTuple.2 { return leftTuple.2 < rightTuple.2 }
+        return leftTuple.3 <= rightTuple.3
+    }
+
+    private static func selectedTagIDs(
+        _ rawIDs: [UUID]?,
+        bookID: UUID,
+        context: LedgerRecurringContext,
+        preservingArchivedTagIDs: Set<UUID>
+    ) throws -> [UUID]? {
+        let ids = rawIDs ?? []
+        try requireUnique(ids, label: "周期标签")
+        for id in ids {
+            guard let tag = uniqueTag(id, in: context.tags), tag.isAvailable(in: bookID) else {
+                throw LedgerRecurringDomainError.reference("所选标签不存在或不属于当前账本。")
+            }
+            guard !tag.isArchived || preservingArchivedTagIDs.contains(id) else {
+                throw LedgerRecurringDomainError.reference("请选择当前账本中未归档的标签。")
+            }
+        }
+        let sorted = ids.sorted { $0.uuidString < $1.uuidString }
+        return sorted.isEmpty ? nil : sorted
+    }
+
+    private static func validatePersistedTagIDs(
+        _ ids: [UUID]?,
+        bookID: UUID,
+        context: LedgerRecurringContext
+    ) throws {
+        guard let ids else { return }
+        try requireUnique(ids, label: "周期标签")
+        guard ids == ids.sorted(by: { $0.uuidString < $1.uuidString }) else {
+            throw LedgerRecurringDomainError.invalid("周期标签标识必须去重并按固定顺序保存。")
+        }
+        for id in ids {
+            guard let tag = uniqueTag(id, in: context.tags), tag.isAvailable(in: bookID) else {
+                throw LedgerRecurringDomainError.reference("周期计划引用的标签不存在或账本不匹配。")
+            }
+        }
+    }
+
+    private static func validatePostingReferences(_ plan: LedgerRecurringPlan, context: LedgerRecurringContext) throws {
+        if plan.kind == .transfer {
+            guard let transfer = plan.transfer, plan.accountID == nil, plan.categoryID == nil else {
+                throw LedgerRecurringDomainError.invalid("周期转账账户信息不完整。")
+            }
+            guard transfer.fromAccountID != nil || transfer.toAccountID != nil else {
+                throw LedgerRecurringDomainError.reference("转出和转入不能同时为外部账户。")
+            }
+            guard transfer.fromAccountID != transfer.toAccountID else {
+                throw LedgerRecurringDomainError.reference("转出与转入账户不能相同。")
+            }
+            let nominalPrincipal = plan.foreignAmount?.originalMinor ?? plan.amountMinor
+            guard transfer.feeMinor >= 0, transfer.discountMinor >= 0, transfer.discountMinor <= nominalPrincipal,
+                  (transfer.feeMinor > 0) == (transfer.feeAccountID != nil),
+                  (transfer.discountMinor > 0) == (transfer.discountAccountID != nil) else {
+                throw LedgerRecurringDomainError.invalid("手续费或优惠金额与归属不一致，或优惠大于转账金额。")
+            }
+            guard LedgerRecurringTransfer.postingMinor(transfer.feeMinor, foreign: plan.foreignAmount) != nil,
+                  LedgerRecurringTransfer.postingMinor(transfer.discountMinor, foreign: plan.foreignAmount) != nil else {
+                throw LedgerRecurringDomainError.invalid("手续费或优惠折算后超出可保存范围。")
+            }
+            let accountIDs = [transfer.fromAccountID, transfer.toAccountID, transfer.feeAccountID, transfer.discountAccountID].compactMap { $0 }
+            guard accountIDs.allSatisfy({ id in
+                guard let account = uniqueAccount(id, in: context.accounts) else { return false }
+                return account.bookID == plan.bookID && account.currencyCode == supportedCurrencyCode &&
+                    account.kind.isSupportedOrdinaryAccount && !account.isSharedAcrossBooks && account.isAvailableForRecords
+            }) else {
+                throw LedgerRecurringDomainError.reference("周期转账的账户必须是关联账本可用的人民币普通账户。")
+            }
+            return
+        }
+        guard plan.transfer == nil else {
+            throw LedgerRecurringDomainError.invalid("非转账周期计划不能包含转账账户或附加金额。")
+        }
+        guard let account = uniqueAccount(plan.accountID, in: context.accounts),
+              account.bookID == plan.bookID, account.kind.isSupportedOrdinaryAccount,
+              !account.isSharedAcrossBooks, accountAccepts(account.currencyCode, currencyCode: plan.foreignAmount?.currencyCode),
+              account.isAvailableForRecords else {
+            throw LedgerRecurringDomainError.reference(plan.foreignAmount == nil
+                ? "周期计划的人民币账户不存在、不可用或账本不匹配。" : "周期计划的账户不存在、不可用、币种或账本不匹配。")
+        }
+        guard let category = uniqueCategory(plan.categoryID, in: context.categories),
+              category.bookID == plan.bookID, category.kind == plan.kind.categoryKind, !category.isArchived else {
+            throw LedgerRecurringDomainError.reference(plan.kind == .income
+                ? "周期计划的收入分类不存在、已归档或账本不匹配。" : "周期计划的支出分类不存在、已归档或账本不匹配。")
+        }
+    }
+
+    private static func validateMetadataValues(_ plan: LedgerRecurringPlan) throws {
+        guard plan.kind == .expense || (plan.isReimbursable == nil && plan.excludeFromBudget == nil) else {
+            throw LedgerRecurringDomainError.invalid(plan.kind == .income ? "周期收入不支持报销或不计预算。" : "周期转账不支持报销或不计预算。")
+        }
+        guard plan.kind != .transfer || plan.excludeFromIncomeExpense == nil else {
+            throw LedgerRecurringDomainError.invalid("周期转账不支持更改收支统计范围。")
+        }
+        guard plan.tagIDs?.isEmpty != true,
+              plan.isReimbursable != false,
+              plan.excludeFromIncomeExpense != false,
+              plan.excludeFromBudget != false else {
+            throw LedgerRecurringDomainError.invalid("默认周期属性必须省略保存；请重新保存该周期。")
+        }
+    }
+
+    private static func uniqueAccount(_ id: UUID?, in values: [LedgerRecurringAccountSnapshot]) -> LedgerRecurringAccountSnapshot? {
+        guard let id else { return nil }
+        let matches = values.filter { $0.id == id }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
+    static func accountAccepts(_ accountCode: String, currencyCode: String?) -> Bool {
+        accountCode == supportedCurrencyCode || accountCode == currencyCode
+    }
+
+    private static func uniqueCategory(_ id: UUID?, in values: [LedgerRecurringCategorySnapshot]) -> LedgerRecurringCategorySnapshot? {
+        guard let id else { return nil }
+        let matches = values.filter { $0.id == id }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
+    private static func uniqueTag(_ id: UUID, in values: [LedgerRecurringTagSnapshot]) -> LedgerRecurringTagSnapshot? {
+        let matches = values.filter { $0.id == id }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
+    private static func requireUnique(_ ids: [UUID], label: String) throws {
+        guard Set(ids).count == ids.count else {
+            throw LedgerRecurringDomainError.duplicateIdentifier(label)
+        }
+    }
+}

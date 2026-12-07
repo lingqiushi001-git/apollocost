@@ -1,0 +1,22 @@
+{
+  "updatedAt": "2026-11-16T01:54:08.218683+00:00",
+  "effect": "local-only dependencies; never pause independent work",
+  "items": [
+    {
+      "id": "C01-GLOBAL-STYLE",
+      "state": "deferred-original-menu-no-response",
+      "evidence": [
+        "static-system-more-EH/system-more-static-findings.json"
+      ],
+      "retryCondition": "independent new runtime evidence; no unchanged retries"
+    },
+    {
+      "id": "C01-SHARE-IMPORT",
+      "state": "deferred-auth401-and-forceCloud-precondition",
+      "evidence": [
+        "static-category-share-EM/"
+      ],
+      "constraint": "Do not enable or open original iCloud; no credential extraction or authenticated replay"
+    }
+  ]
+}

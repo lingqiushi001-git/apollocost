@@ -1,0 +1,180 @@
+import Foundation
+
+enum StatisticsCycle: String, CaseIterable {
+    case week = "按周统计", month = "按月统计", year = "按年统计", all = "全部统计", custom = "范围统计"
+    var component: Calendar.Component { self == .year ? .year : self == .week ? .weekOfYear : .month }
+    var isRange: Bool { self == .all || self == .custom }
+    var bucketComponent: Calendar.Component { isRange ? .year : self == .year ? .month : .day }
+    var averageUnit: String { isRange ? "年均" : self == .year ? "月均" : "日均" }
+    var tablePrefix: String { self == .week ? "周" : self == .month ? "月" : self == .year ? "年" : "" }
+}
+
+enum LedgerStatisticsPeriod {
+    static func range(start: Date, end: Date, calendar: Calendar = .current) -> DateInterval {
+        let first = calendar.startOfDay(for: min(start, end))
+        let last = calendar.startOfDay(for: max(start, end))
+        return DateInterval(start: first, end: calendar.date(byAdding: .day, value: 1, to: last)!)
+    }
+    static func buckets(in period: DateInterval, cycle: StatisticsCycle, calendar: Calendar = .current) -> [DateInterval] {
+        let component = cycle.bucketComponent
+        var cursor = calendar.dateInterval(of: component, for: period.start)!.start
+        var output: [DateInterval] = []
+        while cursor < period.end && output.count < 2400 {
+            let next = calendar.date(byAdding: component, value: 1, to: cursor)!
+            output.append(DateInterval(start: max(cursor, period.start), end: min(next, period.end)))
+            cursor = next
+        }
+        return output
+    }
+    static func weekTitle(_ period: DateInterval, calendar: Calendar = .current) -> String {
+        let last = calendar.date(byAdding: .day, value: -1, to: period.end)!
+        let f = DateFormatter();f.calendar = calendar;f.locale = Locale(identifier: "zh_CN");f.timeZone = calendar.timeZone
+        f.dateFormat = "yyyy年M月d日";let first = f.string(from: period.start)
+        f.dateFormat = calendar.component(.year, from: period.start) != calendar.component(.year, from: last) ? "yyyy年M月d日" : calendar.component(.month, from: period.start) != calendar.component(.month, from: last) ? "M月d日" : "d日"
+        return first + " ~ " + f.string(from: last)
+    }
+}
+
+// Home has three independent period modes. In annual mode the charts cover
+// the year while the record list follows the selected calendar month.
+enum LedgerOverviewPeriod {
+    static func interval(_ cycle: StatisticsCycle, at date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> DateInterval {
+        let budgetCycle: LedgerBudgetCycle = cycle == .year ? .year : cycle == .week ? .week : .month
+        return budgetCycle.interval(containing: date, calendar: calendar, rules: rules)!
+    }
+    static func buckets(_ cycle: StatisticsCycle, at date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> [DateInterval] {
+        LedgerStatisticsPeriod.buckets(in: interval(cycle, at: date, calendar: calendar, rules: rules), cycle: cycle, calendar: calendar)
+    }
+    static func averageCount(_ cycle: StatisticsCycle, at date: Date, asOf: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> Int {
+        buckets(cycle, at: date, calendar: calendar, rules: rules).filter { $0.start <= asOf }.count
+    }
+}
+
+struct LedgerStatisticsCategory: Identifiable {
+    var id: String
+    var categoryID: UUID?
+    var name: String
+    var amount: Int64
+    var entryIdentities: Set<LedgerSearchEntryIdentity>
+    var entryIDs: Set<UUID> { Set(entryIdentities.map(\.entryID)) }
+}
+
+struct LedgerStatisticsSnapshot {
+    var sourceIdentities: [String: Set<LedgerSearchEntryIdentity>] = [:]
+    var sourceIDs: [String: Set<UUID>] { sourceIdentities.mapValues { Set($0.map(\.entryID)) } }
+    var income: Int64 = 0
+    var expense: Int64 = 0
+    var refund: Int64 = 0
+    var refundIncome: Int64 = 0
+    var discount: Int64 = 0
+    var fee: Int64 = 0
+    var transfer: Int64 = 0
+    var repayments: Int64 = 0
+    var collections: Int64 = 0
+    var borrowed: Int64 = 0
+    var lent: Int64 = 0
+    var recharge: Int64 = 0
+    var pending: Int64 = 0
+    var reimbursed: Int64 = 0
+    var reimbursementIncome: Int64 = 0
+    var expenseCategories: [LedgerStatisticsCategory] = []
+    var incomeCategories: [LedgerStatisticsCategory] = []
+}
+
+enum LedgerStatisticsEngine {
+    // Applied refunds reduce their original expense; derived excess income follows
+    // the actual refund date, as verified by the isolated cross-month source case.
+    static func snapshot(document: LedgerDocument, scope: LedgerSearchFilter, period: DateInterval, groupsParents: Bool, showsHidden: Bool = false) -> LedgerStatisticsSnapshot? {
+        guard period.start < period.end else { return nil }
+        var filter = scope; filter.time = .all; filter.start = nil; filter.end = nil
+        let base = LedgerSearchEngine.filter(document, using: filter, asOf: period.start, showsHidden: showsHidden)
+        let items = base.filter { $0.date >= period.start && $0.date < period.end }
+        let accountTypes = Dictionary(uniqueKeysWithValues: document.accounts.map { ($0.id, $0.displayType) })
+        var result = LedgerStatisticsSnapshot()
+        var expenseGroups: [String: LedgerStatisticsCategory] = [:], incomeGroups: [String: LedgerStatisticsCategory] = [:]
+        var valid = true
+        func track(_ key: String, _ entry: LedgerEntry) {
+            result.sourceIdentities[key, default: []].insert(LedgerSearchEntryIdentity(entry))
+        }
+        func add(_ amount: Int64, _ key: WritableKeyPath<LedgerStatisticsSnapshot, Int64>) {
+            let (sum, overflow) = result[keyPath: key].addingReportingOverflow(amount)
+            if overflow { valid = false } else { result[keyPath: key] = sum }
+        }
+        func group(_ amount: Int64, entry: LedgerEntry, derived: String? = nil, title: String? = nil, income: Bool) {
+            guard amount > 0 else { return }
+            var category = document.categories.first { $0.id == entry.categoryID }
+            if groupsParents, let parent = category?.parentID { category = document.categories.first { $0.id == parent } ?? category }
+            let key = derived ?? category?.id.uuidString ?? ((entry.bookID?.uuidString ?? "") + ":" + entry.category)
+            var value = (income ? incomeGroups[key] : expenseGroups[key]) ?? LedgerStatisticsCategory(id: key, categoryID: derived == nil ? category?.id : nil, name: title ?? category?.name ?? entry.category, amount: 0, entryIdentities: [])
+            let (sum, overflow) = value.amount.addingReportingOverflow(amount)
+            if overflow { valid = false; return }
+            value.amount = sum; value.entryIdentities.insert(LedgerSearchEntryIdentity(entry))
+            if income { incomeGroups[key] = value } else { expenseGroups[key] = value }
+        }
+        for entry in items {
+            if entry.kind == .transfer {
+                let from = entry.fromAccountID.flatMap { accountTypes[$0] }, to = entry.toAccountID.flatMap { accountTypes[$0] }
+                let repayment = to?.usesDebtBalance == true
+                let collection = from?.kind == .loan && from?.usesDebtBalance == false
+                let recharge = to?.kind == .prepaid
+                let borrowing = from?.id == "借入", lending = to?.id == "借出"
+                // Static original endpoint predicates are independent. A loan-to-loan
+                // transfer may contribute to more than one specialized metric.
+                if repayment { track("repayments", entry);add(entry.amountMinor, \.repayments) }
+                if collection { track("collections", entry);add(entry.amountMinor, \.collections) }
+                if recharge { track("recharge", entry);add(entry.amountMinor, \.recharge) }
+                if borrowing { track("borrowed", entry);add(entry.amountMinor, \.borrowed) }
+                if lending { track("lent", entry);add(entry.amountMinor, \.lent) }
+                if !repayment && !collection && !recharge && !borrowing && !lending && from?.group != "应付账户" && to?.group != "应收账户" {
+                    track("transfer", entry);add(entry.amountMinor, \.transfer)
+                }
+            }
+            guard !entry.excludeFromIncomeExpense else { continue }
+            switch entry.kind {
+            case .expense:
+                let (rawPaid, overflow) = entry.amountMinor.subtractingReportingOverflow(entry.discountMinor)
+                guard !overflow else { return nil }
+                let paid = max(0, rawPaid)
+                var refunded: Int64 = 0
+                for refund in LedgerRefundIncome.linkedRefunds(for: entry, in: base) {
+                    let (sum, overflow) = refunded.addingReportingOverflow(refund.amountMinor)
+                    guard !overflow else { return nil }; refunded = sum
+                }
+                let applied = LedgerRefundIncome.preciseAppliedBaseMinor(for: entry, in: base) ?? min(paid, refunded)
+                let net = paid - min(paid, applied)
+                if entry.isReimbursable {
+                    if entry.reimbursementAmountMinor > 0 { track("reimbursed", entry) }
+                    if [.pending, .partial].contains(entry.reimbursementStatus) && net > entry.reimbursementAmountMinor { track("pending", entry) }
+                    add(entry.reimbursementAmountMinor, \.reimbursed)
+                    add([ReimbursementStatus.closed, .completed, .refunded].contains(entry.reimbursementStatus) ? 0 : max(0, net - entry.reimbursementAmountMinor), \.pending)
+                    continue
+                }
+                track("expense", entry)
+                if refunded > 0 { track("refund", entry) }
+                if entry.discountMinor > 0 { track("discount", entry) }
+                add(net, \.expense); add(refunded, \.refund); add(entry.discountMinor, \.discount)
+                group(net, entry: entry, income: false)
+            case .income:
+                if entry.sourceExpenseID != nil { track("reimbursementIncome", entry);add(entry.amountMinor, \.reimbursementIncome);continue }
+                track("income", entry);add(entry.amountMinor, \.income); group(entry.amountMinor, entry: entry, income: true)
+            case .transfer:
+                if entry.feeMinor > 0 { track("expense", entry);track("fee", entry) }
+                if entry.discountMinor > 0 { track("income", entry);track("discount", entry) }
+                add(entry.feeMinor, \.fee); add(entry.feeMinor, \.expense); add(entry.discountMinor, \.discount); add(entry.discountMinor, \.income)
+                group(entry.feeMinor, entry: entry, derived: "transfer-fee", title: "转账手续费", income: false)
+                group(entry.discountMinor, entry: entry, derived: "transfer-discount", title: "转账优惠", income: true)
+            case .refund:
+                if let portion = LedgerRefundIncome.portion(forRefund: entry, in: document.entries) {
+                    track("refundIncome", entry);track("income", entry)
+                    add(portion.amount, \.refundIncome);add(portion.amount, \.income)
+                    group(portion.amount, entry: entry, derived: "refund-excess", title: "退款收入", income: true)
+                }
+            case .balanceAdjustment: break
+            }
+        }
+        guard valid else { return nil }
+        let order: (LedgerStatisticsCategory, LedgerStatisticsCategory) -> Bool = { $0.amount == $1.amount ? $0.name < $1.name : $0.amount > $1.amount }
+        result.expenseCategories = expenseGroups.values.sorted(by: order); result.incomeCategories = incomeGroups.values.sorted(by: order)
+        return result
+    }
+}

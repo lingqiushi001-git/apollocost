@@ -1,0 +1,15 @@
+# macOS & editor artifacts
+.DS_Store
+*.swp
+*~
+
+# Build outputs & local runtime data
+/prototype/.build/
+/prototype/local-data/
+*.app/
+*.dmg
+*.dSYM/
+
+# Large local QA bundles & archived recovery dumps (kept locally, not tracked in Git)
+/ApolloCost-QA/
+/archive/

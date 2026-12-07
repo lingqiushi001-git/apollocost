@@ -1,0 +1,25 @@
+PASS display still projects the legacy receipt from its linked refund
+PASS edit local book metadata
+PASS metadata save does not write the projected reimbursement status
+PASS existing bills, balances and tags are unchanged
+PASS original categories and their storage order are unchanged
+PASS the unrelated book is unchanged
+PASS a stale session cannot copy over a newer ledger
+PASS copy leaves the current book selected
+PASS copy creates unique IDs and remaps the two-level hierarchy
+PASS copy remaps monthly, annual and excluded-category references
+PASS existing bills, balances and tags are unchanged
+PASS original categories and their storage order are unchanged
+PASS the unrelated book is unchanged
+PASS copy leaves the selection preference unchanged
+PASS add and select an empty book
+PASS archiving the new current book returns to the original
+PASS restore the archived book
+PASS delete only the disposable copied book
+PASS deletion retains the original book, budgets and names
+PASS existing bills, balances and tags are unchanged
+PASS original categories and their storage order are unchanged
+PASS the unrelated book is unchanged
+PASS the deletion backup preserves the prior document
+PASS selection, copy deletion and historical display survive reopening
+PASS: 24 book lifecycle checks

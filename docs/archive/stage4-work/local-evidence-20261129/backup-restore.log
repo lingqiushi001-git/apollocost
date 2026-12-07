@@ -1,0 +1,75 @@
+/Users/apollo/Documents/WorkSpace/Codex/ApolloCost-Mac-20261124/prototype/scripts/verify-complete-local-backup.swift:242:9: warning: result of call to 'expectThrows' is unused [#NoUsage]
+240 |         let missingSupplementURL = root.appendingPathComponent("v3-missing-supplement.json")
+241 |         try jsonData(backupObject).write(to: missingSupplementURL, options: .atomic)
+242 |         expectThrows("schema 3 without a supplement is rejected") {
+    |         `- warning: result of call to 'expectThrows' is unused [#NoUsage]
+243 |             _ = try LedgerBackupInspector.read(missingSupplementURL)
+244 |         }
+
+/Users/apollo/Documents/WorkSpace/Codex/ApolloCost-Mac-20261124/prototype/scripts/verify-complete-local-backup.swift:252:9: warning: result of call to 'expectThrows' is unused [#NoUsage]
+250 |         let missingGroupKeyURL = root.appendingPathComponent("v3-missing-group-order-key.json")
+251 |         try jsonData(missingGroupObject).write(to: missingGroupKeyURL, options: .atomic)
+252 |         expectThrows("schema 3 supplement without the explicit group-order key is rejected") {
+    |         `- warning: result of call to 'expectThrows' is unused [#NoUsage]
+253 |             _ = try LedgerBackupInspector.read(missingGroupKeyURL)
+254 |         }
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+PASS: Store exports the complete isolated v3 backup: none
+PASS: export uses schema 3 with a supplement
+PASS: valid complete backup has no warnings
+PASS: preview exposes the two-book fixture and its template
+PASS: preview counts unique referenced PNG bytes, not duplicate references
+PASS: preview confirms group ordering and typed preferences are present
+PASS: export preserves custom, default, and stale group UUID order exactly
+PASS: export captures the explicitly injected defaults suite
+PASS: export captures exactly the two paths referenced by entries
+PASS: restored copy preserves book IDs and names
+PASS: restored copy preserves account IDs and opening balances
+PASS: restored copy preserves entry IDs, amounts, and attachment references
+PASS: complete backup and restore preserve file import history
+PASS: restored template IDs and snapshots are byte-equivalent after encoding
+PASS: restored group-order sidecar preserves ordering and stale UUIDs exactly
+PASS: restored preference file decodes to the exact typed snapshot
+PASS: v3 restore writes the explicit local-preference scope marker
+PASS: restored preference getters return their stored values
+PASS: a valid restore marker selects its own preference sidecar, not the fallback
+PASS: restored local preference apply persists and is readable after reopen
+PASS: restored attachment files are independently readable and byte-exact
+PASS: restored images remain readable after deleting only the test-owned source attachments
+PASS: backup with a missing referenced asset is rejected
+PASS: missing manifest entry produces a warning and no partial target
+PASS: backup with a mismatched asset hash is rejected
+PASS: bad hash fails before publishing any restore target
+PASS: schema 3 without a supplement is rejected
+PASS: schema 3 supplement without the explicit group-order key is rejected
+PASS: legacy v1 remains readable without an invented supplement
+PASS: legacy v1 preview does not claim preferences, group order, or attachments
+PASS: legacy v1 restore does not fabricate local preference or group-order sidecars
+PASS: legacy v1 without templates restores an empty template sidecar
+PASS: legacy v2 remains readable without an invented supplement
+PASS: legacy v2 preview does not claim preferences, group order, or attachments
+PASS: legacy v2 restore does not fabricate local preference or group-order sidecars
+PASS: legacy v2 without templates restores an empty template sidecar
+PASS: injected restore hook failure is propagated
+PASS: hook failure leaves no published target or restore staging directory
+PASS: restore refuses an already-existing target
+PASS: restore leaves an existing target sentinel byte-exact
+PASS: exclusive publication rejects an existing destination
+PASS: atomic no-replace leaves both existing target and staged source byte-exact
+PASS: export and failed restore attempts do not rewrite the test source ledger
+PASS: validation and restore failures do not rewrite the exported backup
+PASS: loading with an already-valid active book does not redundantly persist the preference
+PASS: failed active-book preference apply keeps the prior selected book
+PASS: failed book selection preserves the financial document without rolling back business data
+PASS: a scope marker with a missing preference sidecar fails closed without using fallback preferences
+PASS: a corrupt scope marker fails closed without falling back to unrelated preferences
+PASS: export accepts the macOS /tmp alias and publishes under its canonical parent
+PASS: restore accepts the /tmp alias and publishes under its canonical parent
+PASS: export accepts the macOS /var alias and publishes under its canonical parent
+PASS: export refuses a caller-supplied symlink parent
+PASS: restore refuses a caller-supplied symlink parent
+PASS: export and restore reject a symlink parent without changing its external sentinel
+PASS: destination detects a replaced parent directory
+PASS: parent device/inode identity validation blocks publication after directory replacement
+PASS: 57 complete local backup integration assertions

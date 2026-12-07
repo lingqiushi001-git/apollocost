@@ -1,0 +1,126 @@
+[
+  {
+    "报销": [
+      {
+        "title": "报销入账",
+        "imageName": "报销入账"
+      },
+      {
+        "title": "报销支出",
+        "imageName": "报销"
+      },
+      {
+        "title": "报销收入",
+        "imageName": "报销"
+      }
+    ]
+  },
+  {
+    "退款": [
+      {
+        "title": "退款入账",
+        "imageName": "退款"
+      },
+      {
+        "title": "退款收入",
+        "imageName": "退款"
+      }
+    ]
+  },
+  {
+    "转账": [
+      {
+        "title": "转账",
+        "imageName": "转账"
+      },
+      {
+        "title": "手续费",
+        "imageName": "转账"
+      },
+      {
+        "title": "优惠",
+        "imageName": "转账"
+      }
+    ]
+  },
+  {
+    "分期": [
+      {
+        "title": "分期本金",
+        "imageName": "分期本金"
+      },
+      {
+        "title": "分期利息",
+        "imageName": "分期利息"
+      },
+      {
+        "title": "分期创建",
+        "imageName": "分期创建"
+      }
+    ]
+  },
+  {
+    "应付": [
+      {
+        "title": "借入",
+        "imageName": "应付-借入"
+      },
+      {
+        "title": "增加债务",
+        "imageName": "应付-借入"
+      },
+      {
+        "title": "削减债务",
+        "imageName": "system_other_income"
+      },
+      {
+        "title": "利息支出",
+        "imageName": "system_other_outcome"
+      }
+    ]
+  },
+  {
+    "应收": [
+      {
+        "title": "借出",
+        "imageName": "应收-借出"
+      },
+      {
+        "title": "增加债权",
+        "imageName": "应收-借出"
+      },
+      {
+        "title": "坏账损失",
+        "imageName": "system_other_outcome"
+      },
+      {
+        "title": "利息收入",
+        "imageName": "system_other_income"
+      }
+    ]
+  },
+  {
+    "账户调整": [
+      {
+        "title": "账户创建",
+        "imageName": "金额调整"
+      },
+      {
+        "title": "余额调整",
+        "imageName": "金额调整"
+      }
+    ]
+  },
+  {
+    "其他": [
+      {
+        "title": "其他支出",
+        "imageName": "system_other_outcome"
+      },
+      {
+        "title": "其他收入",
+        "imageName": "system_other_income"
+      }
+    ]
+  }
+]

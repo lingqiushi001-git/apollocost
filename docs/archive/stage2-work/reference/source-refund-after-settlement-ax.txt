@@ -1,0 +1,37 @@
+Window: "iCost", App: iCost.
+0 标准窗口 iCost, ID: SceneWindow, Secondary Actions: Raise
+	1 container
+		2 container Secondary Actions: Cancel
+			3 container 账单详情
+				4 按钮 Description: 关闭, Secondary Actions: Cancel
+				5 标题 Description: 账单详情, Secondary Actions: Cancel
+			6 container Secondary Actions: Cancel
+				7 container Secondary Actions: Cancel
+					8 文本 Description: 编辑, Secondary Actions: Cancel
+					9 文本 Description: 删除, Secondary Actions: Cancel
+					10 文本 Description: 取消报销, Secondary Actions: Cancel
+					11 文本 Description: 再次退款, Secondary Actions: Cancel
+					12 文本 Description: 取消退款, Secondary Actions: Cancel
+					13 文本 Description: 存为模板, Secondary Actions: Cancel
+				14 文本 Description: 类型, （已报销）服饰, Secondary Actions: Cancel
+				15 文本 Description: 账本, 实验iCost1024, Secondary Actions: Cancel
+				16 标题 Secondary Actions: Cancel
+				17 文本 Description: 时间, 2026年11月13日, Secondary Actions: Cancel
+				18 文本 Description: 金额, ¥10.00, (退款 ¥3.00, 报销入账 ¥10.00), Secondary Actions: Cancel
+				19 文本 Description: 货币, 人民币 (CNY), Secondary Actions: Cancel
+				20 文本 Description: 账户, 实验A20261024 (现金钱包), Secondary Actions: Cancel
+				21 标题 Secondary Actions: Cancel
+				22 文本 Description: 备注, 实验结算关联Stage2-20261113B, Secondary Actions: Cancel
+				23 文本 Description: 标签, 无, Secondary Actions: Cancel
+				24 文本 Description: 图片, 无, Secondary Actions: Cancel
+				25 标题 Secondary Actions: Cancel
+				26 文本 Description: 优惠, 无, Secondary Actions: Cancel
+				27 标题 Secondary Actions: Cancel
+					28 标题 Description: 报销详情, Secondary Actions: Cancel
+	29 关闭按钮
+	30 全屏幕按钮 Help: 此按钮也可以执行缩放窗口的操作, Secondary Actions: 缩放窗口
+	31 最小化按钮
+32 menu bar
+	33 iCost, ID: com.apple.menu.application
+	34 窗口, ID: com.apple.menu.window
+	35 帮助, ID: com.apple.menu.help

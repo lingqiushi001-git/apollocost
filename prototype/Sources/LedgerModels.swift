@@ -1,0 +1,1323 @@
+import Foundation
+import Combine
+
+enum EntryDateFilter: String, Codable, CaseIterable, Identifiable {
+    case all, currentMonth, previousMonth, currentYear, custom
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .all: return "全部日期"
+        case .currentMonth: return "本月"
+        case .previousMonth: return "上月"
+        case .currentYear: return "今年"
+        case .custom: return "自定义"
+        }
+    }
+}
+
+struct LedgerFilterPreset: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var bookID: UUID
+    var name: String
+    var query: String = ""
+    var amountQuery: String = ""
+    var kind: EntryKind?
+    var accountID: UUID?
+    var period: EntryDateFilter = .all
+    var categoryID: UUID?
+    var tagID: UUID?
+    var customStart: Date?
+    var customEnd: Date?
+}
+
+enum EntryKind: String, Codable, CaseIterable, Identifiable {
+    case expense
+    case income
+    case transfer
+    case refund
+    case balanceAdjustment
+
+    static var recordableCases: [EntryKind] { [.expense, .income, .transfer, .refund] }
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .expense: return "支出"
+        case .income: return "收入"
+        case .transfer: return "转账"
+        case .refund: return "退款"
+        case .balanceAdjustment: return "余额调整"
+        }
+    }
+
+    var defaultCategory: String {
+        switch self {
+        case .expense: return "日常"
+        case .income: return "其他收入"
+        case .transfer: return "账户互转"
+        case .refund: return "消费退款"
+        case .balanceAdjustment: return "余额调整"
+        }
+    }
+}
+
+struct LedgerRecordTemplate: Codable, Identifiable, Equatable {
+    let id: UUID
+    let bookID: UUID
+    var name: String
+    let createdAt: Date
+    var entry: LedgerEntry
+    init(bookID: UUID, name: String, source: LedgerEntry) {
+        self.id = UUID(); self.bookID = bookID; self.name = name; self.createdAt = Date()
+        var snapshot = source
+        snapshot.id = UUID(); snapshot.date = Date(); snapshot.createdAt = Date(); snapshot.updatedAt = Date()
+        snapshot.attachmentPaths = []; snapshot.location = nil; snapshot.sourceExpenseID = nil
+        snapshot.recurringPlanID = nil; snapshot.recurringOccurrenceID = nil
+        snapshot.externalRequestID = nil
+        snapshot.reimbursementAmountMinor = 0
+        snapshot.reimbursementStatus = snapshot.isReimbursable ? .pending : .none
+        self.entry = snapshot
+    }
+
+    init(id: UUID, bookID: UUID, name: String, createdAt: Date, entry: LedgerEntry) {
+        self.id = id; self.bookID = bookID; self.name = name; self.createdAt = createdAt; self.entry = entry
+    }
+}
+
+struct LedgerTemplateDraftOrigin {
+    static let bookMismatchMessage = "请回到模板所属账本后再保存。"
+
+    let bookID: UUID
+    let originalTemplate: LedgerRecordTemplate?
+}
+
+struct LedgerBankSection: Identifiable {
+    let id: String
+    let names: [String]
+    var title: String { id == "🔥" ? "常用银行" : id }
+}
+enum LedgerBankCatalog {
+    static let common = ["中国银行", "工商银行", "建设银行", "农业银行", "招商银行", "中信银行", "交通银行", "浦发银行", "光大银行", "广发银行", "邮政储蓄银行"]
+    static let sections: [LedgerBankSection] = {
+        guard let url = Bundle.main.url(forResource: "banks", withExtension: "json", subdirectory: "ReferenceCatalog"), let data = try? Data(contentsOf: url), let values = try? JSONDecoder().decode([[String: [String]]].self, from: data) else { return [LedgerBankSection(id: "🔥", names: common)] }
+        return values.compactMap { section in guard let pair = section.first else { return nil };return LedgerBankSection(id: pair.key, names: pair.value) }
+    }()
+    static let names = Set(sections.flatMap(\.names))
+}
+
+struct LedgerAccountType: Identifiable, Equatable {
+    let title: String
+    let group: String
+    let kind: LedgerAccountKind
+    var id: String { title }
+    var requiresBank: Bool { title == "储蓄卡" || title == "信用卡" }
+    var usesDebtBalance: Bool { group == "信用账户" || group == "应付账户" }
+    var icon: String { title == "支付宝" ? "account_5pSv5LuY5a6d" : title == "应收账户" ? "account_应收" : title == "应付账户" ? "account_应付" : "account_" + title }
+    // Symbol-only assets need a circular fill; brand artwork includes its own fill.
+    var symbolOnly: Bool { ["现金钱包", "储蓄卡", "信用卡", "贷款", "其他资产", "其他信用", "其他充值卡", "其它理财", "应收账户", "应付账户", "借入", "借出", "其他应收", "其他应付"].contains(title) }
+    static let groups = ["资金账户", "信用账户", "充值账户", "理财账户", "应收账户", "应付账户"]
+    static let all: [LedgerAccountType] = {
+        let names = [
+            "现金钱包|储蓄卡|支付宝|余额宝|余利宝|小荷包|蚂蚁财富|微信钱包|微信零钱通|腾讯理财通|QQ钱包|抖音钱包|多多钱包|美团钱包|饿了么钱包|飞猪钱包|澳门钱包|数字人民币|京东金融|京东小金库|云闪付|LINE Pay|PayPay|PayPal|PayMe|Paga|Chipper Cash|YouTrip|TNG eWallet|UseTimon|公积金|医保卡|养老金|存折|其他资产",
+            "信用卡|贷款|蚂蚁花呗|京东白条|京东金条|借呗|微粒贷|美团借钱|美团月付|抖音放心借|抖音月付|微信分付|备用金|亲情账户|其他信用",
+            "公交卡|饭卡|话费|会员卡|加油卡|押金|Apple ID|八达通|澳门通|Suica|ICOCA|PASMO|WOWPASS|Tmoney|天猫超市卡|京东超市卡|京东E卡|其他充值卡",
+            "股票|基金|黄金|保险|期货|数字货币|定期存款|其它理财",
+            "借出|其他应收", "借入|其他应付"
+        ]
+        return names.enumerated().flatMap { index, list in
+            list.split(separator: "|").map { part in
+                let title = String(part)
+                let kind: LedgerAccountKind = index == 1 ? .credit : index == 2 ? .prepaid : index == 3 ? .investment : index >= 4 ? .loan : title == "现金钱包" ? .cash : ["储蓄卡", "存折"].contains(title) ? .bank : .wallet
+                return LedgerAccountType(title: title, group: groups[index], kind: kind)
+            }
+        }
+    }()
+    private static let legacyGroupTypes = [LedgerAccountType(title: "应收账户", group: "应收账户", kind: .loan), LedgerAccountType(title: "应付账户", group: "应付账户", kind: .loan)]
+    static func find(_ id: String?) -> LedgerAccountType? { (all + legacyGroupTypes).first { $0.id == id } }
+    static func legacy(_ kind: LedgerAccountKind) -> LedgerAccountType {
+        let name: String
+        switch kind { case .cash: name = "现金钱包"; case .bank: name = "储蓄卡";case .wallet: name = "支付宝";case .credit: name = "信用卡";case .prepaid: name = "其他充值卡";case .investment: name = "其它理财";case .loan: name = "应收账户";case .savings: name = "定期存款";case .other: name = "其他资产" }
+        return find(name)!
+    }
+}
+
+struct CreditBillingCalendar {
+    var calendar: Calendar = .current
+
+    private func day(_ value: Int, in month: Date) -> Date? {
+        guard (1...31).contains(value), let start = calendar.dateInterval(of: .month, for: month)?.start,
+              let count = calendar.range(of: .day, in: .month, for: start)?.count else { return nil }
+        return calendar.date(byAdding: .day, value: min(value, count) - 1, to: start)
+    }
+
+    func interval(statementMonth: Date, account: LedgerAccount) -> DateInterval? {
+        guard let billingDay = account.billingDay,
+              let previous = calendar.date(byAdding: .month, value: -1, to: statementMonth),
+              var start = day(billingDay, in: previous), var end = day(billingDay, in: statementMonth) else { return nil }
+        if account.billingIncludesSameDay == true {
+            guard let nextStart = calendar.date(byAdding: .day, value: 1, to: start), let nextEnd = calendar.date(byAdding: .day, value: 1, to: end) else { return nil }
+            start = nextStart;end = nextEnd
+        }
+        return DateInterval(start: start, end: end)
+    }
+
+    func statementMonth(containing date: Date, account: LedgerAccount) -> Date? {
+        guard let month = calendar.dateInterval(of: .month, for: date)?.start else { return nil }
+        for offset in 0...1 {
+            guard let candidate = calendar.date(byAdding: .month, value: offset, to: month), let interval = interval(statementMonth: candidate, account: account) else { continue }
+            if date >= interval.start && date < interval.end { return candidate }
+        }
+        return nil
+    }
+
+    func nextDueDate(account: LedgerAccount, asOf now: Date) -> Date? {
+        let today = calendar.startOfDay(for: now)
+        guard account.kind == .credit, let month = calendar.dateInterval(of: .month, for: today)?.start else { return nil }
+        if let fixed = account.dueDay {
+            for offset in 0...2 {
+                guard let candidateMonth = calendar.date(byAdding: .month, value: offset, to: month), let candidate = day(fixed, in: candidateMonth) else { continue }
+                if candidate >= today { return candidate }
+            }
+        } else if let after = account.dueAfterDays, (1...31).contains(after), let billing = account.billingDay {
+            for offset in -2...2 {
+                guard let candidateMonth = calendar.date(byAdding: .month, value: offset, to: month), let bill = day(billing, in: candidateMonth), let candidate = calendar.date(byAdding: .day, value: after, to: bill) else { continue }
+                if candidate >= today { return candidate }
+            }
+        }
+        return nil
+    }
+
+    func latestClosedStatement(account: LedgerAccount, asOf now: Date) -> (month: Date, interval: DateInterval)? {
+        guard let month = calendar.dateInterval(of: .month, for: now)?.start else { return nil }
+        for offset in [0, -1] {
+            guard let candidate = calendar.date(byAdding: .month, value: offset, to: month), let interval = interval(statementMonth: candidate, account: account) else { continue }
+            if interval.end <= now { return (candidate, interval) }
+        }
+        return nil
+    }
+
+    func dueDescription(account: LedgerAccount, asOf now: Date) -> String? {
+        guard let due = nextDueDate(account: account, asOf: now), let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: due).day else { return nil }
+        return days == 0 ? "今天还款" : "\(days)天后还款"
+    }
+}
+
+struct LedgerAccount: Codable, Identifiable, Equatable {
+    var id: UUID
+    var name: String
+    var openingBalanceMinor: Int64
+    var bookID: UUID?
+    var kind: LedgerAccountKind
+    var currencyCode: String
+    var openingCurrencyCode: String? = nil
+    var assetValuationRate: String? = nil
+    var nativeOpeningBalanceMinor: Int64 { (openingCurrencyCode ?? currencyCode) == currencyCode ? openingBalanceMinor : 0 }
+    var openingBalanceDate: Date
+    var sharedAcrossBooks: Bool? = nil
+    var note: String? = nil
+    var includesInAssets: Bool? = nil
+    var selectableForRecords: Bool? = nil
+    var assetGroupID: UUID? = nil
+    var typeIdentifier: String? = nil
+    var bankName: String? = nil
+    var dueAfterDays: Int? = nil
+    var billingIncludesSameDay: Bool? = nil
+    var repaymentReminderMinuteOfDay: Int? = nil
+    var openingRecordDeleted: Bool? = nil
+    var loanOriginEntryID: UUID? = nil
+    var loanDueDate: Date? = nil
+    var customIconName: String? = nil
+    var visibleInAllBooks: Bool? = nil
+    var displayType: LedgerAccountType { LedgerAccountType.find(typeIdentifier) ?? LedgerAccountType.legacy(kind) }
+    var defaultAssetGroupKey: String {
+        if typeIdentifier != nil { return displayType.group }
+        switch kind { case .credit: return "信用账户"; case .prepaid: return "充值账户"; case .loan: return "借贷账户"; case .investment: return "理财账户"; default: return "资金账户" }
+    }
+    var isArchived: Bool
+    var isHidden: Bool
+    var sortOrder: Int
+    var creditLimitMinor: Int64?
+    var billingDay: Int?
+    var dueDay: Int?
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        openingBalanceMinor: Int64,
+        bookID: UUID? = nil,
+        kind: LedgerAccountKind = .cash,
+        currencyCode: String = "CNY",
+        openingBalanceDate: Date = .distantPast,
+        isArchived: Bool = false,
+        isHidden: Bool = false,
+        sortOrder: Int = 0,
+        creditLimitMinor: Int64? = nil,
+        billingDay: Int? = nil,
+        dueDay: Int? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.openingBalanceMinor = openingBalanceMinor
+        self.bookID = bookID
+        self.kind = kind
+        self.currencyCode = currencyCode
+        self.openingBalanceDate = openingBalanceDate
+        self.isArchived = isArchived
+        self.isHidden = isHidden
+        self.sortOrder = sortOrder
+        self.creditLimitMinor = creditLimitMinor
+        self.billingDay = billingDay
+        self.dueDay = dueDay
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, openingBalanceMinor, bookID, kind, currencyCode, openingBalanceDate, openingCurrencyCode, assetValuationRate
+        case isArchived, isHidden, sortOrder, creditLimitMinor, billingDay, dueDay, sharedAcrossBooks
+        case note, includesInAssets, selectableForRecords, assetGroupID, typeIdentifier, visibleInAllBooks, bankName, dueAfterDays, billingIncludesSameDay, repaymentReminderMinuteOfDay, openingRecordDeleted, loanOriginEntryID, loanDueDate, customIconName
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        openingBalanceMinor = try values.decode(Int64.self, forKey: .openingBalanceMinor)
+        bookID = try values.decodeIfPresent(UUID.self, forKey: .bookID)
+        kind = try values.decodeIfPresent(LedgerAccountKind.self, forKey: .kind) ?? .cash
+        currencyCode = try values.decodeIfPresent(String.self, forKey: .currencyCode) ?? "CNY"
+        openingCurrencyCode = try values.decodeIfPresent(String.self, forKey: .openingCurrencyCode)
+        assetValuationRate = try values.decodeIfPresent(String.self, forKey: .assetValuationRate)
+        openingBalanceDate = try values.decodeIfPresent(Date.self, forKey: .openingBalanceDate) ?? .distantPast
+        sharedAcrossBooks = try values.decodeIfPresent(Bool.self, forKey: .sharedAcrossBooks)
+        note = try values.decodeIfPresent(String.self, forKey: .note)
+        includesInAssets = try values.decodeIfPresent(Bool.self, forKey: .includesInAssets)
+        selectableForRecords = try values.decodeIfPresent(Bool.self, forKey: .selectableForRecords)
+        assetGroupID = try values.decodeIfPresent(UUID.self, forKey: .assetGroupID)
+        typeIdentifier = try values.decodeIfPresent(String.self, forKey: .typeIdentifier)
+        bankName = try values.decodeIfPresent(String.self, forKey: .bankName)
+        dueAfterDays = try values.decodeIfPresent(Int.self, forKey: .dueAfterDays)
+        billingIncludesSameDay = try values.decodeIfPresent(Bool.self, forKey: .billingIncludesSameDay)
+        repaymentReminderMinuteOfDay = try values.decodeIfPresent(Int.self, forKey: .repaymentReminderMinuteOfDay)
+        openingRecordDeleted = try values.decodeIfPresent(Bool.self, forKey: .openingRecordDeleted)
+        loanOriginEntryID = try values.decodeIfPresent(UUID.self, forKey: .loanOriginEntryID)
+        loanDueDate = try values.decodeIfPresent(Date.self, forKey: .loanDueDate)
+        customIconName = try values.decodeIfPresent(String.self, forKey: .customIconName)
+        visibleInAllBooks = try values.decodeIfPresent(Bool.self, forKey: .visibleInAllBooks)
+        isArchived = try values.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
+        isHidden = try values.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
+        sortOrder = try values.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
+        creditLimitMinor = try values.decodeIfPresent(Int64.self, forKey: .creditLimitMinor)
+        billingDay = try values.decodeIfPresent(Int.self, forKey: .billingDay)
+        dueDay = try values.decodeIfPresent(Int.self, forKey: .dueDay)
+    }
+}
+
+struct LedgerForeignTransfer: Codable, Equatable {
+    var destinationCurrencyCode: String
+    var destinationAmountMinor: Int64
+    var destinationRate: String
+    // Retained for compatibility with older preview documents. DZ evidence
+    // establishes that detail visibility follows the comparison currency;
+    // the renderer no longer treats this legacy UI flag as authoritative.
+    var showsBaseReference: Bool? = nil
+    // v12: a CNY-priced repayment from HKD cash needs a second saved native
+    // quote. Keeping it separate avoids reusing a live account valuation rate.
+    var sourceCurrencyCode: String? = nil
+    var sourceAmountMinor: Int64? = nil
+    var sourceRate: String? = nil
+    var hasSourceSnapshot: Bool { sourceCurrencyCode != nil || sourceAmountMinor != nil || sourceRate != nil }
+}
+
+struct LedgerImportedRefundFX: Codable, Equatable {
+    let sourceCurrencyCode: String
+    let sourceAmountMinor: Int64
+    let rateToCNY: String
+
+    var conversionToCNY: LedgerRefundConversionSnapshot? {
+        LedgerRefundConversionSnapshot.make(sourceCurrency: sourceCurrencyCode, targetCurrency: "CNY",
+            sourceMinor: sourceAmountMinor, sourceRateToCNY: rateToCNY, targetRateToCNY: "1",
+            supportedCurrencies: LedgerCurrency.codes)
+    }
+}
+
+struct LedgerEntry: Codable, Identifiable, Equatable {
+    var id: UUID
+    var date: Date
+    var kind: EntryKind
+    var amountMinor: Int64
+    var accountID: UUID?
+    var fromAccountID: UUID?
+    var toAccountID: UUID?
+    var feeMinor: Int64
+    var feeAccountID: UUID?
+    var sourceExpenseID: UUID?
+    var category: String
+    var note: String
+    var bookID: UUID?
+    var categoryID: UUID?
+    var tagIDs: [UUID]
+    var currencyCode: String
+    var exchangeRate: String?
+    var originalAmountMinor: Int64?
+    var originalDiscountMinor: Int64? = nil
+    var originalFeeMinor: Int64? = nil
+    var discountMinor: Int64
+    var discountAccountID: UUID?
+    var excludeFromIncomeExpense: Bool
+    var excludeFromBudget: Bool
+    var isReimbursable: Bool
+    var reimbursementStatus: ReimbursementStatus
+    var reimbursementAmountMinor: Int64
+    var relatedLoanAccountID: UUID? = nil
+    var reimbursementBatchID: UUID? = nil
+    var reimbursementAllocations: [String: Int64]? = nil
+    var reimbursementSettled: Bool? = nil
+    var reimbursementAdjustmentReceiptID: UUID? = nil
+    var refundIncomeExcluded: Bool? = nil
+    var importedRefundFX: LedgerImportedRefundFX? = nil
+    var crossCurrencyRefund: LedgerRefundConversionSnapshot? = nil
+    var thirdCurrencyRefundPosting: LedgerRefundAccountPostingSnapshot? = nil
+    var foreignTransfer: LedgerForeignTransfer? = nil
+    var installmentPlanID: UUID? = nil
+    var installmentTermID: UUID? = nil
+    var installmentComponent: LedgerInstallmentEntryComponent? = nil
+    var retainedInstallmentContext: LedgerInstallmentRetainedContext? = nil
+    var recurringPlanID: UUID? = nil
+    var recurringOccurrenceID: UUID? = nil
+    var priceSearchRepresentation: LedgerPriceSearchRepresentation? = nil
+    var externalRequestID: UUID? = nil
+    /// Historical postings retained when the entry moves to another book.
+    /// These references do not make the accounts available to new records.
+    var retainedAccountPostingIDs: [UUID]? = nil
+    var splitLines: [LedgerSplitLine]
+    var attachmentPaths: [String]
+    var location: LedgerLocation?
+    var createdAt: Date
+    var updatedAt: Date
+
+    var referencedAccountIDs: Set<UUID> {
+        switch kind {
+        case .expense:
+            return Set([accountID, relatedLoanAccountID, discountMinor > 0 ? discountAccountID : nil]
+                .compactMap { $0 } + splitLines.compactMap(\.accountID))
+        case .income, .refund, .balanceAdjustment:
+            return Set([accountID, relatedLoanAccountID].compactMap { $0 })
+        case .transfer:
+            return Set([fromAccountID, toAccountID, feeMinor > 0 ? feeAccountID : nil,
+                        discountMinor > 0 ? discountAccountID : nil].compactMap { $0 })
+        }
+    }
+
+    func retainsPosting(to accountID: UUID) -> Bool {
+        retainedAccountPostingIDs?.contains(accountID) == true && referencedAccountIDs.contains(accountID)
+    }
+
+    mutating func retainAccountPostings(_ ids: Set<UUID>) {
+        let retained = referencedAccountIDs.intersection(ids)
+        retainedAccountPostingIDs = retained.isEmpty ? nil : retained.sorted { $0.uuidString < $1.uuidString }
+    }
+
+    init(
+        id: UUID = UUID(),
+        date: Date,
+        kind: EntryKind,
+        amountMinor: Int64,
+        accountID: UUID? = nil,
+        fromAccountID: UUID? = nil,
+        toAccountID: UUID? = nil,
+        feeMinor: Int64 = 0,
+        feeAccountID: UUID? = nil,
+        sourceExpenseID: UUID? = nil,
+        category: String,
+        note: String,
+        bookID: UUID? = nil,
+        categoryID: UUID? = nil,
+        tagIDs: [UUID] = [],
+        currencyCode: String = "CNY",
+        exchangeRate: String? = nil,
+        originalAmountMinor: Int64? = nil,
+        discountMinor: Int64 = 0,
+        discountAccountID: UUID? = nil,
+        excludeFromIncomeExpense: Bool = false,
+        excludeFromBudget: Bool = false,
+        isReimbursable: Bool = false,
+        reimbursementStatus: ReimbursementStatus = .none,
+        reimbursementAmountMinor: Int64 = 0,
+        splitLines: [LedgerSplitLine] = [],
+        attachmentPaths: [String] = [],
+        location: LedgerLocation? = nil,
+        createdAt: Date? = nil,
+        updatedAt: Date? = nil,
+        externalRequestID: UUID? = nil
+    ) {
+        self.id = id
+        self.date = date
+        self.kind = kind
+        self.amountMinor = amountMinor
+        self.accountID = accountID
+        self.fromAccountID = fromAccountID
+        self.toAccountID = toAccountID
+        self.feeMinor = feeMinor
+        self.feeAccountID = feeAccountID
+        self.sourceExpenseID = sourceExpenseID
+        self.category = category
+        self.note = note
+        self.bookID = bookID
+        self.categoryID = categoryID
+        self.tagIDs = tagIDs
+        self.currencyCode = currencyCode
+        self.exchangeRate = exchangeRate
+        self.originalAmountMinor = originalAmountMinor
+        self.discountMinor = discountMinor
+        self.discountAccountID = discountAccountID
+        self.excludeFromIncomeExpense = excludeFromIncomeExpense
+        self.excludeFromBudget = excludeFromBudget
+        self.isReimbursable = isReimbursable
+        self.reimbursementStatus = reimbursementStatus
+        self.reimbursementAmountMinor = reimbursementAmountMinor
+        self.splitLines = splitLines
+        self.attachmentPaths = attachmentPaths
+        self.location = location
+        self.createdAt = createdAt ?? date
+        self.updatedAt = updatedAt ?? date
+        self.externalRequestID = externalRequestID
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, date, kind, amountMinor, accountID, fromAccountID, toAccountID, feeMinor
+        case feeAccountID, sourceExpenseID, category, note, bookID, categoryID, tagIDs
+        case currencyCode, exchangeRate, originalAmountMinor, originalDiscountMinor, originalFeeMinor, discountMinor, discountAccountID
+        case excludeFromIncomeExpense, excludeFromBudget, isReimbursable
+        case reimbursementStatus, reimbursementAmountMinor, relatedLoanAccountID, reimbursementBatchID, reimbursementAllocations, splitLines, attachmentPaths
+        case location, createdAt, updatedAt, reimbursementSettled, reimbursementAdjustmentReceiptID, refundIncomeExcluded, foreignTransfer, importedRefundFX, crossCurrencyRefund, thirdCurrencyRefundPosting
+        case installmentPlanID, installmentTermID, installmentComponent
+        case retainedInstallmentContext
+        case recurringPlanID, recurringOccurrenceID
+        case externalRequestID, priceSearchRepresentation, retainedAccountPostingIDs
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        date = try values.decode(Date.self, forKey: .date)
+        kind = try values.decode(EntryKind.self, forKey: .kind)
+        amountMinor = try values.decode(Int64.self, forKey: .amountMinor)
+        accountID = try values.decodeIfPresent(UUID.self, forKey: .accountID)
+        fromAccountID = try values.decodeIfPresent(UUID.self, forKey: .fromAccountID)
+        toAccountID = try values.decodeIfPresent(UUID.self, forKey: .toAccountID)
+        feeMinor = try values.decodeIfPresent(Int64.self, forKey: .feeMinor) ?? 0
+        feeAccountID = try values.decodeIfPresent(UUID.self, forKey: .feeAccountID)
+        sourceExpenseID = try values.decodeIfPresent(UUID.self, forKey: .sourceExpenseID)
+        category = try values.decodeIfPresent(String.self, forKey: .category) ?? ""
+        note = try values.decodeIfPresent(String.self, forKey: .note) ?? ""
+        bookID = try values.decodeIfPresent(UUID.self, forKey: .bookID)
+        categoryID = try values.decodeIfPresent(UUID.self, forKey: .categoryID)
+        tagIDs = try values.decodeIfPresent([UUID].self, forKey: .tagIDs) ?? []
+        currencyCode = try values.decodeIfPresent(String.self, forKey: .currencyCode) ?? "CNY"
+        exchangeRate = try values.decodeIfPresent(String.self, forKey: .exchangeRate)
+        originalAmountMinor = try values.decodeIfPresent(Int64.self, forKey: .originalAmountMinor)
+        originalDiscountMinor = try values.decodeIfPresent(Int64.self, forKey: .originalDiscountMinor)
+        originalFeeMinor = try values.decodeIfPresent(Int64.self, forKey: .originalFeeMinor)
+        discountMinor = try values.decodeIfPresent(Int64.self, forKey: .discountMinor) ?? 0
+        discountAccountID = try values.decodeIfPresent(UUID.self, forKey: .discountAccountID)
+        excludeFromIncomeExpense = try values.decodeIfPresent(Bool.self, forKey: .excludeFromIncomeExpense) ?? false
+        excludeFromBudget = try values.decodeIfPresent(Bool.self, forKey: .excludeFromBudget) ?? false
+        isReimbursable = try values.decodeIfPresent(Bool.self, forKey: .isReimbursable) ?? false
+        reimbursementStatus = try values.decodeIfPresent(ReimbursementStatus.self, forKey: .reimbursementStatus) ?? .none
+        reimbursementAmountMinor = try values.decodeIfPresent(Int64.self, forKey: .reimbursementAmountMinor) ?? 0
+        relatedLoanAccountID = try values.decodeIfPresent(UUID.self, forKey: .relatedLoanAccountID)
+        reimbursementBatchID = try values.decodeIfPresent(UUID.self, forKey: .reimbursementBatchID)
+        reimbursementAllocations = try values.decodeIfPresent([String: Int64].self, forKey: .reimbursementAllocations)
+        reimbursementSettled = try values.decodeIfPresent(Bool.self, forKey: .reimbursementSettled)
+        reimbursementAdjustmentReceiptID = try values.decodeIfPresent(UUID.self, forKey: .reimbursementAdjustmentReceiptID)
+        foreignTransfer = try values.decodeIfPresent(LedgerForeignTransfer.self, forKey: .foreignTransfer)
+        installmentPlanID = try values.decodeIfPresent(UUID.self, forKey: .installmentPlanID)
+        installmentTermID = try values.decodeIfPresent(UUID.self, forKey: .installmentTermID)
+        installmentComponent = try values.decodeIfPresent(LedgerInstallmentEntryComponent.self, forKey: .installmentComponent)
+        retainedInstallmentContext = try values.decodeIfPresent(LedgerInstallmentRetainedContext.self, forKey: .retainedInstallmentContext)
+        recurringPlanID = try values.decodeIfPresent(UUID.self, forKey: .recurringPlanID)
+        recurringOccurrenceID = try values.decodeIfPresent(UUID.self, forKey: .recurringOccurrenceID)
+        externalRequestID = try values.decodeIfPresent(UUID.self, forKey: .externalRequestID)
+        retainedAccountPostingIDs = try values.decodeIfPresent([UUID].self, forKey: .retainedAccountPostingIDs)
+        refundIncomeExcluded = try values.decodeIfPresent(Bool.self, forKey: .refundIncomeExcluded)
+        importedRefundFX = try values.decodeIfPresent(LedgerImportedRefundFX.self, forKey: .importedRefundFX)
+        crossCurrencyRefund = try values.decodeIfPresent(LedgerRefundConversionSnapshot.self, forKey: .crossCurrencyRefund)
+        thirdCurrencyRefundPosting = try values.decodeIfPresent(LedgerRefundAccountPostingSnapshot.self, forKey: .thirdCurrencyRefundPosting)
+        splitLines = try values.decodeIfPresent([LedgerSplitLine].self, forKey: .splitLines) ?? []
+        attachmentPaths = try values.decodeIfPresent([String].self, forKey: .attachmentPaths) ?? []
+        location = try values.decodeIfPresent(LedgerLocation.self, forKey: .location)
+        createdAt = try values.decodeIfPresent(Date.self, forKey: .createdAt) ?? date
+        updatedAt = try values.decodeIfPresent(Date.self, forKey: .updatedAt) ?? date
+        priceSearchRepresentation = try values.decodeIfPresent(LedgerPriceSearchRepresentation.self, forKey: .priceSearchRepresentation)
+        if let metadata = priceSearchRepresentation, !metadata.matches(retainedSearchPriceContext) {
+            throw DecodingError.dataCorruptedError(forKey: .priceSearchRepresentation, in: values,
+                debugDescription: "Invalid amount search representation")
+        }
+    }
+}
+
+extension LedgerEntry {
+    var isInstallmentInterest: Bool {
+        kind == .expense && (installmentComponent == .interest || retainedInstallmentContext?.component == .interest)
+    }
+    var isRecurringOwned: Bool { recurringPlanID != nil || recurringOccurrenceID != nil }
+    var isReimbursementAdjustment: Bool { reimbursementAdjustmentReceiptID != nil }
+    var isReimbursementReceipt: Bool { kind == .income && !claimSourceIDs.isEmpty }
+    var isGroupedReimbursementReceipt: Bool { isReimbursementReceipt && claimSourceIDs.count > 1 }
+    func groupedReimbursementReceipt(in entries: [LedgerEntry]) -> LedgerEntry? {
+        if isGroupedReimbursementReceipt { return self }
+        return entries.first {
+            $0.id == reimbursementAdjustmentReceiptID && $0.bookID == bookID && $0.isGroupedReimbursementReceipt
+        }
+    }
+    func groupedReimbursementSubtitle(in entries: [LedgerEntry]) -> String? {
+        guard let receipt = groupedReimbursementReceipt(in: entries) else { return nil }
+        let prefix = isReimbursementReceipt ? "共\(receipt.claimSourceIDs.count)笔" : "批量报销\(receipt.claimSourceIDs.count)笔"
+        return prefix + (note.isEmpty ? "" : " · " + note)
+    }
+    var isSingleSourceReimbursementReceipt: Bool {
+        isReimbursementReceipt && claimSourceIDs.count == 1 && reimbursementBatchID == nil && reimbursementAllocations == nil
+    }
+    func reimbursementBadge(in entries: [LedgerEntry], forSearch: Bool = false) -> String? {
+        guard kind == .expense, isReimbursable else { return nil }
+        if reimbursementStatus == .pending { return "待报销" }
+        let receipts = entries.filter { $0.isClaimIncome(for: id) }
+        if reimbursementStatus == .completed, receipts.count == 1, receipts[0].isGroupedReimbursementReceipt { return "已报销" }
+        if reimbursementStatus == .completed, reimbursementAmountMinor == amountMinor,
+           receipts.count == 1, receipts[0].amountMinor == amountMinor { return "全额报销" }
+        if reimbursementStatus == .completed, reimbursementSettled == true,
+           currencyCode == "CNY", receipts.count == 1, receipts[0].isSingleSourceReimbursementReceipt {
+            return (forSearch ? "已报销 " : "报销入账 ") + Money.display(receipts[0].amountMinor)
+        }
+        return nil
+    }
+    var claimSourceIDs: Set<UUID> {
+        guard kind == .income else { return [] }
+        if let reimbursementAllocations { return Set(reimbursementAllocations.keys.compactMap(UUID.init(uuidString:))) }
+        return Set(sourceExpenseID.map { [$0] } ?? [])
+    }
+    func isClaimIncome(for id: UUID) -> Bool { claimSourceIDs.contains(id) }
+    func claimAmount(for id: UUID) -> Int64 { reimbursementAllocations?[id.uuidString] ?? (sourceExpenseID == id ? amountMinor : 0) }
+}
+
+struct LedgerSearchEntryIdentity: Hashable, Identifiable {
+    let bookID: UUID?
+    let entryID: UUID
+    var id: Self { self }
+
+    init(_ entry: LedgerEntry) {
+        self.init(bookID: entry.bookID, entryID: entry.id)
+    }
+
+    init(bookID: UUID?, entryID: UUID) {
+        self.bookID = bookID
+        self.entryID = entryID
+    }
+
+    func resolveUnique(in entries: [LedgerEntry]) -> LedgerEntry? {
+        guard let bookID else { return nil }
+        let matches = entries.lazy.filter { $0.id == entryID && $0.bookID == bookID }.prefix(2)
+        guard matches.count == 1 else { return nil }
+        return matches.first
+    }
+}
+
+enum LedgerSheet: Identifiable {
+    case entry(UUID?, UUID?)
+    case entryOnDate(Date)
+    case entryTemplate(UUID, Date)
+    case reimbursement(UUID)
+    case reimbursements
+    case balanceAdjustment(UUID)
+    case accounts
+    case books
+    case categories
+    case tags
+    case budget(Date)
+
+    var id: String {
+        switch self {
+        case .entry(let entryID, let defaultAccountID):
+            return "entry-\(entryID?.uuidString ?? "new")-\(defaultAccountID?.uuidString ?? "default")"
+        case .entryOnDate(let date): return "entry-date-\(date.timeIntervalSince1970)"
+        case .entryTemplate(let id, let date): return "entry-template-\(id)-\(date.timeIntervalSince1970)"
+        case .reimbursements: return "reimbursements"
+        case .reimbursement(let expenseID): return "reimbursement-\(expenseID.uuidString)"
+        case .balanceAdjustment(let accountID): return "balance-adjustment-\(accountID.uuidString)"
+        case .accounts: return "accounts"
+        case .books: return "books"
+        case .categories: return "categories"
+        case .tags: return "tags"
+        case .budget(let date): return "budget-\(date.timeIntervalSince1970)"
+        }
+    }
+}
+
+enum Money {
+    static func boundedMinor(_ minor: Decimal) -> Int64 {
+        let bounded = min(Decimal(Int64.max), max(Decimal(Int64.min), minor))
+        return NSDecimalNumber(decimal: bounded).int64Value
+    }
+
+    static func percentChange(current: Int64, previous: Int64) -> String? {
+        guard current >= 0, previous > 0 else { return nil }
+        var value = (Decimal(current) - Decimal(previous)) * 100 / Decimal(previous)
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, 1, .plain)
+        let display = NSDecimalNumber(decimal: rounded).stringValue
+        return (rounded > 0 ? "+" : "") + display + "%"
+    }
+
+    static func parseMinorUnits(_ text: String) -> Int64? {
+        let normalized = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        guard !normalized.isEmpty,
+              normalized.range(of: #"^\d+(\.\d{1,2})?$"#, options: .regularExpression) != nil,
+              let amount = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")),
+              amount >= 0 else { return nil }
+
+        var scaled = amount * 100
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &scaled, 0, .plain)
+        guard rounded <= Decimal(Int64.max) else { return nil }
+        return NSDecimalNumber(decimal: rounded).int64Value
+    }
+
+    static func inputString(_ minorUnits: Int64) -> String {
+        let amount = Decimal(minorUnits) / 100
+        return NSDecimalNumber(decimal: amount).stringValue
+    }
+
+    static func parseSignedMinorUnits(_ text: String) -> Int64? {
+        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard normalized.hasPrefix("-") else { return parseMinorUnits(normalized) }
+        guard let magnitude = parseMinorUnits(String(normalized.dropFirst())) else { return nil }
+        return -magnitude
+    }
+
+    static func display(_ minorUnits: Int64) -> String {
+        let amount = Decimal(minorUnits) / 100
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.currencyCode = "CNY"
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? "¥\(inputString(minorUnits))"
+    }
+}
+
+@MainActor final class BalanceAdjustmentDraft: ObservableObject {
+    @Published var targetBalanceText: String
+    @Published var note = ""
+    @Published var validationMessage: String?
+
+    init(currentBalanceMinor: Int64) {
+        targetBalanceText = Money.inputString(currentBalanceMinor)
+    }
+}
+
+struct EntrySplitDraft: Identifiable, Equatable {
+    var id: UUID
+    var accountID: UUID?
+    var amountText: String
+    var discountText: String
+
+    init(id: UUID = UUID(), accountID: UUID? = nil, amountText: String = "0", discountText: String = "0") {
+        self.id = id
+        self.accountID = accountID
+        self.amountText = amountText
+        self.discountText = discountText
+    }
+
+    static func discountAllocation(in lines: [EntrySplitDraft]) -> (amount: Int64, accountID: UUID?)? {
+        var selected: (Int64, UUID?) = (0, nil)
+        for line in lines {
+            guard let amount = Money.parseMinorUnits(line.amountText), amount > 0,
+                  let discount = Money.parseMinorUnits(line.discountText.isEmpty ? "0" : line.discountText),
+                  discount >= 0, discount <= amount else { return nil }
+            if discount > 0 {
+                guard selected.0 == 0, let account = line.accountID else { return nil }
+                selected = (discount, account)
+            }
+        }
+        return selected
+    }
+
+    static func editingLines(_ entry: LedgerEntry) -> [EntrySplitDraft] {
+        var assigned = false
+        return entry.splitLines.map { line in
+            let discount = !assigned && entry.discountAccountID == line.accountID ? entry.discountMinor : 0
+            if discount > 0 { assigned = true }
+            return EntrySplitDraft(id: line.id, accountID: line.accountID, amountText: Money.inputString(line.amountMinor), discountText: Money.inputString(discount))
+        }
+    }
+}
+
+enum AmountOperation: String {
+    case add = "+", subtract = "−", multiply = "×", divide = "÷"
+}
+
+@MainActor final class EntryDraft: ObservableObject {
+    var allowsSignedAmount = false
+    var externalRequestID: UUID? = nil
+    var externalURLBookID: UUID? = nil
+    var templateDraftOrigin: LedgerTemplateDraftOrigin?
+    @Published var kind: EntryKind { didSet { if oldValue != kind { selectedCategoryID = nil } } }
+    @Published var amountText: String { didSet { userEditedAmountText = nil } }
+    private(set) var userEditedAmountText: String?
+    // Draft-only destination: selecting a book must not mutate the saved record.
+    @Published var targetBookID: UUID? = nil
+    @Published var feeText: String
+    @Published var date: Date
+    @Published var accountID: UUID?
+    @Published var fromAccountID: UUID?
+    @Published var toAccountID: UUID?
+    @Published var feeAccountID: UUID?
+    @Published var discountAccountID: UUID?
+    @Published var isSplitPayment: Bool
+    @Published var splitLines: [EntrySplitDraft]
+    @Published var sourceExpenseID: UUID?
+    @Published var discountText: String
+    @Published var excludeFromIncomeExpense: Bool
+    @Published var excludeFromBudget: Bool
+    @Published var isReimbursable: Bool
+    @Published var category: String { didSet { selectedCategoryID = nil } }
+    private(set) var selectedCategoryID: UUID?
+    @Published var tagIDs: Set<UUID>
+    @Published var note: String
+    @Published var validationMessage: String?
+    @Published var imageSelection: [LedgerImageSelection]? = nil
+    // nil preserves legacy metadata; newly selected foreign values use explicit base conversion.
+    @Published var currencyCode: String? = nil
+    @Published var exchangeRate: String? = nil
+    @Published private(set) var pendingAmountOperation: AmountOperation?
+    @Published private(set) var firstAmountMinor: Int64?
+
+    @Published private(set) var editingEntryID: UUID?
+    private(set) var editedEntrySnapshot: LedgerEntry?
+
+    init(kind: EntryKind, accounts: [LedgerAccount], editing: LedgerEntry? = nil,
+         defaultAccountID: UUID? = nil, requestedEditingID: UUID? = nil) {
+        self.externalRequestID = editing?.externalRequestID
+        self.kind = editing?.kind ?? kind
+        self.amountText = editing.map { Money.inputString($0.originalAmountMinor ?? $0.amountMinor) } ?? ""
+        if let editing, editing.originalAmountMinor != nil || editing.foreignTransfer?.hasSourceSnapshot == true {
+            self.currencyCode = editing.currencyCode
+            self.exchangeRate = editing.exchangeRate
+        }
+        self.feeText = editing.map { Money.inputString($0.originalFeeMinor ?? $0.feeMinor) } ?? "0"
+        self.discountText = editing.map { Money.inputString($0.originalDiscountMinor ?? $0.discountMinor) } ?? "0"
+        let storedSplitLines = editing?.splitLines ?? []
+        self.isSplitPayment = editing?.kind == .expense && !storedSplitLines.isEmpty
+        self.splitLines = editing.map(EntrySplitDraft.editingLines) ?? []
+        self.date = editing?.date ?? Date()
+        let requestedAccount = defaultAccountID.flatMap { id in accounts.contains(where: { $0.id == id }) ? id : nil }
+        let initialAccountID = requestedAccount ?? accounts.first?.id
+        let defaultDiscountAccountID = editing?.discountAccountID
+            ?? editing?.accountID
+            ?? editing?.fromAccountID
+            ?? initialAccountID
+        if let editing {
+            self.accountID = editing.accountID
+            self.fromAccountID = editing.fromAccountID
+            self.toAccountID = editing.toAccountID
+            self.feeAccountID = editing.feeAccountID
+            self.discountAccountID = defaultDiscountAccountID
+            self.sourceExpenseID = editing.sourceExpenseID
+        } else {
+            self.accountID = initialAccountID
+            self.fromAccountID = initialAccountID
+            self.toAccountID = accounts.first(where: { $0.id != initialAccountID })?.id ?? initialAccountID
+            self.feeAccountID = initialAccountID
+            self.discountAccountID = initialAccountID
+            self.sourceExpenseID = nil
+        }
+        self.excludeFromIncomeExpense = editing?.excludeFromIncomeExpense ?? false
+        self.excludeFromBudget = editing?.excludeFromBudget ?? false
+        self.isReimbursable = editing?.isReimbursable ?? false
+        self.category = editing?.category ?? (editing?.kind ?? kind).defaultCategory
+        self.tagIDs = Set(editing?.tagIDs ?? [])
+        self.note = editing?.note ?? ""
+        self.editingEntryID = requestedEditingID ?? editing?.id
+        self.editedEntrySnapshot = editing
+    }
+
+    func acceptSavedEdit(_ entry: LedgerEntry) {
+        if editingEntryID == entry.id { editedEntrySnapshot = entry }
+    }
+
+    // Editing a saved template must produce an unsaved draft. The template ID
+    // is kept by the caller and is deliberately not written into editingEntryID,
+    // which always identifies a real ledger entry.
+    convenience init(templateEntry: LedgerEntry, accounts: [LedgerAccount]) {
+        self.init(kind: templateEntry.kind, accounts: accounts)
+        amountText = Money.inputString(templateEntry.amountMinor)
+        feeText = Money.inputString(templateEntry.feeMinor)
+        discountText = Money.inputString(templateEntry.discountMinor)
+        date = templateEntry.date
+        accountID = templateEntry.accountID
+        fromAccountID = templateEntry.fromAccountID
+        toAccountID = templateEntry.toAccountID
+        feeAccountID = templateEntry.feeAccountID
+        discountAccountID = templateEntry.discountAccountID
+        isSplitPayment = templateEntry.kind == .expense && !templateEntry.splitLines.isEmpty
+        splitLines = EntrySplitDraft.editingLines(templateEntry)
+        sourceExpenseID = templateEntry.sourceExpenseID
+        excludeFromIncomeExpense = templateEntry.excludeFromIncomeExpense
+        excludeFromBudget = templateEntry.excludeFromBudget
+        isReimbursable = templateEntry.isReimbursable
+        category = templateEntry.category
+        tagIDs = Set(templateEntry.tagIDs)
+        note = templateEntry.note
+        currencyCode = templateEntry.currencyCode == "CNY" ? nil : templateEntry.currencyCode
+        exchangeRate = templateEntry.exchangeRate
+        targetBookID = nil
+        imageSelection = nil
+        editingEntryID = nil
+        editedEntrySnapshot = nil
+        externalRequestID = nil
+        externalURLBookID = nil
+    }
+
+    func selectCategory(_ selection: LedgerCategory) {
+        category = selection.name
+        selectedCategoryID = selection.id
+    }
+
+    func selectsCategory(_ candidate: LedgerCategory) -> Bool {
+        selectedCategoryID.map { $0 == candidate.id } ?? (category == candidate.name)
+    }
+
+    func applySplitPayment(_ lines: [EntrySplitDraft], total: Int64) -> String? {
+        guard kind == .expense, currencyCode == nil || currencyCode == "CNY" else { return "组合优惠目前仅支持人民币支出。" }
+        guard lines.count >= 2, Set(lines.map(\.id)).count == lines.count,
+              lines.allSatisfy({ $0.accountID != nil }), Set(lines.compactMap(\.accountID)).count == lines.count,
+              let discount = EntrySplitDraft.discountAllocation(in: lines) else {
+            return "请选择不同账户及有效金额；优惠不能超过该账户金额，目前只支持一个账户设置优惠。"
+        }
+        var amount: Int64 = 0
+        for line in lines {
+            guard let value = Money.parseMinorUnits(line.amountText) else { return "分配金额无效。" }
+            let next = amount.addingReportingOverflow(value)
+            guard !next.overflow else { return "分配金额合计超出可用范围。" }
+            amount = next.partialValue
+        }
+        guard total > 0, amount == total else { return "分配合计必须等于总金额。" }
+        isSplitPayment = true; splitLines = lines; amountText = Money.inputString(total)
+        accountID = lines.first?.accountID; discountText = Money.inputString(discount.amount)
+        discountAccountID = discount.accountID ?? accountID
+        return nil
+    }
+
+    func setSplitPayment(_ enabled: Bool, accounts: [LedgerAccount]) {
+        if !enabled, let firstAccountID = splitLines.first?.accountID {
+            accountID = firstAccountID
+        }
+        isSplitPayment = enabled
+        guard enabled, splitLines.isEmpty else { return }
+        let firstAccountID = accountID ?? accounts.first?.id
+        let secondAccountID = accounts.first(where: { $0.id != firstAccountID })?.id
+        splitLines = [
+            EntrySplitDraft(accountID: firstAccountID, amountText: amountText),
+            EntrySplitDraft(accountID: secondAccountID, amountText: "0")
+        ]
+    }
+
+    func resetForNextRecord(accounts: [LedgerAccount], defaultAccountID: UUID?) {
+        let wasEditing = editingEntryID != nil
+        let retainedDate = date
+        let retainedCategory = category
+        let keepsAccount = wasEditing && [.expense, .income].contains(kind) && accounts.contains { $0.id == accountID }
+        let next = EntryDraft(kind: kind, accounts: accounts, defaultAccountID: keepsAccount ? accountID : defaultAccountID)
+        editingEntryID = nil
+        editedEntrySnapshot = nil
+        targetBookID = nil
+        externalRequestID = nil
+        externalURLBookID = nil
+        imageSelection = nil
+        currencyCode = nil
+        exchangeRate = nil
+        amountText = next.amountText
+        feeText = next.feeText
+        // Observed iCost edit-and-continue keeps ordinary-entry context.
+        date = wasEditing ? retainedDate : next.date
+        accountID = next.accountID
+        fromAccountID = next.fromAccountID
+        toAccountID = next.toAccountID
+        feeAccountID = next.feeAccountID
+        discountAccountID = next.discountAccountID
+        isSplitPayment = next.isSplitPayment
+        splitLines = next.splitLines
+        sourceExpenseID = next.sourceExpenseID
+        discountText = next.discountText
+        excludeFromIncomeExpense = next.excludeFromIncomeExpense
+        excludeFromBudget = next.excludeFromBudget
+        isReimbursable = next.isReimbursable
+        category = wasEditing ? retainedCategory : next.category
+        tagIDs = next.tagIDs
+        note = next.note
+        validationMessage = nil
+        pendingAmountOperation = nil
+        firstAmountMinor = nil
+    }
+
+    var replicaAmountPrefix: String {
+        guard let operation = pendingAmountOperation, let first = firstAmountMinor else { return "" }
+        return Money.inputString(first) + operation.rawValue
+    }
+
+    var replicaAmountDisplay: String { replicaAmountPrefix + amountText }
+
+    var replicaShowsEquals: Bool { pendingAmountOperation != nil && !amountText.isEmpty }
+
+    func replicaOperationKey(_ primary: AmountOperation, alternate: AmountOperation) -> String? {
+        if allowsSignedAmount && primary == .subtract && pendingAmountOperation == nil && amountText.isEmpty { setAmountText("-");return nil }
+        if pendingAmountOperation != nil && amountText.isEmpty {
+            pendingAmountOperation = pendingAmountOperation == primary ? alternate : primary
+            validationMessage = nil
+            return nil
+        }
+        if pendingAmountOperation != nil, let message = finishAmountCalculation() { return message }
+        return beginAmountCalculation(primary)
+    }
+
+    func replicaDeleteAmountKey() {
+        if pendingAmountOperation != nil && amountText.isEmpty { cancelAmountCalculation() }
+        else { deleteLastAmountKey() }
+    }
+
+    private func parseCalculationAmount(_ value: String) -> Int64? { allowsSignedAmount ? Money.parseSignedMinorUnits(value) : Money.parseMinorUnits(value) }
+
+    func beginAmountCalculation(_ operation: AmountOperation) -> String? {
+        guard pendingAmountOperation == nil else { return "请先完成或取消当前计算。" }
+        let text = amountText.hasSuffix(".") ? amountText + "0" : amountText
+        guard let first = parseCalculationAmount(text) else { return "请先输入有效金额。" }
+        firstAmountMinor = first
+        pendingAmountOperation = operation
+        setAmountText("")
+        validationMessage = nil
+        return nil
+    }
+
+    func finishAmountCalculation() -> String? {
+        guard let operation = pendingAmountOperation, let first = firstAmountMinor else { return "没有待计算的金额。" }
+        let text = amountText.hasSuffix(".") ? amountText + "0" : amountText
+        guard let second = parseCalculationAmount(text) else { return "请输入有效的第二个数值。" }
+        let result: Int64
+        switch operation {
+        case .add:
+            let (value, overflow) = first.addingReportingOverflow(second)
+            guard !overflow else { return "计算结果过大。" }
+            result = value
+        case .subtract:
+            let (value, overflow) = first.subtractingReportingOverflow(second)
+            guard !overflow else { return "计算结果过大。" }
+            guard allowsSignedAmount || value >= 0 else { return "计算结果不能为负数。" }
+            result = value
+        case .multiply, .divide:
+            guard operation != .divide || second != 0 else { return "除数不能为零。" }
+            var a = Decimal(first), b = Decimal(second), hundred = Decimal(100), numerator = Decimal(), quotient = Decimal()
+            let multiplyStatus = operation == .multiply
+                ? NSDecimalMultiply(&numerator, &a, &b, .plain)
+                : NSDecimalMultiply(&numerator, &a, &hundred, .plain)
+            guard multiplyStatus == .noError else { return "计算结果过大。" }
+            let divideStatus = operation == .multiply
+                ? NSDecimalDivide(&quotient, &numerator, &hundred, .plain)
+                : NSDecimalDivide(&quotient, &numerator, &b, .plain)
+            guard divideStatus == .noError else { return "计算结果不能精确到分，请调整数值。" }
+            var rounded = Decimal()
+            NSDecimalRound(&rounded, &quotient, 0, .plain)
+            guard rounded == quotient else { return "计算结果不能精确到分，请调整数值。" }
+            guard rounded >= (allowsSignedAmount ? -Decimal(Int64.max) : 0), rounded <= Decimal(Int64.max) else { return "计算结果过大。" }
+            result = NSDecimalNumber(decimal: rounded).int64Value
+        }
+        pendingAmountOperation = nil
+        firstAmountMinor = nil
+        setAmountText(Money.inputString(result))
+        validationMessage = nil
+        return nil
+    }
+
+    func cancelAmountCalculation() {
+        guard let first = firstAmountMinor else { return }
+        pendingAmountOperation = nil
+        firstAmountMinor = nil
+        setAmountText(Money.inputString(first))
+        validationMessage = nil
+    }
+
+    func extraAmountAccountIDs(isFee: Bool) -> [UUID] {
+        let explicit = isFee ? feeAccountID : discountAccountID
+        let candidates = kind == .transfer ? [fromAccountID, toAccountID, explicit] : [accountID, explicit]
+        var seen = Set<UUID>()
+        return candidates.compactMap { $0 }.filter { seen.insert($0).inserted }
+    }
+
+    func defaultExtraAmountAccountID(isFee: Bool) -> UUID? {
+        let explicit = isFee ? feeAccountID : discountAccountID
+        return explicit ?? (kind == .transfer ? toAccountID ?? fromAccountID : accountID)
+    }
+
+    // Detail editing preserves an existing child account; a new child belongs to
+    // the transfer source. This differs from the full new-entry account picker.
+    func applyFullCreditRepayment(amountMinor: Int64, currencyCode: String) -> String? {
+        guard kind == .transfer, editingEntryID == nil, amountMinor > 0, currencyCode == "CNY" else { return "请在新建人民币信用卡还款草稿中使用全部还款。" }
+        cancelAmountCalculation()
+        self.currencyCode = currencyCode
+        exchangeRate = nil
+        setAmountText(Money.inputString(amountMinor))
+        validationMessage = nil
+        return nil
+    }
+
+    func applyInlineTransferExtraAmount(_ text: String, isFee: Bool) -> String? {
+        guard kind == .transfer else { return "请从转账详情编辑附加金额。" }
+        guard let amount = Money.parseMinorUnits(text) else { return "请输入有效金额，最多两位小数。" }
+        let existingAmount = Money.parseMinorUnits(isFee ? feeText : discountText) ?? 0
+        let existingAccount = isFee ? feeAccountID : discountAccountID
+        let account = amount == 0 ? nil : (existingAmount > 0 ? existingAccount : nil) ?? fromAccountID
+        return applyExtraAmount(text, accountID: account, isFee: isFee)
+    }
+
+    func applyExtraAmount(_ text: String, accountID: UUID?, isFee: Bool) -> String? {
+        guard let amount = Money.parseMinorUnits(text) else { return "请输入有效金额，最多两位小数。" }
+        guard amount == 0 || accountID != nil else { return isFee ? "请选择手续费账户。" : "请选择优惠入账账户。" }
+        if isFee {
+            feeText = Money.inputString(amount)
+            feeAccountID = accountID
+        } else {
+            discountText = Money.inputString(amount)
+            discountAccountID = accountID
+        }
+        return nil
+    }
+
+    func setAmountText(_ value: String) {
+        let previousValue = amountText
+        amountText = value
+        guard isSplitPayment, let firstLine = splitLines.first,
+              firstLine.amountText == previousValue else { return }
+        setSplitAmountText(value, for: firstLine.id)
+    }
+
+    func setUserAmountText(_ value: String) {
+        setAmountText(value)
+        userEditedAmountText = amountText
+    }
+
+    func appendAmountKey(_ key: String) {
+        guard key == "." || (key.count == 1 && ("0"..."9").contains(key)) else { return }
+        let magnitude = allowsSignedAmount && amountText.hasPrefix("-") ? String(amountText.dropFirst()) : amountText
+        guard magnitude.allSatisfy({ $0 == "." || ($0 >= "0" && $0 <= "9") }),
+              amountText.filter({ $0 == "." }).count <= 1 else { return }
+        if key == ".", amountText.contains(".") { return }
+        if let point = amountText.firstIndex(of: "."), key != ".",
+           amountText.distance(from: amountText.index(after: point), to: amountText.endIndex) >= 2 { return }
+        let next: String
+        if key == "." && magnitude.isEmpty { next = amountText.hasPrefix("-") ? "-0." : "0." }
+        else if amountText == "0" && key != "." { next = key }
+        else { next = amountText + key }
+        let parseable = next.hasSuffix(".") ? next + "0" : next
+        guard parseCalculationAmount(parseable) != nil else { return }
+        setUserAmountText(next)
+    }
+
+    func deleteLastAmountKey() {
+        guard !amountText.isEmpty else { return }
+        setUserAmountText(String(amountText.dropLast()))
+    }
+
+    func addSplitLine(accounts: [LedgerAccount]) {
+        let usedIDs = Set(splitLines.compactMap(\.accountID))
+        let nextAccountID = accounts.first(where: { !usedIDs.contains($0.id) })?.id ?? accounts.first?.id
+        splitLines.append(EntrySplitDraft(accountID: nextAccountID))
+    }
+
+    func setSplitAccount(_ accountID: UUID?, for id: UUID) {
+        guard let index = splitLines.firstIndex(where: { $0.id == id }) else { return }
+        var line = splitLines[index]
+        line.accountID = accountID
+        splitLines[index] = line
+    }
+
+    func setSplitAmountText(_ amountText: String, for id: UUID) {
+        guard let index = splitLines.firstIndex(where: { $0.id == id }) else { return }
+        var line = splitLines[index]
+        line.amountText = amountText
+        splitLines[index] = line
+    }
+
+    func removeSplitLine(_ id: UUID) {
+        guard splitLines.count > 2 else { return }
+        splitLines.removeAll { $0.id == id }
+    }
+}
+
+
+extension EntryDraft {
+    func changeRecordKind(to newKind: EntryKind) {
+        guard kind != newKind else { return }
+        kind = newKind
+        if newKind != .transfer { feeText = "0"; feeAccountID = nil }
+        if newKind != .expense && newKind != .transfer { discountText = "0"; discountAccountID = nil }
+        if newKind != .expense { isReimbursable = false; isSplitPayment = false; splitLines = [] }
+        if newKind != .refund { sourceExpenseID = nil }
+        validationMessage = nil
+    }
+}
+
+struct LedgerRefundIncomePortion: Identifiable {
+    var expense: LedgerEntry
+    var refund: LedgerEntry
+    var amount: Int64
+    var id: UUID { refund.id }
+}
+
+enum LedgerRefundIncome {
+    static func sourceExpense(for relatedEntry: LedgerEntry, in entries: [LedgerEntry]) -> LedgerEntry? {
+        guard let sourceID = relatedEntry.sourceExpenseID else { return nil }
+        var source: LedgerEntry?
+        for entry in entries where entry.id == sourceID && entry.bookID == relatedEntry.bookID && entry.kind == .expense {
+            guard source == nil else { return nil }
+            source = entry
+        }
+        return source
+    }
+
+    static func linkedRefunds(for expense: LedgerEntry, in entries: [LedgerEntry],
+                              matching: (LedgerEntry) -> Bool = { !$0.excludeFromIncomeExpense }) -> [LedgerEntry] {
+        var sourceCount = 0
+        var refunds: [LedgerEntry] = []
+        for entry in entries where entry.bookID == expense.bookID {
+            if entry.kind == .expense && entry.id == expense.id {
+                sourceCount += 1
+                if sourceCount > 1 { return [] }
+            }
+            if entry.kind == .refund && entry.sourceExpenseID == expense.id && matching(entry) {
+                refunds.append(entry)
+            }
+        }
+        return refunds
+    }
+
+    /// Amount applied to a foreign expense, valued using the expense's saved
+    /// rate after accumulating refunds in its original currency.
+    static func preciseAppliedBaseMinor(for expense: LedgerEntry, in entries: [LedgerEntry],
+                                        matching: (LedgerEntry) -> Bool = { !$0.excludeFromIncomeExpense }) -> Int64? {
+        guard expense.kind == .expense, expense.currencyCode != "CNY", expense.discountMinor == 0,
+              expense.originalDiscountMinor == nil, let original = expense.originalAmountMinor, original > 0,
+              let rateText = expense.exchangeRate, LedgerCurrency.convert(original, rate: rateText) == expense.amountMinor,
+              var rate = Decimal(string: rateText, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+        var remaining = Decimal(original)
+        for refund in linkedRefunds(for: expense, in: entries, matching: matching) {
+            let value: Decimal
+            if let cross = refund.crossCurrencyRefund {
+                guard cross.targetCurrency == expense.currencyCode, cross.isValid(supportedCurrencies: LedgerCurrency.codes),
+                      let parsed = Decimal(string: cross.targetMinorDecimal, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+                value = parsed
+            } else {
+                guard refund.currencyCode == expense.currencyCode, let originalRefund = refund.originalAmountMinor,
+                      originalRefund > 0, let refundRate = refund.exchangeRate,
+                      LedgerCurrency.convert(originalRefund, rate: refundRate) == refund.amountMinor else { return nil }
+                value = Decimal(originalRefund)
+            }
+            guard value > 0 else { return nil }
+            var lhs = remaining, rhs = min(remaining, value), next = Decimal()
+            let status = NSDecimalSubtract(&next, &lhs, &rhs, .plain)
+            guard status == .noError || status == .lossOfPrecision else { return nil }
+            remaining = next
+        }
+        var remainingInput = remaining, converted = Decimal(), rounded = Decimal()
+        let status = NSDecimalMultiply(&converted, &remainingInput, &rate, .plain)
+        guard status == .noError || status == .lossOfPrecision else { return nil }
+        NSDecimalRound(&rounded, &converted, 0, .plain)
+        guard rounded >= 0, rounded <= Decimal(expense.amountMinor) else { return nil }
+        return expense.amountMinor - NSDecimalNumber(decimal: rounded).int64Value
+    }
+
+    static func portion(forRefund refund: LedgerEntry, in entries: [LedgerEntry],
+                        includesExcluded: Bool = false) -> LedgerRefundIncomePortion? {
+        guard refund.kind == .refund, let expense = sourceExpense(for: refund, in: entries) else { return nil }
+        return portions(for: expense, in: entries, includesExcluded: includesExcluded).first { $0.refund == refund }
+    }
+
+    static func portions(in entries: [LedgerEntry], from start: Date, to end: Date, includesExcluded: Bool = false) -> [LedgerRefundIncomePortion] {
+        guard start < end else { return [] }
+        return entries.filter { $0.kind == .expense }.flatMap { portions(for: $0, in: entries, includesExcluded: includesExcluded) }
+            .filter { $0.refund.date >= start && $0.refund.date < end }
+    }
+    static func portions(for expense: LedgerEntry, in entries: [LedgerEntry], includesExcluded: Bool = false) -> [LedgerRefundIncomePortion] {
+        guard expense.kind == .expense, !expense.isReimbursable, !expense.excludeFromIncomeExpense else { return [] }
+        let (paid, overflow) = expense.amountMinor.subtractingReportingOverflow(expense.discountMinor)
+        guard !overflow else { return [] }
+        var remainder = max(0, paid)
+        let refunds = linkedRefunds(for: expense, in: entries).sorted {
+            if $0.date != $1.date { return $0.date < $1.date }
+            if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+        if let precise = foreignCurrencyPortions(for: expense, refunds: refunds, includesExcluded: includesExcluded) {
+            return precise
+        }
+        var result: [LedgerRefundIncomePortion] = []
+        for refund in refunds {
+            let amount = max(0, refund.amountMinor)
+            let applied = min(remainder, amount)
+            remainder -= applied
+            let excess = amount - applied
+            if excess > 0 && (includesExcluded || refund.refundIncomeExcluded != true) {
+                result.append(LedgerRefundIncomePortion(expense: expense, refund: refund, amount: excess))
+            }
+        }
+        return result
+    }
+
+    // Compare foreign refunds in the expense currency before converting only
+    // each actual excess to base currency. Rounding every whole refund first
+    // can create or erase a cent after multiple refunds.
+    private static func foreignCurrencyPortions(for expense: LedgerEntry, refunds: [LedgerEntry],
+                                                includesExcluded: Bool) -> [LedgerRefundIncomePortion]? {
+        guard expense.currencyCode != "CNY", expense.discountMinor == 0,
+              let original = expense.originalAmountMinor, original > 0 else { return nil }
+        var remainder = Decimal(original)
+        var result: [LedgerRefundIncomePortion] = []
+        for refund in refunds {
+            let targetAmount: Decimal
+            let rateText: String
+            if let cross = refund.crossCurrencyRefund {
+                guard cross.targetCurrency == expense.currencyCode,
+                      cross.isValid(supportedCurrencies: LedgerCurrency.codes),
+                      let value = Decimal(string: cross.targetMinorDecimal, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+                targetAmount = value
+                rateText = cross.targetRateToCNY
+            } else {
+                guard refund.currencyCode == expense.currencyCode,
+                      let originalRefund = refund.originalAmountMinor, originalRefund > 0,
+                      let rate = refund.exchangeRate else { return nil }
+                targetAmount = Decimal(originalRefund)
+                rateText = rate
+            }
+            guard targetAmount > 0, LedgerCurrency.convert(0, rate: rateText) == 0,
+                  var rate = Decimal(string: rateText, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+            let applied = min(remainder, targetAmount)
+            var remainingInput = remainder, appliedInput = applied, nextRemainder = Decimal()
+            let remainderStatus = NSDecimalSubtract(&nextRemainder, &remainingInput, &appliedInput, .plain)
+            guard remainderStatus == .noError || remainderStatus == .lossOfPrecision else { return nil }
+            remainder = nextRemainder
+            var amountInput = targetAmount, appliedAgain = applied, excess = Decimal()
+            let subtractStatus = NSDecimalSubtract(&excess, &amountInput, &appliedAgain, .plain)
+            guard subtractStatus == .noError || subtractStatus == .lossOfPrecision else { return nil }
+            guard excess > 0, includesExcluded || refund.refundIncomeExcluded != true else { continue }
+            var converted = Decimal(), rounded = Decimal()
+            let multiplyStatus = NSDecimalMultiply(&converted, &excess, &rate, .plain)
+            guard multiplyStatus == .noError || multiplyStatus == .lossOfPrecision else { return nil }
+            NSDecimalRound(&rounded, &converted, 0, .plain)
+            guard rounded >= 0, rounded <= Decimal(Int64.max) else { return nil }
+            let value = NSDecimalNumber(decimal: rounded).int64Value
+            if value > 0 { result.append(LedgerRefundIncomePortion(expense: expense, refund: refund, amount: value)) }
+        }
+        return result
+    }
+}
