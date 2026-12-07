@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 /// Local image downsampling choices. These bounds are ApolloCost implementation limits,
 /// not recovered iCost quality thresholds. Existing saved images are never recompressed.
-enum LedgerImageQuality: String, CaseIterable, Sendable {
+public enum LedgerImageQuality: String, CaseIterable, Sendable {
     case low = "较低"
     case standard = "标准"
     case clear = "清晰"
@@ -26,10 +26,10 @@ enum LedgerImageQuality: String, CaseIterable, Sendable {
     }
 }
 
-enum LedgerImageSelection: Identifiable, Equatable {
+public enum LedgerImageSelection: Identifiable, Equatable {
     case existing(String)
     case file(URL)
-    var id: String { switch self { case .existing(let path): return "existing:" + path; case .file(let url): return "file:" + url.absoluteString } }
+    public var id: String { switch self { case .existing(let path): return "existing:" + path; case .file(let url): return "file:" + url.absoluteString } }
 }
 
 struct PreparedLedgerImages {
@@ -46,10 +46,10 @@ struct PreparedLedgerImages {
     }
 }
 
-struct LedgerImageStorage {
-    static let maximumAttachmentCount = 3
+public struct LedgerImageStorage {
+    public static let maximumAttachmentCount = 3
     let directory: URL
-    func ownedURL(_ path: String) -> URL? {
+    public func ownedURL(_ path: String) -> URL? {
         guard path.hasPrefix("attachments/"), !path.contains(".."), !path.hasPrefix("/") else { return nil }
         let base = directory.resolvingSymlinksInPath().standardizedFileURL
         let expected = base.appendingPathComponent("attachments", isDirectory: true).standardizedFileURL
@@ -59,7 +59,7 @@ struct LedgerImageStorage {
         guard url.deletingLastPathComponent().path == root.path else { return nil }
         return url
     }
-    func decoded(_ url: URL, quality: LedgerImageQuality = .standard) throws -> CGImage {
+    public func decoded(_ url: URL, quality: LedgerImageQuality = .standard) throws -> CGImage {
         guard url.isFileURL else { throw failure("请选择本机图片文件。") }
         let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
@@ -75,7 +75,7 @@ struct LedgerImageStorage {
         else { throw failure("这不是可读取的图片，请重新选择。") }
         return image
     }
-    func thumbnailCGImage(_ selection: LedgerImageSelection) -> CGImage? {
+    public func thumbnailCGImage(_ selection: LedgerImageSelection) -> CGImage? {
         let url: URL?
         switch selection { case .existing(let path): url = ownedURL(path); case .file(let selected): url = selected }
         guard let url else { return nil }

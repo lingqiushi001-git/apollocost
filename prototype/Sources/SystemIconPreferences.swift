@@ -7,18 +7,18 @@ import ImageIO
 import UniformTypeIdentifiers
 
 // Appearance only. Never stored in, or migrated with, a financial ledger.
-@MainActor final class SystemIconPreferences: ObservableObject {
+@MainActor public final class SystemIconPreferences: ObservableObject {
     static let shared = SystemIconPreferences()
     static let key = "ApolloCost.systemIconColors.v1"
     static let imageKey = "ApolloCost.systemIconImages.v1"
     static let maximumImageBytes = 8 * 1024 * 1024
-    static let titles = LedgerSystemIconSpec.titles
+    public static let titles = LedgerSystemIconSpec.titles
     private let defaults: any LedgerPreferenceStorage
-    @Published private(set) var colors: [String: String]
-    @Published private(set) var images: [String: Data]
-    @Published private(set) var style: LedgerSystemIconSpec.Style
+    @Published public private(set) var colors: [String: String]
+    @Published public private(set) var images: [String: Data]
+    @Published public private(set) var style: LedgerSystemIconSpec.Style
 
-    init(defaults: (any LedgerPreferenceStorage)? = nil) {
+    public init(defaults: (any LedgerPreferenceStorage)? = nil) {
         let defaults = defaults ?? LedgerPreferenceContext.active
         self.defaults = defaults
         let key = LedgerLocalPreferenceSnapshot.recordPreferencesKey
@@ -31,21 +31,21 @@ import UniformTypeIdentifiers
         images = validImages
         colors = saved.filter { Self.titles.contains($0.key) && Self.validHex($0.value) && validImages[$0.key] == nil }
     }
-    static func validHex(_ value: String) -> Bool { LedgerSystemIconSpec.validHex(value) }
+    public static func validHex(_ value: String) -> Bool { LedgerSystemIconSpec.validHex(value) }
 
-    static func defaultColor(_ title: String) -> String {
+    public static func defaultColor(_ title: String) -> String {
         if ["报销收入", "退款收入", "优惠", "利息收入", "其他收入"].contains(title) { return "#299EEF" }
         if ["报销支出", "手续费", "分期利息", "利息支出", "坏账损失", "其他支出"].contains(title) { return "#FF8C26" }
         return "#FFC224"
     }
-    func color(for title: String) -> String { colors[title] ?? Self.defaultColor(title) }
-    func hasOverride(_ title: String) -> Bool { colors[title] != nil || images[title] != nil }
-    func imageData(for title: String) -> Data? { images[title] }
+    public func color(for title: String) -> String { colors[title] ?? Self.defaultColor(title) }
+    public func hasOverride(_ title: String) -> Bool { colors[title] != nil || images[title] != nil }
+    public func imageData(for title: String) -> Data? { images[title] }
     #if canImport(AppKit)
     func image(for title: String) -> NSImage? { imageData(for: title).flatMap { NSImage(data: $0) } }
     #endif
 
-    @discardableResult func setStyle(_ style: LedgerSystemIconSpec.Style) -> Bool {
+    @discardableResult public func setStyle(_ style: LedgerSystemIconSpec.Style) -> Bool {
         let key = LedgerLocalPreferenceSnapshot.recordPreferencesKey
         let existing = defaults.data(forKey: key)
         var values: LedgerLocalPreferenceSnapshot.RecordValues
@@ -80,7 +80,7 @@ import UniformTypeIdentifiers
         guard CGImageDestinationFinalize(destination), png.length <= maximumImageBytes else { return nil }
         return png as Data
     }
-    @discardableResult func setImage(_ data: Data, for title: String) -> Bool {
+    @discardableResult public func setImage(_ data: Data, for title: String) -> Bool {
         guard Self.titles.contains(title), let png = Self.normalizedPNG(data) else { return false }
         var updatedImages = images;updatedImages[title] = png
         var updatedColors = colors;updatedColors.removeValue(forKey: title)
@@ -95,7 +95,7 @@ import UniformTypeIdentifiers
         if images.isEmpty { removing.insert(Self.imageKey) } else { updates[Self.imageKey] = images }
         return defaults.apply(updates: updates, removing: removing)
     }
-    @discardableResult func setColor(_ value: String, for title: String) -> Bool {
+    @discardableResult public func setColor(_ value: String, for title: String) -> Bool {
         guard Self.titles.contains(title), Self.validHex(value) else { return false }
         var updated = colors
         updated[title] = value.uppercased()
@@ -105,7 +105,7 @@ import UniformTypeIdentifiers
         colors = updated
         return true
     }
-    func reset(_ title: String) {
+    public func reset(_ title: String) {
         guard Self.titles.contains(title), hasOverride(title) else { return }
         var updated = colors
         updated.removeValue(forKey: title)

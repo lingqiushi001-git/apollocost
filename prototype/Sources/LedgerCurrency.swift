@@ -1,23 +1,23 @@
 import Foundation
 
-struct LedgerDisplayConversion: Equatable {
-    var amountMinor: Int64
-    var currencyCode: String
-    var rate: String
+public struct LedgerDisplayConversion: Equatable {
+    public var amountMinor: Int64
+    public var currencyCode: String
+    public var rate: String
 }
 
-enum LedgerCurrency {
-    static let codes = LedgerRateValidation.codes
-    static func name(_ code: String) -> String {
+public enum LedgerCurrency {
+    public static let codes = LedgerRateValidation.codes
+    public static func name(_ code: String) -> String {
         ["CNY": "人民币", "USD": "美元", "HKD": "港币", "GBP": "英镑"][code] ?? code
     }
-    static func symbol(_ code: String) -> String {
+    public static func symbol(_ code: String) -> String {
         ["CNY": "¥", "USD": "$", "HKD": "HK$", "GBP": "£"][code] ?? code
     }
-    static func convert(_ minor: Int64, rate text: String) -> Int64? {
+    public static func convert(_ minor: Int64, rate text: String) -> Int64? {
         LedgerRateValidation.convert(minor, rate: text)
     }
-    static func convertSigned(_ minor: Int64, rate text: String) -> Int64? {
+    public static func convertSigned(_ minor: Int64, rate text: String) -> Int64? {
         guard convert(0, rate: text) == 0, var multiplier = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
         var amount = Decimal(minor), result = Decimal(), rounded = Decimal()
         guard NSDecimalMultiply(&result, &amount, &multiplier, .plain) == .noError else { return nil }
@@ -26,10 +26,10 @@ enum LedgerCurrency {
         return NSDecimalNumber(decimal: rounded).int64Value
     }
 
-    static func isValidCustomRate(_ rate: String, for code: String) -> Bool {
+    public static func isValidCustomRate(_ rate: String, for code: String) -> Bool {
         LedgerRateValidation.isValidCustomRate(rate, for: code)
     }
-    static func reciprocalRate(_ text: String) -> String? {
+    public static func reciprocalRate(_ text: String) -> String? {
         guard convert(0, rate: text) == 0, var divisor = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
         var one = Decimal(1), result = Decimal()
         let status = NSDecimalDivide(&result, &one, &divisor, .plain)
@@ -38,14 +38,14 @@ enum LedgerCurrency {
         NSDecimalRound(&rounded, &result, 8, .plain)
         return roundedRate(NSDecimalNumber(decimal: rounded).stringValue, precision: 8)
     }
-    static func isObservedForeignCashPair(_ from: String, _ to: String) -> Bool {
+    public static func isObservedForeignCashPair(_ from: String, _ to: String) -> Bool {
         (from == "HKD" && to == "GBP") || (from == "GBP" && to == "HKD")
     }
-    static func supportsObservedCashTransfer(_ from: String, _ to: String) -> Bool {
+    public static func supportsObservedCashTransfer(_ from: String, _ to: String) -> Bool {
         (from == "CNY" && ["USD", "HKD", "GBP"].contains(to)) ||
         (["USD", "HKD", "GBP"].contains(from) && to == "CNY") || isObservedForeignCashPair(from, to)
     }
-    static func crossRate(sourceBaseRate: String, destinationBaseRate: String) -> String? {
+    public static func crossRate(sourceBaseRate: String, destinationBaseRate: String) -> String? {
         // Base quotes supplied by the local cache are rounded. Preserve the
         // computed snapshot; do not invent hidden precision from a reference UI.
         guard convert(0, rate: sourceBaseRate) == 0, convert(0, rate: destinationBaseRate) == 0,
@@ -58,10 +58,10 @@ enum LedgerCurrency {
         NSDecimalRound(&rounded, &result, 8, .plain)
         return roundedRate(NSDecimalNumber(decimal: rounded).stringValue, precision: 8)
     }
-    static func display(_ minor: Int64, code: String) -> String {
+    public static func display(_ minor: Int64, code: String) -> String {
         Money.display(minor).replacingOccurrences(of: "¥", with: symbol(code))
     }
-    static func displayEntryAmount(_ entry: LedgerEntry) -> String {
+    public static func displayEntryAmount(_ entry: LedgerEntry) -> String {
         if let cross = entry.crossCurrencyRefund, cross.roundedTargetMinor == 0 {
             return display(cross.sourceMinor, code: cross.sourceCurrency)
         }
@@ -71,7 +71,7 @@ enum LedgerCurrency {
     // DZ: source detail compares the record currency to the current book,
     // global search currency, or the selected account's currency. It does not
     // hide the quote merely because an amount was edited.
-    static func displayConversion(_ entry: LedgerEntry, to comparisonCode: String) -> LedgerDisplayConversion? {
+    public static func displayConversion(_ entry: LedgerEntry, to comparisonCode: String) -> LedgerDisplayConversion? {
         guard codes.contains(comparisonCode), entry.currencyCode != comparisonCode else { return nil }
         if let leg = entry.foreignTransfer, leg.destinationCurrencyCode == comparisonCode,
            convert(0, rate: leg.destinationRate) == 0 {
@@ -88,15 +88,15 @@ enum LedgerCurrency {
         }
         return nil
     }
-    static func displayEntryFee(_ entry: LedgerEntry) -> String {
+    public static func displayEntryFee(_ entry: LedgerEntry) -> String {
         if let original = entry.originalFeeMinor { return display(original, code: entry.currencyCode) }
         return Money.display(entry.feeMinor)
     }
-    static func displayEntryDiscount(_ entry: LedgerEntry) -> String {
+    public static func displayEntryDiscount(_ entry: LedgerEntry) -> String {
         if let original = entry.originalDiscountMinor { return display(original, code: entry.currencyCode) }
         return Money.display(entry.discountMinor)
     }
-    static func displayEntryExpensePaid(_ entry: LedgerEntry) -> String {
+    public static func displayEntryExpensePaid(_ entry: LedgerEntry) -> String {
         if entry.foreignExpensePaidMinor != nil, let gross = entry.originalAmountMinor,
            let discount = entry.originalDiscountMinor {
             return display(gross - discount, code: entry.currencyCode)
@@ -105,7 +105,7 @@ enum LedgerCurrency {
     }
     /// Local accounting references. Bill dates determine priority, so editing
     /// an old note cannot promote its quote. The list is rebuilt from this book.
-    static func offlineReferenceRate(_ code: String, bookID: UUID, entries: [LedgerEntry],
+    public static func offlineReferenceRate(_ code: String, bookID: UUID, entries: [LedgerEntry],
                                      accounts: [LedgerAccount], now: Date) -> String? {
         guard codes.contains(code) else { return nil }
         if code == "CNY" { return "1.00000000" }
@@ -135,7 +135,7 @@ enum LedgerCurrency {
         return nil
     }
 
-    static func roundedRate(_ text: String, precision: Int) -> String? {
+    public static func roundedRate(_ text: String, precision: Int) -> String? {
         guard (6...10).contains(precision), convert(0, rate: text) == 0,
               var value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
         var rounded = Decimal()
@@ -150,7 +150,7 @@ enum LedgerCurrency {
         guard let formatted = formatter.string(from: NSDecimalNumber(decimal: rounded)), convert(0, rate: formatted) == 0 else { return nil }
         return formatted
     }
-    static func rate(original: Int64, converted: Int64, precision: Int = 8) -> String? {
+    public static func rate(original: Int64, converted: Int64, precision: Int = 8) -> String? {
         guard original > 0, converted > 0, (6...10).contains(precision) else { return nil }
         var a = Decimal(converted), b = Decimal(original), value = Decimal(), rounded = Decimal()
         let status = NSDecimalDivide(&value, &a, &b, .plain)
@@ -165,18 +165,18 @@ enum LedgerCurrency {
 extension LedgerEntry {
     // CN: USD2 less USD1 posts round(USD1 * rate), not the difference
     // between two independently rounded base-currency components.
-    var foreignExpensePaidMinor: Int64? {
+    public var foreignExpensePaidMinor: Int64? {
         guard kind == .expense, currencyCode == "USD", let gross = originalAmountMinor,
               let discount = originalDiscountMinor, gross > 0, discount > 0, discount <= gross,
               let rate = exchangeRate, LedgerCurrency.convert(gross, rate: rate) == amountMinor,
               LedgerCurrency.convert(discount, rate: rate) == discountMinor else { return nil }
         return LedgerCurrency.convert(gross - discount, rate: rate)
     }
-    var expensePaidMinor: Int64 { foreignExpensePaidMinor ?? max(0, amountMinor - discountMinor) }
+    public var expensePaidMinor: Int64 { foreignExpensePaidMinor ?? max(0, amountMinor - discountMinor) }
 }
 
-enum LedgerAccountValuation {
-    static func supportsObservedTransferEndpoints(from: LedgerAccount, to: LedgerAccount) -> Bool {
+public enum LedgerAccountValuation {
+    public static func supportsObservedTransferEndpoints(from: LedgerAccount, to: LedgerAccount) -> Bool {
         if from.kind == .cash && to.kind == .cash {
             return LedgerCurrency.supportsObservedCashTransfer(from.currencyCode, to.currencyCode)
         }
@@ -187,11 +187,11 @@ enum LedgerAccountValuation {
         return bank.kind == .bank && bank.displayType.title == "储蓄卡" && bank.currencyCode == "CNY" &&
             cash.kind == .cash && ["HKD", "USD"].contains(cash.currencyCode)
     }
-    static func supportsObservedCreditRepayment(from: LedgerAccount, to: LedgerAccount) -> Bool {
+    public static func supportsObservedCreditRepayment(from: LedgerAccount, to: LedgerAccount) -> Bool {
         from.kind == .cash && from.currencyCode == "HKD" && to.kind == .credit &&
             to.currencyCode == "CNY" && to.displayType.title == "信用卡"
     }
-    static func baseMinor(_ native: Int64, account: LedgerAccount) -> Int64? {
+    public static func baseMinor(_ native: Int64, account: LedgerAccount) -> Int64? {
         if account.currencyCode == "CNY" || native == 0 { return native }
         return LedgerCurrency.convertSigned(native, rate: account.assetValuationRate ?? "")
     }

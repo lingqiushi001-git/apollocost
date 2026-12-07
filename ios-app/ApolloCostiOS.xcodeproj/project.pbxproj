@@ -1,0 +1,327 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		FFF47525DEA4580721515340 /* ICDIN-Bold.ttf in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = B689668A4E377402644B6188 /* ICDIN-Bold.ttf */;
+		};
+		571213189FA0A84600498B1A /* Quicksand-Bold.ttf in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = 16195F27AE796D8D143A52C4 /* Quicksand-Bold.ttf */;
+		};
+		52772123E7E4D3F67916F3A0 /* ReferenceCatalog in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = 6D9126C5257A0A29E20225C1 /* ReferenceCatalog */;
+		};
+		ACC5F994D9034D5BE5724BBE /* ReferenceIcons in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = 3D08BC0F72622AC20FF8D138 /* ReferenceIcons */;
+		};
+		097B60777EA5595E62212197 /* reference-default-categories.json in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = 73C2EBF5EBBC5205A860D4B6 /* reference-default-categories.json */;
+		};
+		822E08073DE861D990C673CB /* ApolloCostCore in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = EC4C049152A4C9548C9EC276 /* ApolloCostCore */;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		9AC3B5AD93CBC0305C62F78F /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = "Info.plist";
+			sourceTree = "<group>";
+		};
+		2850B603D6544C241234C48F /* ApolloCostiOS.app */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = wrapper.application;
+			path = "ApolloCostiOS.app";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		B689668A4E377402644B6188 /* ICDIN-Bold.ttf */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "ICDIN-Bold.ttf";
+			sourceTree = "<group>";
+		};
+		16195F27AE796D8D143A52C4 /* Quicksand-Bold.ttf */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "Quicksand-Bold.ttf";
+			sourceTree = "<group>";
+		};
+		6D9126C5257A0A29E20225C1 /* ReferenceCatalog */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder;
+			path = "ReferenceCatalog";
+			sourceTree = "<group>";
+		};
+		3D08BC0F72622AC20FF8D138 /* ReferenceIcons */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder;
+			path = "ReferenceIcons";
+			sourceTree = "<group>";
+		};
+		73C2EBF5EBBC5205A860D4B6 /* reference-default-categories.json */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.json;
+			path = "reference-default-categories.json";
+			sourceTree = "<group>";
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		0D04BFEB7D64B71C74FC925C /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = App;
+			sourceTree = "<group>";
+		};
+		A3B50C476732C7409D297C3D /* State */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = State;
+			sourceTree = "<group>";
+		};
+		EFB52E7172B77731D996FF4F /* Theme */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		69C404591E99D86FD11F5AE1 /* Views */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Views;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		CAFD6B725820BD8EFB592E21 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				822E08073DE861D990C673CB /* ApolloCostCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0BB0765602CC9BA993BEA866 /* Main Group */ = {
+			isa = PBXGroup;
+			children = (
+				E7AD522EA327E5BA95534EF8 /* Application */,
+				678787E06DF27892CD07573F /* Shared Resources */,
+				4EDC8BFAFC6BD936B849F38C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E7AD522EA327E5BA95534EF8 /* Application */ = {
+			isa = PBXGroup;
+			children = (
+				0D04BFEB7D64B71C74FC925C /* App */,
+				A3B50C476732C7409D297C3D /* State */,
+				EFB52E7172B77731D996FF4F /* Theme */,
+				69C404591E99D86FD11F5AE1 /* Views */,
+				9AC3B5AD93CBC0305C62F78F /* Info.plist */,
+			);
+			path = ApolloCostiOS;
+			sourceTree = "<group>";
+		};
+		678787E06DF27892CD07573F /* Shared Resources */ = {
+			isa = PBXGroup;
+			children = (
+				B689668A4E377402644B6188 /* ICDIN-Bold.ttf */,
+				16195F27AE796D8D143A52C4 /* Quicksand-Bold.ttf */,
+				6D9126C5257A0A29E20225C1 /* ReferenceCatalog */,
+				3D08BC0F72622AC20FF8D138 /* ReferenceIcons */,
+				73C2EBF5EBBC5205A860D4B6 /* reference-default-categories.json */,
+			);
+			name = "Shared Resources";
+			path = "../prototype/Resources";
+			sourceTree = "<group>";
+		};
+		4EDC8BFAFC6BD936B849F38C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				2850B603D6544C241234C48F /* ApolloCostiOS.app */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		32EEF442B118807C5717D382 /* ApolloCostiOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CE9488645BD954E80511F265 /* Target configurations */;
+			buildPhases = (
+				CAF85B0888D78F1F83771A07 /* Sources */,
+				CAFD6B725820BD8EFB592E21 /* Frameworks */,
+				E89B30AA1DC30A6AD8C34610 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				0D04BFEB7D64B71C74FC925C /* App */,
+				A3B50C476732C7409D297C3D /* State */,
+				EFB52E7172B77731D996FF4F /* Theme */,
+				69C404591E99D86FD11F5AE1 /* Views */,
+			);
+			name = ApolloCostiOS;
+			packageProductDependencies = (
+				EC4C049152A4C9548C9EC276 /* ApolloCostCore */,
+			);
+			productName = ApolloCostiOS;
+			productReference = 2850B603D6544C241234C48F /* ApolloCostiOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		985959785319747668373CC6 /* Project */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2720; };
+			buildConfigurationList = 9CFF64D8AE28E83EB00193AA /* Project configurations */;
+			developmentRegion = zh_CN;
+			knownRegions = (zh_CN, en, Base);
+			mainGroup = 0BB0765602CC9BA993BEA866 /* Main Group */;
+			packageReferences = (
+				0C800DF49ED822573392F6E8 /* Local Core Package */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4EDC8BFAFC6BD936B849F38C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				32EEF442B118807C5717D382 /* ApolloCostiOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E89B30AA1DC30A6AD8C34610 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FFF47525DEA4580721515340 /* ICDIN-Bold.ttf in Resources */,
+				571213189FA0A84600498B1A /* Quicksand-Bold.ttf in Resources */,
+				52772123E7E4D3F67916F3A0 /* ReferenceCatalog in Resources */,
+				ACC5F994D9034D5BE5724BBE /* ReferenceIcons in Resources */,
+				097B60777EA5595E62212197 /* reference-default-categories.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		CAF85B0888D78F1F83771A07 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		E20609128BE34B268B1C1700 /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+			};
+			name = Debug;
+		};
+		06D9FAC4492C016BD6137653 /* Project Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+			name = Release;
+		};
+		49CF2059FC089A383331E989 /* Target Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = local.apollo.ApolloCostiOS;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 1.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				INFOPLIST_FILE = "ApolloCostiOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				"CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]" = NO;
+			};
+			name = Debug;
+		};
+		85DB3EA4977AD2ACA15445C7 /* Target Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = local.apollo.ApolloCostiOS;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 1.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				INFOPLIST_FILE = "ApolloCostiOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				"CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]" = NO;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		9CFF64D8AE28E83EB00193AA /* Project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E20609128BE34B268B1C1700 /* Project Debug */,
+				06D9FAC4492C016BD6137653 /* Project Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CE9488645BD954E80511F265 /* Target configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				49CF2059FC089A383331E989 /* Target Debug */,
+				85DB3EA4977AD2ACA15445C7 /* Target Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		0C800DF49ED822573392F6E8 /* Local Core Package */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../prototype";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		EC4C049152A4C9548C9EC276 /* ApolloCostCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0C800DF49ED822573392F6E8 /* Local Core Package */;
+			productName = ApolloCostCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 985959785319747668373CC6 /* Project */;
+}

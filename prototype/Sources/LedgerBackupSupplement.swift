@@ -3,12 +3,12 @@ import Darwin
 
 /// The explicitly portable portion of local application data. This is separate
 /// from the financial document schema and never includes an entire defaults domain.
-struct LedgerBackupSupplement: Codable {
-    let attachments: [LedgerBackupAssets.Payload]
-    let assetGroupOrder: LedgerBackupGroupOrderSnapshot?
-    let preferences: LedgerLocalPreferenceSnapshot
+public struct LedgerBackupSupplement: Codable {
+    public let attachments: [LedgerBackupAssets.Payload]
+    public let assetGroupOrder: LedgerBackupGroupOrderSnapshot?
+    public let preferences: LedgerLocalPreferenceSnapshot
 
-    init(attachments: [LedgerBackupAssets.Payload],
+    public init(attachments: [LedgerBackupAssets.Payload],
          assetGroupOrder: LedgerBackupGroupOrderSnapshot?,
          preferences: LedgerLocalPreferenceSnapshot) {
         self.attachments = attachments
@@ -18,7 +18,7 @@ struct LedgerBackupSupplement: Codable {
 
     private enum CodingKeys: String, CodingKey { case attachments, assetGroupOrder, preferences }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         // An explicit null means that no group-order sidecar existed. A missing
         // section must not silently turn an incomplete v3 backup into an empty one.
@@ -31,7 +31,7 @@ struct LedgerBackupSupplement: Codable {
         preferences = try values.decode(LedgerLocalPreferenceSnapshot.self, forKey: .preferences)
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(attachments, forKey: .attachments)
         if let assetGroupOrder { try values.encode(assetGroupOrder, forKey: .assetGroupOrder) }
@@ -39,7 +39,7 @@ struct LedgerBackupSupplement: Codable {
         try values.encode(preferences, forKey: .preferences)
     }
 
-    func validate(referencedPaths: [String], allowedDefaultGroupKeys: Set<String>) throws {
+    public func validate(referencedPaths: [String], allowedDefaultGroupKeys: Set<String>) throws {
         try LedgerBackupAssets.validate(attachments, exactReferencedPaths: referencedPaths)
         if let assetGroupOrder {
             try LedgerBackupGroupOrderCodec.validate(assetGroupOrder, allowedDefaultGroupKeys: allowedDefaultGroupKeys)

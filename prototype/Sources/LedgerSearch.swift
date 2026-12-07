@@ -1,12 +1,12 @@
 import Foundation
 
-enum LedgerSearchSort: String, CaseIterable {
+public enum LedgerSearchSort: String, CaseIterable {
     case standard = "默认排序", newest = "按时间降序", oldest = "按时间升序", largest = "按金额降序", smallest = "按金额升序"
 }
 
-enum LedgerSearchTime: String, CaseIterable {
+public enum LedgerSearchTime: String, CaseIterable {
     case all = "全部", week = "本周", month = "本月", previousMonth = "上月", quarter = "近三月", year = "今年", previousYear = "去年", custom = "自定义时间"
-    func interval(asOf date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> DateInterval? {
+    public func interval(asOf date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> DateInterval? {
         switch self {
         case .all, .custom: return nil
         case .week: return LedgerBudgetCycle.week.interval(containing: date, calendar: calendar, rules: rules)
@@ -24,31 +24,53 @@ enum LedgerSearchTime: String, CaseIterable {
     }
 }
 
-struct LedgerSearchFilter: Equatable {
-    var entryIDs: Set<UUID>? = nil
-    var entryIdentities: Set<LedgerSearchEntryIdentity>? = nil
-    var query = ""
-    var time: LedgerSearchTime = .all
-    var start: Date?
-    var end: Date?
-    var minimumMinor: Int64?
-    var maximumMinor: Int64?
-    var bookIDs: Set<UUID> = []
-    var accountIDs: Set<UUID> = []
-    var categoryIDs: Set<UUID> = []
-    var tagIDs: Set<UUID> = []
-    var matchesAllTags = false
-    var kinds: Set<EntryKind> = []
-    var sort: LedgerSearchSort = .standard
+public struct LedgerSearchFilter: Equatable {
+    public var entryIDs: Set<UUID>? = nil
+    public var entryIdentities: Set<LedgerSearchEntryIdentity>? = nil
+    public var query = ""
+    public var time: LedgerSearchTime = .all
+    public var start: Date?
+    public var end: Date?
+    public var minimumMinor: Int64?
+    public var maximumMinor: Int64?
+    public var bookIDs: Set<UUID> = []
+    public var accountIDs: Set<UUID> = []
+    public var categoryIDs: Set<UUID> = []
+    public var tagIDs: Set<UUID> = []
+    public var matchesAllTags = false
+    public var kinds: Set<EntryKind> = []
+    public var sort: LedgerSearchSort = .standard
 
-    static func reimbursementSources(of receipt: LedgerEntry) -> LedgerSearchFilter {
+    public init(entryIDs: Set<UUID>? = nil, entryIdentities: Set<LedgerSearchEntryIdentity>? = nil,
+                query: String = "", time: LedgerSearchTime = .all, start: Date? = nil, end: Date? = nil,
+                minimumMinor: Int64? = nil, maximumMinor: Int64? = nil, bookIDs: Set<UUID> = [],
+                accountIDs: Set<UUID> = [], categoryIDs: Set<UUID> = [], tagIDs: Set<UUID> = [],
+                matchesAllTags: Bool = false, kinds: Set<EntryKind> = [], sort: LedgerSearchSort = .standard) {
+        self.entryIDs = entryIDs
+        self.entryIdentities = entryIdentities
+        self.query = query
+        self.time = time
+        self.start = start
+        self.end = end
+        self.minimumMinor = minimumMinor
+        self.maximumMinor = maximumMinor
+        self.bookIDs = bookIDs
+        self.accountIDs = accountIDs
+        self.categoryIDs = categoryIDs
+        self.tagIDs = tagIDs
+        self.matchesAllTags = matchesAllTags
+        self.kinds = kinds
+        self.sort = sort
+    }
+
+    public static func reimbursementSources(of receipt: LedgerEntry) -> LedgerSearchFilter {
         let identities = Set(receipt.claimSourceIDs.map {
             LedgerSearchEntryIdentity(bookID: receipt.bookID, entryID: $0)
         })
         return LedgerSearchFilter(entryIdentities: identities, kinds: [.expense])
     }
 
-    var validationMessage: String? {
+    public var validationMessage: String? {
         if time == .custom, let start, let end, Calendar.current.startOfDay(for: start) > Calendar.current.startOfDay(for: end) { return "开始日期不能晚于结束日期。" }
         if let minimumMinor, minimumMinor < 0 { return "金额不能为负数。" }
         if let maximumMinor, maximumMinor < 0 { return "金额不能为负数。" }
@@ -85,27 +107,27 @@ struct LedgerSearchRetentionSession {
     }
 }
 
-struct LedgerSearchSummary {
-    var expense: Int64 = 0
-    var income: Int64 = 0
-    var excludedExpense: Int64 = 0
-    var excludedIncome: Int64 = 0
-    var fee: Int64 = 0
-    var discount: Int64 = 0
-    var refund: Int64 = 0
-    var refundIncome: Int64 = 0
-    var refundTransfer: Int64 = 0
-    var transfer: Int64 = 0
-    var pendingReimbursement: Int64 = 0
-    var reimbursed: Int64 = 0
-    var reimbursementIncome: Int64 = 0
+public struct LedgerSearchSummary {
+    public var expense: Int64 = 0
+    public var income: Int64 = 0
+    public var excludedExpense: Int64 = 0
+    public var excludedIncome: Int64 = 0
+    public var fee: Int64 = 0
+    public var discount: Int64 = 0
+    public var refund: Int64 = 0
+    public var refundIncome: Int64 = 0
+    public var refundTransfer: Int64 = 0
+    public var transfer: Int64 = 0
+    public var pendingReimbursement: Int64 = 0
+    public var reimbursed: Int64 = 0
+    public var reimbursementIncome: Int64 = 0
 }
 
-struct LedgerSearchResultRow: Identifiable {
-    let entry: LedgerEntry
-    let refundIncomeAmount: Int64?
-    var identity: LedgerSearchEntryIdentity { LedgerSearchEntryIdentity(entry) }
-    var id: String {
+public struct LedgerSearchResultRow: Identifiable {
+    public let entry: LedgerEntry
+    public let refundIncomeAmount: Int64?
+    public var identity: LedgerSearchEntryIdentity { LedgerSearchEntryIdentity(entry) }
+    public var id: String {
         [identity.bookID?.uuidString ?? "", identity.entryID.uuidString,
          refundIncomeAmount == nil ? "record" : "refund-income"].joined(separator: ":")
     }
@@ -158,14 +180,14 @@ struct LedgerSearchBatchSelection {
     }
 }
 
-enum LedgerSearchEngine {
-    static func batchWriteIDs(_ selected: Set<LedgerSearchEntryIdentity>, activeBookID: UUID?) -> Set<UUID>? {
+public enum LedgerSearchEngine {
+    public static func batchWriteIDs(_ selected: Set<LedgerSearchEntryIdentity>, activeBookID: UUID?) -> Set<UUID>? {
         guard let activeBookID, selected.allSatisfy({ $0.bookID == activeBookID }) else { return nil }
         return Set(selected.map(\.entryID))
     }
 
     // Statistics income drilldowns present a component while retaining the real record ID.
-    static func incomeComponent(_ entry: LedgerEntry, document: LedgerDocument) -> Int64? {
+    public static func incomeComponent(_ entry: LedgerEntry, document: LedgerDocument) -> Int64? {
         guard !entry.excludeFromIncomeExpense else { return nil }
         switch entry.kind {
         case .income: return entry.isReimbursementReceipt ? nil : entry.amountMinor
@@ -175,13 +197,13 @@ enum LedgerSearchEngine {
         default: return nil
         }
     }
-    static let suggestions = ["全部", "仅支出", "仅收入", "报销", "退款", "优惠", "不计收支", "不计预算", "转账", "还款", "包含图片", "不包含图片", "不包含账户"]
-    static func accountIDs(_ entry: LedgerEntry) -> Set<UUID> {
+    public static let suggestions = ["全部", "仅支出", "仅收入", "报销", "退款", "优惠", "不计收支", "不计预算", "转账", "还款", "包含图片", "不包含图片", "不包含账户"]
+    public static func accountIDs(_ entry: LedgerEntry) -> Set<UUID> {
         Set([entry.accountID, entry.relatedLoanAccountID, entry.fromAccountID, entry.toAccountID, entry.feeAccountID, entry.discountAccountID].compactMap { $0 } + entry.splitLines.compactMap(\.accountID))
     }
-    static func isBatchSelectable(_ entry: LedgerEntry) -> Bool { entry.kind != .refund }
+    public static func isBatchSelectable(_ entry: LedgerEntry) -> Bool { entry.kind != .refund }
 
-    static func filter(_ document: LedgerDocument, using filter: LedgerSearchFilter, asOf date: Date, calendar: Calendar = .current, showsHidden: Bool = false, incomeComponents: Bool = false, refundIncomeProjection: Bool = false, fuzzyAmountSearch: Bool = false, periodRules: LedgerPeriodRules = .init()) -> [LedgerEntry] {
+    public static func filter(_ document: LedgerDocument, using filter: LedgerSearchFilter, asOf date: Date, calendar: Calendar = .current, showsHidden: Bool = false, incomeComponents: Bool = false, refundIncomeProjection: Bool = false, fuzzyAmountSearch: Bool = false, periodRules: LedgerPeriodRules = .init()) -> [LedgerEntry] {
         guard filter.validationMessage == nil else { return [] }
         let accountNames = Dictionary(uniqueKeysWithValues: document.accounts.map { ($0.id, $0.name) })
         let tagNames = Dictionary(uniqueKeysWithValues: document.tags.map { ($0.id, $0.name) })
@@ -267,12 +289,12 @@ enum LedgerSearchEngine {
         }
     }
 
-    static func refundIncomeAmount(_ entry: LedgerEntry, document: LedgerDocument) -> Int64? {
+    public static func refundIncomeAmount(_ entry: LedgerEntry, document: LedgerDocument) -> Int64? {
         LedgerRefundIncome.portion(forRefund: entry, in: document.entries, includesExcluded: true)?.amount
     }
 
     // AQ runtime: one refund can have two visible rows, but only one stored cash movement.
-    static func resultRows(_ document: LedgerDocument, using filter: LedgerSearchFilter, asOf date: Date, showsHidden: Bool = false, fuzzyAmountSearch: Bool = false, periodRules: LedgerPeriodRules = .init()) -> [LedgerSearchResultRow] {
+    public static func resultRows(_ document: LedgerDocument, using filter: LedgerSearchFilter, asOf date: Date, showsHidden: Bool = false, fuzzyAmountSearch: Bool = false, periodRules: LedgerPeriodRules = .init()) -> [LedgerSearchResultRow] {
         let records = self.filter(document, using: filter, asOf: date, showsHidden: showsHidden, fuzzyAmountSearch: fuzzyAmountSearch, periodRules: periodRules)
             .map { LedgerSearchResultRow(entry: $0, refundIncomeAmount: nil) }
         let income = self.filter(document, using: filter, asOf: date, showsHidden: showsHidden, refundIncomeProjection: true, periodRules: periodRules)
@@ -293,7 +315,7 @@ enum LedgerSearchEngine {
         }
     }
 
-    static func summary(rows: [LedgerSearchResultRow], document: LedgerDocument) -> LedgerSearchSummary? {
+    public static func summary(rows: [LedgerSearchResultRow], document: LedgerDocument) -> LedgerSearchSummary? {
         let records = rows.filter { $0.refundIncomeAmount == nil }.map(\.entry)
         guard var value = summary(records, document: document) else { return nil }
         let recordIdentities = Set(records.map(LedgerSearchEntryIdentity.init))
@@ -310,7 +332,7 @@ enum LedgerSearchEngine {
         return value
     }
 
-    static func summary(_ entries: [LedgerEntry], document: LedgerDocument) -> LedgerSearchSummary? {
+    public static func summary(_ entries: [LedgerEntry], document: LedgerDocument) -> LedgerSearchSummary? {
         var result = LedgerSearchSummary()
         func add(_ value: Int64, to key: WritableKeyPath<LedgerSearchSummary, Int64>) -> Bool {
             let (sum, overflow) = result[keyPath: key].addingReportingOverflow(value)

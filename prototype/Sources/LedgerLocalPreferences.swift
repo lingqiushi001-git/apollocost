@@ -3,10 +3,10 @@ import Foundation
 import ImageIO
 
 /// Currency rules shared by standalone preference validation and ledger accounting.
-enum LedgerRateValidation {
-    static let codes = ["CNY", "USD", "HKD", "GBP"]
+public enum LedgerRateValidation {
+    public static let codes = ["CNY", "USD", "HKD", "GBP"]
 
-    static func convert(_ minor: Int64, rate text: String) -> Int64? {
+    public static func convert(_ minor: Int64, rate text: String) -> Int64? {
         let parts = text.split(separator: ".", omittingEmptySubsequences: false)
         guard minor >= 0, (1...2).contains(parts.count), !parts[0].isEmpty,
               parts.allSatisfy({ $0.allSatisfy { $0 >= "0" && $0 <= "9" } }),
@@ -19,18 +19,18 @@ enum LedgerRateValidation {
         return NSDecimalNumber(decimal: rounded).int64Value
     }
 
-    static func isValidCustomRate(_ rate: String, for code: String) -> Bool {
+    public static func isValidCustomRate(_ rate: String, for code: String) -> Bool {
         code != "CNY" && codes.contains(code) && rate.utf8.count <= 32 && convert(1, rate: rate) != nil
     }
 }
 
 /// Shared validation rules for the existing system-icon preference surface.
 /// Kept in Foundation/ImageIO so the backup codec does not depend on SwiftUI/AppKit.
-enum LedgerSystemIconSpec {
-    enum Style: String, Codable, CaseIterable, Sendable {
+public enum LedgerSystemIconSpec {
+    public enum Style: String, Codable, CaseIterable, Sendable {
         case line, tinted
 
-        var title: String { self == .line ? "线性" : "浅底彩色" }
+        public var title: String { self == .line ? "线性" : "浅底彩色" }
     }
     static let maximumImageBytes = 8 * 1024 * 1024
     static let maximumImagesTotalBytes = 16 * 1024 * 1024
@@ -49,8 +49,8 @@ enum LedgerSystemIconSpec {
 
 /// Typed, versioned snapshot of the explicitly supported local app preferences.
 /// It never stores an arbitrary UserDefaults domain or applies itself to defaults.
-struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
-    static let currentVersion = 1
+public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
+    public static let currentVersion = 1
     static let maximumRecordPreferenceBytes = 2 * 1024 * 1024
     static let maximumSearchHistoryItems = 20
     static let maximumSearchHistoryItemCharacters = 512
@@ -58,10 +58,10 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
 
     static let visibleOptionTitles: Set<String> = ["账户", "标签", "手续费", "优惠", "报销", "图片"]
     static let deletePositions: Set<String> = ["键盘右下", "键盘左下", "键盘右上"]
-    static let recordPreferencesKey = "ApolloCost.recordPreferences.v1"
+    public static let recordPreferencesKey = "ApolloCost.recordPreferences.v1"
     static let systemIconColorsKey = "ApolloCost.systemIconColors.v1"
     static let systemIconImagesKey = "ApolloCost.systemIconImages.v1"
-    static let activeBookIDKey = "ApolloCost.activeBookID"
+    public static let activeBookIDKey = "ApolloCost.activeBookID"
     static let automaticRecurringExecutionKey = "ApolloCost.automaticRecurringExecution.v1"
     static let showsHiddenAccountsAndBillsKey = "ApolloCost.showsHiddenAccountsAndBills"
     static let overviewCycleKey = "ReplicaOverviewCycle.v1"
@@ -71,13 +71,13 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         showsHiddenAccountsAndBillsKey, overviewCycleKey, searchHistoryKey, automaticRecurringExecutionKey
     ]
 
-    enum OverviewCycle: String, Codable, Sendable, CaseIterable {
+    public enum OverviewCycle: String, Codable, Sendable, CaseIterable {
         case week
         case month
         case year
 
         /// The exact raw values written by the current ReplicaOverviewState.
-        var existingDefaultsValue: String {
+        public var existingDefaultsValue: String {
             switch self {
             case .week: return "按周统计"
             case .month: return "按月统计"
@@ -85,7 +85,7 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
             }
         }
 
-        static func fromExistingDefaultsValue(_ value: String) -> Self? {
+        public static func fromExistingDefaultsValue(_ value: String) -> Self? {
             switch value {
             case "按周统计": return .week
             case "按月统计": return .month
@@ -95,7 +95,7 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         }
     }
 
-    enum QuickEntryMode: String, Codable, Sendable, CaseIterable {
+    public enum QuickEntryMode: String, Codable, Sendable, CaseIterable {
         case launchOnly
         case foreground
 
@@ -108,83 +108,83 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
     }
 
     /// Mirrors every field and default in the current RecordPreferenceValues DTO.
-    struct RecordValues: Codable, Equatable, Sendable {
-        var interfaceLanguage: String? = nil
-        var systemIconStyle: LedgerSystemIconSpec.Style? = nil
-        var automaticRemarks = true
-        var preciseTime = false
-        var largeKeyboard = false
-        var descendingNumbers = false
-        var showsMultiply = true
-        var deletePosition = "键盘右下"
-        var inlineCategories = false
-        var remindsAccount = true
-        var recommendsCategoryAccount = false
-        var recommendsLastAccount = true
-        var allowsHiddenAccounts = false
-        var expenseAccounts: [String: String] = [:]
-        var incomeAccounts: [String: String] = [:]
-        var visibleOptions = ["账户", "标签", "手续费", "优惠"]
-        var appearance: String? = nil
-        var statisticsChartOrder: [String]? = nil
-        var launchIntoEntry: Bool? = nil
-        var quickEntryMode: QuickEntryMode? = nil
-        var dailyReminderMinute: Int? = nil
-        var skipsDailyReminderAfterEntry: Bool? = nil
-        var dailyReminderDismissedDay: Int? = nil
-        var billImagesEnabled: Bool? = nil
-        var billImageQuality: String? = nil
-        var showsBillImages: Bool? = nil
-        var prefersRemarks: Bool? = nil
-        var retainsSearchFilter: Bool? = nil
-        var retainedSearchFilter: Data? = nil
-        var budgetEnabled: Bool? = nil
-        var reimbursementEnabled: Bool? = nil
-        var fuzzyAmountSearch: Bool? = nil
-        var showsReimbursementReceipts: Bool? = nil
-        var pendingReimbursementAllDates: Bool? = nil
-        var uses24HourTime: Bool? = nil
-        var periodFirstWeekday: Int? = nil
-        var periodMonthStartDay: Int? = nil
-        var recordTimeSelectionStyle: Int? = nil
-        var minimumMoneyFractionDigits: Int? = nil
-        var groupsMoneyDigits: Bool? = nil
-        var showsMoneyDirections: Bool? = nil
-        var showsCurrentCreditBill: Bool? = nil
-        var assetsEnabled: Bool? = nil
-        var assetsOnlyThroughToday: Bool? = nil
-        var assetOwnerBookEnabled: Bool? = nil
-        var recordOptionsStyle: Int? = nil
-        var mainNavigationOrder: [String]? = nil
-        var savingsEnabled: Bool? = nil
-        var recordEntryInNavigation: Bool? = nil
-        var recordCurrencySelectionMode: Int? = nil
-        var defaultRecordCurrencyCode: String? = nil
-        var enabledCurrencyCodes: [String]? = nil
-        var currencyListOrder: [String]? = nil
-        var customCurrencyRates: [String: String]? = nil
-        var showsBorrowShortcuts: Bool? = nil
-        var showBorrowedInAssets: Bool? = nil
-        var showLentInAssets: Bool? = nil
-        var refundsEnabled: Bool? = nil
-        var showsRefundReceipts: Bool? = nil
-        var incomeExpenseColorMode: Int? = nil
-        var colorsBillAmounts: Bool? = nil
-        var categoryStatisticsIconColorMode: Int? = nil
-        var remembersLastRecordKind: Bool? = nil
-        var lastRecordKind: String? = nil
-        var billMarksEnabled: Bool? = nil
-        var expenseDiscountEnabled: Bool? = nil
-        var hidesParentCategoryChoice: Bool? = nil
-        var usesHeatmapCalendar: Bool? = nil
-        var recordNumberFontID: String? = nil
-        var usesCurrentTimeWhenCopying: Bool? = nil
-        var allowsCustomStatisticsRange: Bool? = nil
-        var showsNonConsumptionPeriods: Bool? = nil
-        var templateShortcutsEnabled: Bool? = nil
-        var returnsHomeAfterTemplateEntry: Bool? = nil
+    public struct RecordValues: Codable, Equatable, Sendable {
+        public var interfaceLanguage: String? = nil
+        public var systemIconStyle: LedgerSystemIconSpec.Style? = nil
+        public var automaticRemarks = true
+        public var preciseTime = false
+        public var largeKeyboard = false
+        public var descendingNumbers = false
+        public var showsMultiply = true
+        public var deletePosition = "键盘右下"
+        public var inlineCategories = false
+        public var remindsAccount = true
+        public var recommendsCategoryAccount = false
+        public var recommendsLastAccount = true
+        public var allowsHiddenAccounts = false
+        public var expenseAccounts: [String: String] = [:]
+        public var incomeAccounts: [String: String] = [:]
+        public var visibleOptions = ["账户", "标签", "手续费", "优惠"]
+        public var appearance: String? = nil
+        public var statisticsChartOrder: [String]? = nil
+        public var launchIntoEntry: Bool? = nil
+        public var quickEntryMode: QuickEntryMode? = nil
+        public var dailyReminderMinute: Int? = nil
+        public var skipsDailyReminderAfterEntry: Bool? = nil
+        public var dailyReminderDismissedDay: Int? = nil
+        public var billImagesEnabled: Bool? = nil
+        public var billImageQuality: String? = nil
+        public var showsBillImages: Bool? = nil
+        public var prefersRemarks: Bool? = nil
+        public var retainsSearchFilter: Bool? = nil
+        public var retainedSearchFilter: Data? = nil
+        public var budgetEnabled: Bool? = nil
+        public var reimbursementEnabled: Bool? = nil
+        public var fuzzyAmountSearch: Bool? = nil
+        public var showsReimbursementReceipts: Bool? = nil
+        public var pendingReimbursementAllDates: Bool? = nil
+        public var uses24HourTime: Bool? = nil
+        public var periodFirstWeekday: Int? = nil
+        public var periodMonthStartDay: Int? = nil
+        public var recordTimeSelectionStyle: Int? = nil
+        public var minimumMoneyFractionDigits: Int? = nil
+        public var groupsMoneyDigits: Bool? = nil
+        public var showsMoneyDirections: Bool? = nil
+        public var showsCurrentCreditBill: Bool? = nil
+        public var assetsEnabled: Bool? = nil
+        public var assetsOnlyThroughToday: Bool? = nil
+        public var assetOwnerBookEnabled: Bool? = nil
+        public var recordOptionsStyle: Int? = nil
+        public var mainNavigationOrder: [String]? = nil
+        public var savingsEnabled: Bool? = nil
+        public var recordEntryInNavigation: Bool? = nil
+        public var recordCurrencySelectionMode: Int? = nil
+        public var defaultRecordCurrencyCode: String? = nil
+        public var enabledCurrencyCodes: [String]? = nil
+        public var currencyListOrder: [String]? = nil
+        public var customCurrencyRates: [String: String]? = nil
+        public var showsBorrowShortcuts: Bool? = nil
+        public var showBorrowedInAssets: Bool? = nil
+        public var showLentInAssets: Bool? = nil
+        public var refundsEnabled: Bool? = nil
+        public var showsRefundReceipts: Bool? = nil
+        public var incomeExpenseColorMode: Int? = nil
+        public var colorsBillAmounts: Bool? = nil
+        public var categoryStatisticsIconColorMode: Int? = nil
+        public var remembersLastRecordKind: Bool? = nil
+        public var lastRecordKind: String? = nil
+        public var billMarksEnabled: Bool? = nil
+        public var expenseDiscountEnabled: Bool? = nil
+        public var hidesParentCategoryChoice: Bool? = nil
+        public var usesHeatmapCalendar: Bool? = nil
+        public var recordNumberFontID: String? = nil
+        public var usesCurrentTimeWhenCopying: Bool? = nil
+        public var allowsCustomStatisticsRange: Bool? = nil
+        public var showsNonConsumptionPeriods: Bool? = nil
+        public var templateShortcutsEnabled: Bool? = nil
+        public var returnsHomeAfterTemplateEntry: Bool? = nil
 
-        init(
+        public init(
             automaticRemarks: Bool = true,
             preciseTime: Bool = false,
             largeKeyboard: Bool = false,
@@ -268,26 +268,31 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         }
     }
 
-    var version: Int
-    var recordPreferences: RecordValues
-    var systemIconColors: [String: String]
-    var systemIconImages: [String: Data]
-    var activeBookID: UUID?
-    struct AutomaticRecurringExecution: Codable, Equatable, Sendable {
-        let ledgerPath: String
-        let bookIDs: [UUID]
+    public var version: Int
+    public var recordPreferences: RecordValues
+    public var systemIconColors: [String: String]
+    public var systemIconImages: [String: Data]
+    public var activeBookID: UUID?
+    public struct AutomaticRecurringExecution: Codable, Equatable, Sendable {
+        public let ledgerPath: String
+        public let bookIDs: [UUID]
+
+        public init(ledgerPath: String, bookIDs: [UUID]) {
+            self.ledgerPath = ledgerPath
+            self.bookIDs = bookIDs
+        }
 
         var isValid: Bool {
             ledgerPath.hasPrefix("/") && !bookIDs.isEmpty && Set(bookIDs).count == bookIDs.count
         }
     }
 
-    var automaticRecurringExecution: AutomaticRecurringExecution?
-    var showsHiddenAccountsAndBills: Bool
-    var overviewCycle: OverviewCycle
-    var searchHistory: [String]
+    public var automaticRecurringExecution: AutomaticRecurringExecution?
+    public var showsHiddenAccountsAndBills: Bool
+    public var overviewCycle: OverviewCycle
+    public var searchHistory: [String]
 
-    init(
+    public init(
         version: Int = currentVersion,
         recordPreferences: RecordValues = RecordValues(),
         systemIconColors: [String: String] = [:],
@@ -317,7 +322,7 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
 
     /// Captures from an explicit key-value source, for a future isolated data-root store.
     /// The closure is queried only for the known keys below.
-    static func capture(readValue: (String) -> Any?) throws -> Self {
+    public static func capture(readValue: (String) -> Any?) throws -> Self {
         let recordKey = Self.recordPreferencesKey
         let colorKey = Self.systemIconColorsKey
         let imageKey = Self.systemIconImagesKey
@@ -393,7 +398,7 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         return snapshot
     }
 
-    func validate() throws {
+    public func validate() throws {
         guard version == Self.currentVersion else { throw SnapshotError(code: .unsupportedVersion, detail: "\(version)") }
         if let automaticRecurringExecution, !automaticRecurringExecution.isValid {
             throw SnapshotError(code: .invalidStoredType, detail: Self.automaticRecurringExecutionKey)
@@ -403,7 +408,7 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         try Self.validateSearchHistory(searchHistory)
     }
 
-    func encoded() throws -> Data {
+    public func encoded() throws -> Data {
         try validate()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -414,7 +419,7 @@ struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         return data
     }
 
-    static func decode(_ data: Data) throws -> Self {
+    public static func decode(_ data: Data) throws -> Self {
         guard data.count <= maximumEncodedBytes else {
             throw SnapshotError(code: .encodedDataTooLarge, detail: "\(data.count)")
         }

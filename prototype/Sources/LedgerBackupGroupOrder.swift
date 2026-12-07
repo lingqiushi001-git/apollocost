@@ -2,11 +2,11 @@ import Foundation
 
 /// A presentation preference snapshot, independent of the financial ledger.
 /// Canonical but stale book/group IDs are retained without reordering or repair.
-struct LedgerBackupGroupOrderSnapshot: Codable, Equatable {
-    var version: Int
-    var byBook: [String: [String]]
+public struct LedgerBackupGroupOrderSnapshot: Codable, Equatable {
+    public var version: Int
+    public var byBook: [String: [String]]
 
-    init(version: Int = 1, byBook: [String: [String]]) {
+    public init(version: Int = 1, byBook: [String: [String]]) {
         self.version = version
         self.byBook = byBook
     }
@@ -41,12 +41,12 @@ enum LedgerBackupGroupOrderError: LocalizedError, Equatable {
     }
 }
 
-enum LedgerBackupGroupOrderCodec {
+public enum LedgerBackupGroupOrderCodec {
     static let maximumBytes = 256 * 1024
 
     /// Matches the existing Store's isValid predicate. Byte limits are applied
     /// to the actual input/output in decode/encode, not a hypothetical re-encoding.
-    static func validate(
+    public static func validate(
         _ snapshot: LedgerBackupGroupOrderSnapshot,
         allowedDefaultGroupKeys: Set<String>
     ) throws {
@@ -74,7 +74,7 @@ enum LedgerBackupGroupOrderCodec {
         }
     }
 
-    static func encode(
+    public static func encode(
         _ snapshot: LedgerBackupGroupOrderSnapshot,
         allowedDefaultGroupKeys: Set<String>
     ) throws -> Data {
@@ -86,7 +86,7 @@ enum LedgerBackupGroupOrderCodec {
         return bytes
     }
 
-    static func decode(
+    public static func decode(
         _ bytes: Data,
         allowedDefaultGroupKeys: Set<String>
     ) throws -> LedgerBackupGroupOrderSnapshot {

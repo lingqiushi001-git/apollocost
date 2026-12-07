@@ -2,11 +2,11 @@ import Foundation
 import Darwin
 
 // XLSX is an export for inspection, not a restorable backup.
-enum LedgerExcelExporter {
+public enum LedgerExcelExporter {
     private enum Cell { case text(String), money(Int64) }
     private static let xmlHeader = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
 
-    static func write(_ ledger: LedgerDocument, to destination: URL) throws {
+    public static func write(_ ledger: LedgerDocument, to destination: URL) throws {
         guard destination.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
         let fm = FileManager.default
         guard !fm.fileExists(atPath: destination.path) else { throw CocoaError(.fileWriteFileExists) }

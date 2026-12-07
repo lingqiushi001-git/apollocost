@@ -2,11 +2,11 @@ import Foundation
 
 /// A calculation primitive only: it does not select rates or modify a ledger.
 /// Rates are each expressed as CNY per unit of the named currency.
-struct LedgerRefundConversion: Equatable {
-    let targetMinorDecimal: String
-    let roundedTargetMinor: Int64
+public struct LedgerRefundConversion: Equatable {
+    public let targetMinorDecimal: String
+    public let roundedTargetMinor: Int64
 
-    static func convert(sourceMinor: Int64, sourceRate: String, targetRate: String, allowZero: Bool = false) -> Self? {
+    public static func convert(sourceMinor: Int64, sourceRate: String, targetRate: String, allowZero: Bool = false) -> Self? {
         func rate(_ text: String) -> Decimal? {
             let parts = text.split(separator: ".", omittingEmptySubsequences: false)
             guard text.utf8.count <= 32, (1...2).contains(parts.count), !parts[0].isEmpty,
@@ -29,21 +29,21 @@ struct LedgerRefundConversion: Equatable {
 
 /// Captures both quotes and the unrounded result so a later read can verify
 /// the same calculation without consulting mutable preferences.
-struct LedgerRefundConversionSnapshot: Codable, Equatable {
-    let sourceCurrency: String
-    let targetCurrency: String
-    let sourceMinor: Int64
-    let sourceRateToCNY: String
-    let targetRateToCNY: String
-    let targetMinorDecimal: String
-    let roundedTargetMinor: Int64
-    let baseMinor: Int64
+public struct LedgerRefundConversionSnapshot: Codable, Equatable {
+    public let sourceCurrency: String
+    public let targetCurrency: String
+    public let sourceMinor: Int64
+    public let sourceRateToCNY: String
+    public let targetRateToCNY: String
+    public let targetMinorDecimal: String
+    public let roundedTargetMinor: Int64
+    public let baseMinor: Int64
 
-    var conversion: LedgerRefundConversion {
+    public var conversion: LedgerRefundConversion {
         LedgerRefundConversion(targetMinorDecimal: targetMinorDecimal, roundedTargetMinor: roundedTargetMinor)
     }
 
-    static func make(sourceCurrency: String, targetCurrency: String, sourceMinor: Int64,
+    public static func make(sourceCurrency: String, targetCurrency: String, sourceMinor: Int64,
                      sourceRateToCNY: String, targetRateToCNY: String,
                      supportedCurrencies: [String]) -> Self? {
         guard sourceCurrency != targetCurrency, supportedCurrencies.contains(sourceCurrency),
@@ -58,7 +58,7 @@ struct LedgerRefundConversionSnapshot: Codable, Equatable {
                     baseMinor: base.roundedTargetMinor)
     }
 
-    func isValid(supportedCurrencies: [String]) -> Bool {
+    public func isValid(supportedCurrencies: [String]) -> Bool {
         Self.make(sourceCurrency: sourceCurrency, targetCurrency: targetCurrency, sourceMinor: sourceMinor,
                   sourceRateToCNY: sourceRateToCNY, targetRateToCNY: targetRateToCNY,
                   supportedCurrencies: supportedCurrencies) == self
@@ -66,13 +66,13 @@ struct LedgerRefundConversionSnapshot: Codable, Equatable {
 }
 
 /// Additional original-to-account quote for a third-currency destination.
-struct LedgerRefundAccountPostingSnapshot: Codable, Equatable {
-    let accountCurrency: String
-    let accountRateToCNY: String
-    let accountMinorDecimal: String
-    let roundedAccountMinor: Int64
+public struct LedgerRefundAccountPostingSnapshot: Codable, Equatable {
+    public let accountCurrency: String
+    public let accountRateToCNY: String
+    public let accountMinorDecimal: String
+    public let roundedAccountMinor: Int64
 
-    static func make(refund: LedgerRefundConversionSnapshot, accountCurrency: String,
+    public static func make(refund: LedgerRefundConversionSnapshot, accountCurrency: String,
                      accountRateToCNY: String, supportedCurrencies: [String]) -> Self? {
         guard refund.isValid(supportedCurrencies: supportedCurrencies),
               supportedCurrencies.contains(accountCurrency), accountCurrency != "CNY",
@@ -86,7 +86,7 @@ struct LedgerRefundAccountPostingSnapshot: Codable, Equatable {
                     accountMinorDecimal: result.targetMinorDecimal, roundedAccountMinor: result.roundedTargetMinor)
     }
 
-    func isValid(refund: LedgerRefundConversionSnapshot, supportedCurrencies: [String]) -> Bool {
+    public func isValid(refund: LedgerRefundConversionSnapshot, supportedCurrencies: [String]) -> Bool {
         Self.make(refund: refund, accountCurrency: accountCurrency, accountRateToCNY: accountRateToCNY,
                   supportedCurrencies: supportedCurrencies) == self
     }

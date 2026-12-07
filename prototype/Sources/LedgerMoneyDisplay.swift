@@ -2,22 +2,22 @@ import Foundation
 import SwiftUI
 
 /// UI text only. Never use these strings as input, persisted notes, or export values.
-struct LedgerMoneyDisplayOptions: Equatable, Sendable {
-    let minimumFractionDigits: Int
-    let usesGroupingSeparator: Bool
-    let showsDirectionSigns: Bool
+public struct LedgerMoneyDisplayOptions: Equatable, Sendable {
+    public let minimumFractionDigits: Int
+    public let usesGroupingSeparator: Bool
+    public let showsDirectionSigns: Bool
 
-    init(minimumFractionDigits: Int = 2, usesGroupingSeparator: Bool = true, showsDirectionSigns: Bool = true) {
+    public init(minimumFractionDigits: Int = 2, usesGroupingSeparator: Bool = true, showsDirectionSigns: Bool = true) {
         self.minimumFractionDigits = min(5, max(0, minimumFractionDigits))
         self.usesGroupingSeparator = usesGroupingSeparator
         self.showsDirectionSigns = showsDirectionSigns
     }
 
-    func amount(_ minor: Int64, directionRequested: String = "") -> String {
+    public func amount(_ minor: Int64, directionRequested: String = "") -> String {
         currency(minor, code: "CNY", directionRequested: directionRequested)
     }
 
-    func currency(_ minor: Int64, code: String, directionRequested: String = "") -> String {
+    public func currency(_ minor: Int64, code: String, directionRequested: String = "") -> String {
         let magnitude = minor.magnitude
         let cents = magnitude % 100
         let fraction = (cents < 10 ? "0" : "") + String(cents)
@@ -25,7 +25,7 @@ struct LedgerMoneyDisplayOptions: Equatable, Sendable {
         return direction(directionRequested, amount: rendered)
     }
 
-    func aggregateAmount(_ minor: Decimal) -> String {
+    public func aggregateAmount(_ minor: Decimal) -> String {
         let parts = NSDecimalNumber(decimal: abs(minor) / 100).stringValue.split(separator: ".")
         let fraction = parts.count == 2 ? String(parts[1]) : ""
         return formatCurrency(integer: String(parts[0]), fraction: fraction, negative: minor < 0, code: "CNY")
@@ -39,13 +39,13 @@ struct LedgerMoneyDisplayOptions: Equatable, Sendable {
         return (negative ? "-" : "") + LedgerCurrency.symbol(code) + numeric
     }
 
-    func microRefundExplanation(_ entry: LedgerEntry) -> String? {
+    public func microRefundExplanation(_ entry: LedgerEntry) -> String? {
         guard let cross = entry.crossCurrencyRefund, cross.roundedTargetMinor == 0 else { return nil }
         return "原退款 " + currency(cross.sourceMinor, code: cross.sourceCurrency) +
                " · 折算不足 " + currency(1, code: cross.targetCurrency)
     }
 
-    func entryAmount(_ entry: LedgerEntry, directionRequested: String = "") -> String {
+    public func entryAmount(_ entry: LedgerEntry, directionRequested: String = "") -> String {
         if let cross = entry.crossCurrencyRefund, cross.roundedTargetMinor == 0 {
             return currency(cross.sourceMinor, code: cross.sourceCurrency, directionRequested: directionRequested)
         }
@@ -55,21 +55,21 @@ struct LedgerMoneyDisplayOptions: Equatable, Sendable {
         return currency(entry.amountMinor, code: entry.kind == .balanceAdjustment ? entry.currencyCode : "CNY", directionRequested: directionRequested)
     }
 
-    func entryFee(_ entry: LedgerEntry, directionRequested: String = "") -> String {
+    public func entryFee(_ entry: LedgerEntry, directionRequested: String = "") -> String {
         if let original = entry.originalFeeMinor {
             return currency(original, code: entry.currencyCode, directionRequested: directionRequested)
         }
         return amount(entry.feeMinor, directionRequested: directionRequested)
     }
 
-    func entryDiscount(_ entry: LedgerEntry, directionRequested: String = "") -> String {
+    public func entryDiscount(_ entry: LedgerEntry, directionRequested: String = "") -> String {
         if let original = entry.originalDiscountMinor {
             return currency(original, code: entry.currencyCode, directionRequested: directionRequested)
         }
         return amount(entry.discountMinor, directionRequested: directionRequested)
     }
 
-    func entryPaid(_ entry: LedgerEntry, directionRequested: String = "") -> String {
+    public func entryPaid(_ entry: LedgerEntry, directionRequested: String = "") -> String {
         // Keep the existing displayEntryExpensePaid selection; do not derive a rate.
         if entry.foreignExpensePaidMinor != nil, let gross = entry.originalAmountMinor,
            let discount = entry.originalDiscountMinor {
@@ -79,7 +79,7 @@ struct LedgerMoneyDisplayOptions: Equatable, Sendable {
     }
 
     /// Controls only an explicit, pre-existing transaction direction prefix.
-    func direction(_ requested: String, amount: String) -> String {
+    public func direction(_ requested: String, amount: String) -> String {
         guard showsDirectionSigns, ["+", "-", "−"].contains(requested),
               !amount.hasPrefix("-"), !amount.hasPrefix("−") else { return amount }
         return requested + amount
@@ -87,7 +87,7 @@ struct LedgerMoneyDisplayOptions: Equatable, Sendable {
 
     /// UI adapter for generated legacy subtitles, never arbitrary notes or inputs.
     /// Currency-bearing tokens only; numerical signs remain part of their values.
-    func amountText(in text: String) -> String {
+    public func amountText(in text: String) -> String {
         let pattern = #"(?<![A-Za-z0-9])([-−]?)(HK\$|¥|\$|£)((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,5})?)(?![\d.,A-Za-z])"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
         var result = text
@@ -180,7 +180,7 @@ private struct LedgerMoneyDisplayEnvironmentKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    var ledgerMoneyDisplay: LedgerMoneyDisplayOptions {
+    public var ledgerMoneyDisplay: LedgerMoneyDisplayOptions {
         get { self[LedgerMoneyDisplayEnvironmentKey.self] }
         set { self[LedgerMoneyDisplayEnvironmentKey.self] = newValue }
     }

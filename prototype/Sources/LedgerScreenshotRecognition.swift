@@ -3,11 +3,11 @@ import Foundation
 import ImageIO
 import Vision
 
-struct LedgerScreenshotBillCandidate: Equatable {
-    let kind: String
-    let currencyCode: String
-    let dateText: String
-    let amountText: String
+public struct LedgerScreenshotBillCandidate: Equatable {
+    public let kind: String
+    public let currencyCode: String
+    public let dateText: String
+    public let amountText: String
 
     func previewDate(usesEnglish: Bool) -> String {
         guard usesEnglish else { return dateText }
@@ -22,7 +22,7 @@ struct LedgerScreenshotBillCandidate: Equatable {
     }
 
     /// Includes row order and the original OCR fields, independent of user edits.
-    static func recognitionHash(_ records: [Self]) -> String {
+    public static func recognitionHash(_ records: [Self]) -> String {
         let payload = records.map { [$0.kind, $0.currencyCode, $0.dateText, $0.amountText].joined(separator: "|") }
             .joined(separator: "\n")
         return SHA256.hash(data: Data(payload.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -36,7 +36,7 @@ struct LedgerScreenshotBillCandidate: Equatable {
     }
 
     /// Additional complete records are visible for manual review only.
-    static func recognizedRecords(_ lines: [String]) -> [Self] {
+    public static func recognizedRecords(_ lines: [String]) -> [Self] {
         let labels = Set(["类型", "币种", "日期", "金额"])
         let fields = lines.compactMap { line -> (String, String)? in
             let parts = line.split(maxSplits: 1, omittingEmptySubsequences: false) { $0 == ":" || $0 == "：" }
@@ -87,8 +87,8 @@ struct LedgerScreenshotBillCandidate: Equatable {
 
 /// Local-only OCR for a caller-selected PNG or JPEG. This layer returns raw
 /// text observations only: it never identifies transactions or writes ledger data.
-enum LedgerScreenshotRecognition {
-    static let maximumFileBytes = 24 * 1024 * 1024
+public enum LedgerScreenshotRecognition {
+    public static let maximumFileBytes = 24 * 1024 * 1024
     static let maximumMetadataBytes = 2 * 1024 * 1024
     static let maximumPixelDimension = 8_192
     static let maximumPixelCount = 25_000_000
@@ -96,7 +96,7 @@ enum LedgerScreenshotRecognition {
     static let maximumCharactersPerLine = 1_024
     static let maximumTotalCharacters = 32_768
 
-    struct NormalizedBounds: Sendable, Equatable {
+    public struct NormalizedBounds: Sendable, Equatable {
         /// Vision-normalized rectangle. Origin is the image's lower-left corner.
         let x: Double
         let y: Double
@@ -104,20 +104,20 @@ enum LedgerScreenshotRecognition {
         let height: Double
     }
 
-    struct TextLine: Sendable, Equatable {
-        let text: String
+    public struct TextLine: Sendable, Equatable {
+        public let text: String
         let confidence: Double
         let bounds: NormalizedBounds
     }
 
-    struct Result: Sendable, Equatable {
-        let documentSHA256: String
+    public struct Result: Sendable, Equatable {
+        public let documentSHA256: String
         /// Pixel dimensions after applying the image's EXIF display orientation.
         /// For orientations 5 through 8, width and height are swapped so they
         /// use the same coordinate space as Vision's returned bounds.
         let pixelWidth: Int
         let pixelHeight: Int
-        let lines: [TextLine]
+        public let lines: [TextLine]
     }
 
     enum RecognitionError: Error, LocalizedError, Equatable {
@@ -182,10 +182,10 @@ enum LedgerScreenshotRecognition {
 
     /// Runs file reading, image checks, and Vision on a detached worker task.
     /// Cancelling the caller also cancels the active Vision request.
-    static func recognize(fileURL: URL) async throws -> Result {
+    public static func recognize(fileURL: URL, allowManualOnVisionFailure: Bool = false) async throws -> Result {
         let relay = CancellationRelay()
         let worker = Task.detached(priority: .userInitiated) {
-            try recognizeSynchronously(fileURL: fileURL, relay: relay)
+            try recognizeSynchronously(fileURL: fileURL, relay: relay, allowManualOnVisionFailure: allowManualOnVisionFailure)
         }
         return try await withTaskCancellationHandler {
             try await worker.value
@@ -194,7 +194,7 @@ enum LedgerScreenshotRecognition {
         }
     }
 
-    private static func recognizeSynchronously(fileURL: URL, relay: CancellationRelay) throws -> Result {
+    private static func recognizeSynchronously(fileURL: URL, relay: CancellationRelay, allowManualOnVisionFailure: Bool) throws -> Result {
         try relay.check()
         guard fileURL.isFileURL,
               fileURL.host == nil || fileURL.host?.isEmpty == true || fileURL.host == "localhost" else {
@@ -273,7 +273,11 @@ enum LedgerScreenshotRecognition {
             try handler.perform([request])
         } catch {
             if relay.isCancelled { throw RecognitionError.cancelled }
-            throw RecognitionError.recognitionFailed
+            guard allowManualOnVisionFailure else { throw RecognitionError.recognitionFailed }
+            // Input validation and decoding succeeded. Keep the original image
+            // identity so the reviewer can manually enter one transaction.
+            return Result(documentSHA256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+                          pixelWidth: width, pixelHeight: height, lines: [])
         }
         try relay.check()
 

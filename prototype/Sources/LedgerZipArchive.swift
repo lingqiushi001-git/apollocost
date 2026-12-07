@@ -1,12 +1,12 @@
 import Foundation
 import Compression
 
-enum LedgerZipArchive {
-    enum ErrorCode: Int {
+public enum LedgerZipArchive {
+    public enum ErrorCode: Int {
         case malformed = 1, missingEntry, encrypted, unsupportedMethod, sizeLimit, sizeMismatch, crcMismatch, invalidPath, archiveLimit, compression
     }
 
-    static let errorDomain = "ApolloCost.ZIP"
+    public static let errorDomain = "ApolloCost.ZIP"
     private static let localSignature: UInt32 = 0x04034b50
     private static let centralSignature: UInt32 = 0x02014b50
     private static let endSignature: UInt32 = 0x06054b50
@@ -23,7 +23,7 @@ enum LedgerZipArchive {
         let localOffset: Int
     }
 
-    static func readEntry(named name: String, from archiveData: Data, maxBytes: Int) throws -> Data {
+    public static func readEntry(named name: String, from archiveData: Data, maxBytes: Int) throws -> Data {
         let (entry, centralOffset) = try findEntry(named: name, in: archiveData)
         guard entry.flags & 1 == 0 else { throw failure(.encrypted, "ZIP 文件条目已加密：\(name)。") }
         guard entry.method == 0 || entry.method == 8 else {
@@ -76,7 +76,7 @@ enum LedgerZipArchive {
         return data
     }
 
-    static func write(entries: [(path: String, data: Data)]) throws -> Data {
+    public static func write(entries: [(path: String, data: Data)]) throws -> Data {
         guard entries.count < Int(UInt16.max) else { throw archiveLimit() }
         var archive = Data()
         var central = Data()

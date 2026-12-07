@@ -1,21 +1,21 @@
 import Foundation
 
-enum StatisticsCycle: String, CaseIterable {
+public enum StatisticsCycle: String, CaseIterable {
     case week = "按周统计", month = "按月统计", year = "按年统计", all = "全部统计", custom = "范围统计"
-    var component: Calendar.Component { self == .year ? .year : self == .week ? .weekOfYear : .month }
-    var isRange: Bool { self == .all || self == .custom }
-    var bucketComponent: Calendar.Component { isRange ? .year : self == .year ? .month : .day }
-    var averageUnit: String { isRange ? "年均" : self == .year ? "月均" : "日均" }
-    var tablePrefix: String { self == .week ? "周" : self == .month ? "月" : self == .year ? "年" : "" }
+    public var component: Calendar.Component { self == .year ? .year : self == .week ? .weekOfYear : .month }
+    public var isRange: Bool { self == .all || self == .custom }
+    public var bucketComponent: Calendar.Component { isRange ? .year : self == .year ? .month : .day }
+    public var averageUnit: String { isRange ? "年均" : self == .year ? "月均" : "日均" }
+    public var tablePrefix: String { self == .week ? "周" : self == .month ? "月" : self == .year ? "年" : "" }
 }
 
-enum LedgerStatisticsPeriod {
-    static func range(start: Date, end: Date, calendar: Calendar = .current) -> DateInterval {
+public enum LedgerStatisticsPeriod {
+    public static func range(start: Date, end: Date, calendar: Calendar = .current) -> DateInterval {
         let first = calendar.startOfDay(for: min(start, end))
         let last = calendar.startOfDay(for: max(start, end))
         return DateInterval(start: first, end: calendar.date(byAdding: .day, value: 1, to: last)!)
     }
-    static func buckets(in period: DateInterval, cycle: StatisticsCycle, calendar: Calendar = .current) -> [DateInterval] {
+    public static func buckets(in period: DateInterval, cycle: StatisticsCycle, calendar: Calendar = .current) -> [DateInterval] {
         let component = cycle.bucketComponent
         var cursor = calendar.dateInterval(of: component, for: period.start)!.start
         var output: [DateInterval] = []
@@ -26,7 +26,7 @@ enum LedgerStatisticsPeriod {
         }
         return output
     }
-    static func weekTitle(_ period: DateInterval, calendar: Calendar = .current) -> String {
+    public static func weekTitle(_ period: DateInterval, calendar: Calendar = .current) -> String {
         let last = calendar.date(byAdding: .day, value: -1, to: period.end)!
         let f = DateFormatter();f.calendar = calendar;f.locale = Locale(identifier: "zh_CN");f.timeZone = calendar.timeZone
         f.dateFormat = "yyyy年M月d日";let first = f.string(from: period.start)
@@ -37,54 +37,54 @@ enum LedgerStatisticsPeriod {
 
 // Home has three independent period modes. In annual mode the charts cover
 // the year while the record list follows the selected calendar month.
-enum LedgerOverviewPeriod {
-    static func interval(_ cycle: StatisticsCycle, at date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> DateInterval {
+public enum LedgerOverviewPeriod {
+    public static func interval(_ cycle: StatisticsCycle, at date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> DateInterval {
         let budgetCycle: LedgerBudgetCycle = cycle == .year ? .year : cycle == .week ? .week : .month
         return budgetCycle.interval(containing: date, calendar: calendar, rules: rules)!
     }
-    static func buckets(_ cycle: StatisticsCycle, at date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> [DateInterval] {
+    public static func buckets(_ cycle: StatisticsCycle, at date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> [DateInterval] {
         LedgerStatisticsPeriod.buckets(in: interval(cycle, at: date, calendar: calendar, rules: rules), cycle: cycle, calendar: calendar)
     }
-    static func averageCount(_ cycle: StatisticsCycle, at date: Date, asOf: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> Int {
+    public static func averageCount(_ cycle: StatisticsCycle, at date: Date, asOf: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> Int {
         buckets(cycle, at: date, calendar: calendar, rules: rules).filter { $0.start <= asOf }.count
     }
 }
 
-struct LedgerStatisticsCategory: Identifiable {
-    var id: String
-    var categoryID: UUID?
-    var name: String
-    var amount: Int64
-    var entryIdentities: Set<LedgerSearchEntryIdentity>
-    var entryIDs: Set<UUID> { Set(entryIdentities.map(\.entryID)) }
+public struct LedgerStatisticsCategory: Identifiable {
+    public var id: String
+    public var categoryID: UUID?
+    public var name: String
+    public var amount: Int64
+    public var entryIdentities: Set<LedgerSearchEntryIdentity>
+    public var entryIDs: Set<UUID> { Set(entryIdentities.map(\.entryID)) }
 }
 
-struct LedgerStatisticsSnapshot {
-    var sourceIdentities: [String: Set<LedgerSearchEntryIdentity>] = [:]
-    var sourceIDs: [String: Set<UUID>] { sourceIdentities.mapValues { Set($0.map(\.entryID)) } }
-    var income: Int64 = 0
-    var expense: Int64 = 0
-    var refund: Int64 = 0
-    var refundIncome: Int64 = 0
-    var discount: Int64 = 0
-    var fee: Int64 = 0
-    var transfer: Int64 = 0
-    var repayments: Int64 = 0
-    var collections: Int64 = 0
-    var borrowed: Int64 = 0
-    var lent: Int64 = 0
-    var recharge: Int64 = 0
-    var pending: Int64 = 0
-    var reimbursed: Int64 = 0
-    var reimbursementIncome: Int64 = 0
-    var expenseCategories: [LedgerStatisticsCategory] = []
-    var incomeCategories: [LedgerStatisticsCategory] = []
+public struct LedgerStatisticsSnapshot {
+    public var sourceIdentities: [String: Set<LedgerSearchEntryIdentity>] = [:]
+    public var sourceIDs: [String: Set<UUID>] { sourceIdentities.mapValues { Set($0.map(\.entryID)) } }
+    public var income: Int64 = 0
+    public var expense: Int64 = 0
+    public var refund: Int64 = 0
+    public var refundIncome: Int64 = 0
+    public var discount: Int64 = 0
+    public var fee: Int64 = 0
+    public var transfer: Int64 = 0
+    public var repayments: Int64 = 0
+    public var collections: Int64 = 0
+    public var borrowed: Int64 = 0
+    public var lent: Int64 = 0
+    public var recharge: Int64 = 0
+    public var pending: Int64 = 0
+    public var reimbursed: Int64 = 0
+    public var reimbursementIncome: Int64 = 0
+    public var expenseCategories: [LedgerStatisticsCategory] = []
+    public var incomeCategories: [LedgerStatisticsCategory] = []
 }
 
-enum LedgerStatisticsEngine {
+public enum LedgerStatisticsEngine {
     // Applied refunds reduce their original expense; derived excess income follows
     // the actual refund date, as verified by the isolated cross-month source case.
-    static func snapshot(document: LedgerDocument, scope: LedgerSearchFilter, period: DateInterval, groupsParents: Bool, showsHidden: Bool = false) -> LedgerStatisticsSnapshot? {
+    public static func snapshot(document: LedgerDocument, scope: LedgerSearchFilter, period: DateInterval, groupsParents: Bool, showsHidden: Bool = false) -> LedgerStatisticsSnapshot? {
         guard period.start < period.end else { return nil }
         var filter = scope; filter.time = .all; filter.start = nil; filter.end = nil
         let base = LedgerSearchEngine.filter(document, using: filter, asOf: period.start, showsHidden: showsHidden)

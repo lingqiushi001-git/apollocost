@@ -86,7 +86,47 @@ enum LedgerPortablePreview {
 
 /// Resolves the data directory's preference scope only after its first-copy
 /// migration has completed. A failed copy never opens under global defaults.
-@MainActor enum LedgerStartup {
+@MainActor public enum LedgerStartup {
+    /// Open a host-selected, local JSON ledger with its own file-backed preferences.
+    /// The seed closure is evaluated only for a missing ledger. Publication checks the
+    /// missing-file revision under the same lock as ordinary ledger writes.
+    public static func openLocalStore(at ledgerURL: URL,
+                                      seed: () throws -> LedgerDocument = LedgerDocument.starter) throws -> LedgerStore {
+        guard ledgerURL.isFileURL, ledgerURL.lastPathComponent == "ledger.json" else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        #if os(iOS)
+        // Resolve both sides: Foundation may spell the same sandbox /var or /private/var.
+        try FileManager.default.createDirectory(at: URL.documentsDirectory, withIntermediateDirectories: true)
+        let documents = URL.documentsDirectory.resolvingSymlinksInPath().standardizedFileURL
+        let directory = ledgerURL.deletingLastPathComponent()
+        var ancestor = directory
+        // A missing subdirectory cannot be canonicalized until its parent exists.
+        while !FileManager.default.fileExists(atPath: ancestor.path) && ancestor.path != "/" {
+            ancestor = ancestor.deletingLastPathComponent()
+        }
+        let existing = ancestor.resolvingSymlinksInPath().standardizedFileURL.path
+        guard existing == documents.path || existing.hasPrefix(documents.path + "/") else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        #endif
+        try FileManager.default.createDirectory(at: ledgerURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        var metadata = stat()
+        let status = ledgerURL.path.withCString { lstat($0, &metadata) }
+        guard (status == 0 && metadata.st_mode & S_IFMT == S_IFREG) || (status != 0 && errno == ENOENT) else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        let preferences = try LedgerLocalPreferenceScope.open(for: ledgerURL)
+        let store = LedgerStore(fileURL: ledgerURL, preferences: preferences, seed: seed)
+        guard store.storageUsable else {
+            throw NSError(domain: "ApolloCost.Startup", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: store.storageMessage ?? "本地账本无法打开。"])
+        }
+        store.allowsLocalReplacement = true
+        return store
+    }
+
     struct Result {
         let preferences: any LedgerPreferenceStorage
         let migrationError: Error?

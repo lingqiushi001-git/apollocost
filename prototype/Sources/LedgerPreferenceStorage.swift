@@ -2,14 +2,14 @@ import CryptoKit
 import Foundation
 import Darwin
 
-protocol LedgerPreferenceStorage: AnyObject {
+public protocol LedgerPreferenceStorage: AnyObject {
     func object(forKey key: String) -> Any?
     var lastErrorMessage: String? { get }
     @discardableResult
     func apply(updates: [String: Any], removing: Set<String>) -> Bool
 }
 
-extension LedgerPreferenceStorage {
+public extension LedgerPreferenceStorage {
     func string(forKey key: String) -> String? { object(forKey: key) as? String }
     func data(forKey key: String) -> Data? { object(forKey: key) as? Data }
     func bool(forKey key: String) -> Bool { object(forKey: key) as? Bool ?? false }
@@ -40,12 +40,12 @@ extension LedgerPreferenceStorage {
 }
 
 extension UserDefaults: LedgerPreferenceStorage {
-    var lastErrorMessage: String? { nil }
+    public var lastErrorMessage: String? { nil }
 
     /// Compatibility adapter for an explicitly supplied defaults instance.
     /// UserDefaults does not expose a durable multi-key transaction receipt.
     @discardableResult
-    func apply(updates: [String: Any], removing: Set<String>) -> Bool {
+    public func apply(updates: [String: Any], removing: Set<String>) -> Bool {
         for (key, value) in updates { set(value, forKey: key) }
         for key in removing { removeObject(forKey: key) }
         NotificationCenter.default.post(name: .ledgerLocalPreferenceStorageChanged, object: self)
@@ -109,8 +109,8 @@ enum LedgerDirectoryLock {
 
 /// Preferences scoped to one ledger directory, with atomic publication and
 /// revision checks against other sessions writing to the same file.
-final class LedgerFilePreferences: NSObject, LedgerPreferenceStorage {
-    typealias StagingWriter = (Data, URL) throws -> Void
+public final class LedgerFilePreferences: NSObject, LedgerPreferenceStorage {
+    public typealias StagingWriter = (Data, URL) throws -> Void
     static let maximumFileBytes = 24 * 1024 * 1024
     static let supportedKeys = Set(LedgerLocalPreferenceSnapshot.knownUserDefaultsKeys)
 
@@ -141,7 +141,7 @@ final class LedgerFilePreferences: NSObject, LedgerPreferenceStorage {
 
     /// The injected writer receives only a fresh staging path, never the final
     /// file. Even a partial staging write followed by an error cannot publish.
-    init(
+    public init(
         fileURL: URL,
         write: @escaping StagingWriter = { bytes, stagingURL in
             try bytes.write(to: stagingURL, options: .atomic)
@@ -171,17 +171,17 @@ final class LedgerFilePreferences: NSObject, LedgerPreferenceStorage {
         super.init()
     }
 
-    var lastErrorMessage: String? {
+    public var lastErrorMessage: String? {
         lock.lock(); defer { lock.unlock() }
         return saveError
     }
 
-    func object(forKey key: String) -> Any? {
+    public func object(forKey key: String) -> Any? {
         lock.lock(); defer { lock.unlock() }
         return values[key]
     }
 
-    func snapshot() throws -> LedgerLocalPreferenceSnapshot {
+    public func snapshot() throws -> LedgerLocalPreferenceSnapshot {
         lock.lock(); defer { lock.unlock() }
         if let saveError { throw LedgerFilePreferenceError.unresolvedSaveFailure(saveError) }
         return try LedgerDirectoryLock.withLock(at: parentURL, exclusive: false) {
@@ -194,7 +194,7 @@ final class LedgerFilePreferences: NSObject, LedgerPreferenceStorage {
     /// Updates are applied together, followed by removals (removal wins if a key
     /// occurs in both). The complete resulting snapshot is checked before I/O.
     @discardableResult
-    func apply(updates: [String: Any], removing: Set<String>) -> Bool {
+    public func apply(updates: [String: Any], removing: Set<String>) -> Bool {
         apply(updates: updates, removing: removing, validating: {})
     }
 

@@ -987,7 +987,7 @@ struct FilterPresetPersistence {
     }
 }
 
-final class LedgerPersistence {
+public final class LedgerPersistence {
     enum PersistenceError: LocalizedError {
         case unsupportedSchema(Int)
         case invalidForeignValuation(String)
@@ -1022,18 +1022,18 @@ final class LedgerPersistence {
     private let fileURL: URL
     private var loadedRevision: Revision?
 
-    init(fileURL: URL) {
+    public init(fileURL: URL) {
         self.fileURL = fileURL
     }
 
-    func loadOrSeed(allowSeeding: Bool = true) throws -> LedgerDocument {
+    public func loadOrSeed(allowSeeding: Bool = true, seed: () throws -> LedgerDocument = LedgerDocument.starter) throws -> LedgerDocument {
         let directory = fileURL.deletingLastPathComponent()
         if allowSeeding { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
 
         guard let data = try readCurrentData() else {
             guard allowSeeding else { throw CocoaError(.fileReadNoSuchFile) }
             loadedRevision = .missing
-            let document = LedgerDocument.starter()
+            let document = try seed()
             try save(document)
             return document
         }
@@ -1063,6 +1063,10 @@ final class LedgerPersistence {
         return document
     }
 
+    public func save(_ document: LedgerDocument) throws {
+        try save(document, recurringAction: .preserve)
+    }
+
     func save(
         _ document: LedgerDocument,
         allowingInstallmentPlanRemoval: Bool = false,
@@ -1071,6 +1075,7 @@ final class LedgerPersistence {
         historyAction: LedgerImportHistoryAction = .preserve,
         allowingLifecycleAction lifecycleAction: LedgerInstallmentPlanLifecycleAction? = nil,
         backupLabel: String? = nil,
+        replacingEntireLedger: Bool = false,
         validatingCompanion: () throws -> Void = {}
     ) throws {
         try LedgerInstallmentLedger.validate(document)
@@ -1102,7 +1107,7 @@ final class LedgerPersistence {
             let existingData = try readCurrentData()
             try verifyRevision(of: existingData)
             try validatingCompanion()
-            if let existingData {
+            if let existingData, !replacingEntireLedger {
                 let previous = try decoder.decode(LedgerDocument.self, from: existingData)
                 try LedgerInstallmentLedger.validateTransition(
                     from: previous, to: durableCandidate,
@@ -1131,7 +1136,7 @@ final class LedgerPersistence {
     }
 
     // The caller holds the ledger directory lock while checking and publishing.
-    func verifyCurrentRevision() throws {
+    public func verifyCurrentRevision() throws {
         try verifyRevision(of: readCurrentData())
     }
 

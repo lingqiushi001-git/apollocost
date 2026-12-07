@@ -5,17 +5,17 @@ import ImageIO
 
 /// Local backup attachment validation and staging primitives.
 /// This type deliberately does not know about backup envelopes or ledger persistence.
-enum LedgerBackupAssets {
-    static let maximumAttachmentBytes = 20 * 1024 * 1024
-    static let maximumTotalBytes = 32 * 1024 * 1024
-    static let maximumAttachmentCount = 1_000
+public enum LedgerBackupAssets {
+    public static let maximumAttachmentBytes = 20 * 1024 * 1024
+    public static let maximumTotalBytes = 32 * 1024 * 1024
+    public static let maximumAttachmentCount = 1_000
     static let maximumPixelCount = 40_000_000
 
-    struct Payload: Codable, Equatable, Sendable {
-        let relativePath: String
-        let byteCount: Int
-        let sha256: String
-        let data: Data
+    public struct Payload: Codable, Equatable, Sendable {
+        public let relativePath: String
+        public let byteCount: Int
+        public let sha256: String
+        public let data: Data
 
         init(relativePath: String, byteCount: Int, sha256: String, data: Data) {
             self.relativePath = relativePath
@@ -74,7 +74,7 @@ enum LedgerBackupAssets {
     /// Reads only the paths explicitly referenced by the immutable ledger snapshot.
     /// `directory` is the ledger data directory; referenced files live in its
     /// single `attachments/` child directory.
-    static func capture(snapshot referencedPaths: [String], directory: URL) throws -> [Payload] {
+    public static func capture(snapshot referencedPaths: [String], directory: URL) throws -> [Payload] {
         let uniquePaths = try uniqueReferencePaths(referencedPaths)
         guard uniquePaths.count <= maximumAttachmentCount else { throw AssetError.tooManyAttachments }
         guard !uniquePaths.isEmpty else { return [] }
@@ -112,7 +112,7 @@ enum LedgerBackupAssets {
 
     /// Requires exact path-set agreement between manifest entries and ledger references.
     /// Duplicate ledger references are harmless; duplicate manifest entries are not.
-    static func validate(_ payloads: [Payload], exactReferencedPaths: [String]) throws {
+    public static func validate(_ payloads: [Payload], exactReferencedPaths: [String]) throws {
         let expectedPaths = try uniqueReferencePaths(exactReferencedPaths)
         guard expectedPaths.count <= maximumAttachmentCount,
               payloads.count <= maximumAttachmentCount else { throw AssetError.tooManyAttachments }

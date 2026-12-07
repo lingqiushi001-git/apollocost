@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-enum LedgerAccountKind: String, Codable, CaseIterable, Identifiable {
+public enum LedgerAccountKind: String, Codable, CaseIterable, Identifiable {
     case cash
     case bank
     case wallet
@@ -12,9 +12,9 @@ enum LedgerAccountKind: String, Codable, CaseIterable, Identifiable {
     case savings
     case other
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var title: String {
+    public var title: String {
         switch self {
         case .cash: return "现金"
         case .bank: return "银行卡"
@@ -29,7 +29,7 @@ enum LedgerAccountKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum ReimbursementStatus: String, Codable, CaseIterable {
+public enum ReimbursementStatus: String, Codable, CaseIterable {
     case none
     case pending
     case partial
@@ -52,35 +52,35 @@ enum ReimbursementRemainderPolicy: String, CaseIterable, Identifiable {
     }
 }
 
-struct LedgerCategoryBudget: Codable, Identifiable, Equatable {
-    var categoryID: UUID
-    var amountMinor: Int64
-    var id: UUID { categoryID }
+public struct LedgerCategoryBudget: Codable, Identifiable, Equatable {
+    public var categoryID: UUID
+    public var amountMinor: Int64
+    public var id: UUID { categoryID }
 }
 
-struct LedgerPeriodRules: Equatable, Sendable {
-    let firstWeekday: Int
-    let monthStartDay: Int
+public struct LedgerPeriodRules: Equatable, Sendable {
+    public let firstWeekday: Int
+    public let monthStartDay: Int
 
-    init(firstWeekday: Int? = nil, monthStartDay: Int? = nil) {
+    public init(firstWeekday: Int? = nil, monthStartDay: Int? = nil) {
         self.firstWeekday = firstWeekday == 1 ? 1 : 2
         self.monthStartDay = monthStartDay.flatMap { (1...28).contains($0) ? $0 : nil } ?? 1
     }
 
-    func weekCalendar(_ calendar: Calendar = .current) -> Calendar {
+    public func weekCalendar(_ calendar: Calendar = .current) -> Calendar {
         var configured = calendar
         configured.firstWeekday = firstWeekday
         configured.minimumDaysInFirstWeek = 4
         return configured
     }
 
-    func startOfNamedMonth(_ date: Date, calendar: Calendar = .current) -> Date? {
+    public func startOfNamedMonth(_ date: Date, calendar: Calendar = .current) -> Date? {
         guard let start = calendar.dateInterval(of: .month, for: date)?.start,
               let startDay = calendar.date(byAdding: .day, value: monthStartDay - 1, to: start) else { return nil }
         return calendar.startOfDay(for: startDay)
     }
 
-    func monthInterval(containing date: Date, calendar: Calendar = .current) -> DateInterval? {
+    public func monthInterval(containing date: Date, calendar: Calendar = .current) -> DateInterval? {
         guard let civilMonth = calendar.dateInterval(of: .month, for: date),
               let candidate = startOfNamedMonth(civilMonth.start, calendar: calendar) else { return nil }
         let offset = date < candidate ? -1 : 1
@@ -91,12 +91,12 @@ struct LedgerPeriodRules: Equatable, Sendable {
     }
 }
 
-enum LedgerBudgetCycle: String, Codable, CaseIterable, Identifiable {
+public enum LedgerBudgetCycle: String, Codable, CaseIterable, Identifiable {
     case week, month, year
-    var id: String { rawValue }
-    var title: String { switch self { case .week: return "周"; case .month: return "月"; case .year: return "年" } }
-    var component: Calendar.Component { switch self { case .week: return .weekOfYear; case .month: return .month; case .year: return .year } }
-    func interval(containing date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> DateInterval? {
+    public var id: String { rawValue }
+    public var title: String { switch self { case .week: return "周"; case .month: return "月"; case .year: return "年" } }
+    public var component: Calendar.Component { switch self { case .week: return .weekOfYear; case .month: return .month; case .year: return .year } }
+    public func interval(containing date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> DateInterval? {
         switch self {
         case .week: return rules.weekCalendar(calendar).dateInterval(of: .weekOfYear, for: date)
         case .month: return rules.monthInterval(containing: date, calendar: calendar)
@@ -105,7 +105,7 @@ enum LedgerBudgetCycle: String, Codable, CaseIterable, Identifiable {
     }
     /// Budget identity stays on the original Monday / civil month-first date.
     /// A Sunday week keeps the identity of the Monday immediately after its start.
-    func storageAnchor(for date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> Date? {
+    public func storageAnchor(for date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> Date? {
         guard let start = interval(containing: date, calendar: calendar, rules: rules)?.start else { return nil }
         switch self {
         case .week where rules.firstWeekday == 1: return calendar.date(byAdding: .day, value: 1, to: start)
@@ -114,24 +114,24 @@ enum LedgerBudgetCycle: String, Codable, CaseIterable, Identifiable {
         }
     }
     /// Projects stored period anchors back onto the displayed calendar.
-    func displayStart(forStorageAnchor anchor: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> Date? {
+    public func displayStart(forStorageAnchor anchor: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> Date? {
         if self == .month { return rules.startOfNamedMonth(anchor, calendar: calendar) }
         return interval(containing: anchor, calendar: calendar, rules: rules)?.start
     }
-    func key(for date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> String {
+    public func key(for date: Date, calendar: Calendar = .current, rules: LedgerPeriodRules = .init()) -> String {
         guard let anchor = storageAnchor(for: date, calendar: calendar, rules: rules) else { return "" }
         let values = calendar.dateComponents([.year, .month, .day], from: anchor)
         return String(format: "%04d-%02d-%02d", values.year ?? 0, values.month ?? 0, values.day ?? 0)
     }
 }
 
-struct LedgerPeriodBudget: Codable, Equatable {
-    var cycle: LedgerBudgetCycle
+public struct LedgerPeriodBudget: Codable, Equatable {
+    public var cycle: LedgerBudgetCycle
     /// A canonical local civil date for the period; "default" is the fallback.
-    var periodKey: String
-    var totalMinor: Int64?
-    var categories: [LedgerCategoryBudget] = []
-    var excludedCategoryIDs: [UUID]?
+    public var periodKey: String
+    public var totalMinor: Int64?
+    public var categories: [LedgerCategoryBudget] = []
+    public var excludedCategoryIDs: [UUID]?
 }
 
 struct LedgerBudgetCarrySettings: Codable, Equatable {
@@ -140,24 +140,24 @@ struct LedgerBudgetCarrySettings: Codable, Equatable {
     var startDate: Date?
 }
 
-struct LedgerBook: Codable, Identifiable, Equatable {
-    var id: UUID
-    var name: String
-    var currencyCode: String
-    var symbolName: String
-    var colorHex: String
-    var createdAt: Date
-    var isArchived: Bool
-    var sortOrder: Int
-    var monthlyBudgetMinor: Int64?
+public struct LedgerBook: Codable, Identifiable, Equatable {
+    public var id: UUID
+    public var name: String
+    public var currencyCode: String
+    public var symbolName: String
+    public var colorHex: String
+    public var createdAt: Date
+    public var isArchived: Bool
+    public var sortOrder: Int
+    public var monthlyBudgetMinor: Int64?
     var categoryBudgets: [LedgerCategoryBudget]?
     var periodBudgets: [LedgerPeriodBudget]?
     var budgetCarrySettings: [LedgerBudgetCarrySettings]?
-    var tagGroups: [String]?
-    var tagsEnabled: Bool?
+    public var tagGroups: [String]?
+    public var tagsEnabled: Bool?
     var savingsPlans: [LedgerSavingsPlan]?
 
-    init(
+    public init(
         id: UUID = UUID(),
         name: String,
         currencyCode: String = "CNY",
@@ -184,22 +184,22 @@ struct LedgerBook: Codable, Identifiable, Equatable {
     }
 }
 
-struct LedgerCategory: Codable, Identifiable, Equatable {
-    var id: UUID
-    var bookID: UUID
-    var name: String
-    var kind: EntryKind
-    var parentID: UUID?
-    var symbolName: String
-    var colorHex: String
-    var isArchived: Bool
-    var sortOrder: Int
+public struct LedgerCategory: Codable, Identifiable, Equatable {
+    public var id: UUID
+    public var bookID: UUID
+    public var name: String
+    public var kind: EntryKind
+    public var parentID: UUID?
+    public var symbolName: String
+    public var colorHex: String
+    public var isArchived: Bool
+    public var sortOrder: Int
     // Explicit origin for claim-only taxonomy. Missing legacy values remain ordinary;
     // a user-created category must never disappear just because of its name.
-    var isReimbursementSystemCategory: Bool?
-    var isOrdinaryEntryCategory: Bool { isReimbursementSystemCategory != true }
+    public var isReimbursementSystemCategory: Bool?
+    public var isOrdinaryEntryCategory: Bool { isReimbursementSystemCategory != true }
 
-    init(
+    public init(
         id: UUID = UUID(),
         bookID: UUID,
         name: String,
@@ -224,19 +224,19 @@ struct LedgerCategory: Codable, Identifiable, Equatable {
     }
 }
 
-struct LedgerTag: Codable, Identifiable, Equatable {
-    var id: UUID
-    var bookID: UUID
-    var name: String
-    var colorHex: String
-    var sortOrder: Int
-    var groupName: String?
-    var isArchived: Bool?
-    var sharedAcrossBooks: Bool?
+public struct LedgerTag: Codable, Identifiable, Equatable {
+    public var id: UUID
+    public var bookID: UUID
+    public var name: String
+    public var colorHex: String
+    public var sortOrder: Int
+    public var groupName: String?
+    public var isArchived: Bool?
+    public var sharedAcrossBooks: Bool?
 
-    func isAvailable(in bookID: UUID?) -> Bool { self.bookID == bookID || sharedAcrossBooks == true }
+    public func isAvailable(in bookID: UUID?) -> Bool { self.bookID == bookID || sharedAcrossBooks == true }
 
-    init(id: UUID = UUID(), bookID: UUID, name: String, colorHex: String = "#808080", sortOrder: Int = 0, groupName: String? = nil) {
+    public init(id: UUID = UUID(), bookID: UUID, name: String, colorHex: String = "#808080", sortOrder: Int = 0, groupName: String? = nil) {
         self.id = id
         self.bookID = bookID
         self.name = name
@@ -246,14 +246,14 @@ struct LedgerTag: Codable, Identifiable, Equatable {
     }
 }
 
-struct LedgerSplitLine: Codable, Identifiable, Equatable {
-    var id: UUID
-    var accountID: UUID?
-    var categoryID: UUID?
-    var category: String
-    var amountMinor: Int64
+public struct LedgerSplitLine: Codable, Identifiable, Equatable {
+    public var id: UUID
+    public var accountID: UUID?
+    public var categoryID: UUID?
+    public var category: String
+    public var amountMinor: Int64
 
-    init(id: UUID = UUID(), accountID: UUID? = nil, categoryID: UUID? = nil, category: String, amountMinor: Int64) {
+    public init(id: UUID = UUID(), accountID: UUID? = nil, categoryID: UUID? = nil, category: String, amountMinor: Int64) {
         self.id = id
         self.accountID = accountID
         self.categoryID = categoryID
@@ -262,12 +262,12 @@ struct LedgerSplitLine: Codable, Identifiable, Equatable {
     }
 }
 
-struct LedgerLocation: Codable, Equatable {
-    var latitude: String
-    var longitude: String
-    var label: String
+public struct LedgerLocation: Codable, Equatable {
+    public var latitude: String
+    public var longitude: String
+    public var label: String
 
-    init(latitude: String, longitude: String, label: String = "") {
+    public init(latitude: String, longitude: String, label: String = "") {
         self.latitude = latitude
         self.longitude = longitude
         self.label = label
@@ -280,9 +280,9 @@ struct LedgerAssetGroup: Codable, Identifiable, Equatable {
     var sortOrder: Int
 }
 
-struct LedgerDocument: Codable, Equatable {
+public struct LedgerDocument: Codable, Equatable {
     // v5 remains the baseline write format until an extended ledger feature is explicitly used.
-    static let baseSchemaVersion = 5
+    public static let baseSchemaVersion = 5
     static let retainedAccountPostingSchemaVersion = 36
     static let importedRefundFXSchemaVersion = 37
     static let crossCurrencyRefundSchemaVersion = 38
@@ -292,19 +292,19 @@ struct LedgerDocument: Codable, Equatable {
     static let cnyThirdCurrencyRefundSchemaVersion = 42
     static let importHistorySchemaVersion = 43
     static let reimbursablePriceSchemaVersion = 44
-    static let currentSchemaVersion = reimbursablePriceSchemaVersion
+    public static let currentSchemaVersion = reimbursablePriceSchemaVersion
 
-    var schemaVersion: Int
-    var books: [LedgerBook]
-    var accounts: [LedgerAccount]
-    var categories: [LedgerCategory]
-    var tags: [LedgerTag]
-    var entries: [LedgerEntry]
+    public var schemaVersion: Int
+    public var books: [LedgerBook]
+    public var accounts: [LedgerAccount]
+    public var categories: [LedgerCategory]
+    public var tags: [LedgerTag]
+    public var entries: [LedgerEntry]
     var assetGroups: [LedgerAssetGroup]? = nil
     var installmentPlans: [LedgerInstallmentPlan]? = nil
     var recurringPlans: [LedgerRecurringPlan]? = nil
     var screenshotImportReceipts: [LedgerScreenshotImportReceipt]? = nil
-    var importHistory: [LedgerImportHistory]? = nil
+    public var importHistory: [LedgerImportHistory]? = nil
 
     init(
         schemaVersion: Int = Self.baseSchemaVersion,
@@ -327,11 +327,17 @@ struct LedgerDocument: Codable, Equatable {
         self.recurringPlans = recurringPlans
     }
 
+    public init(schemaVersion: Int = Self.baseSchemaVersion, books: [LedgerBook], accounts: [LedgerAccount],
+                categories: [LedgerCategory], tags: [LedgerTag], entries: [LedgerEntry]) {
+        self.init(schemaVersion: schemaVersion, books: books, accounts: accounts, categories: categories,
+                  tags: tags, entries: entries, installmentPlans: nil, recurringPlans: nil)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, books, accounts, categories, tags, entries, assetGroups, installmentPlans, recurringPlans, screenshotImportReceipts, importHistory
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         try self.init(from: decoder, requiresCompleteSections: true)
     }
 
@@ -362,7 +368,7 @@ struct LedgerDocument: Codable, Equatable {
         importHistory = try values.decodeIfPresent([LedgerImportHistory].self, forKey: .importHistory)
     }
 
-    static func starter() -> LedgerDocument {
+    public static func starter() -> LedgerDocument {
         let book = LedgerBook(name: "默认账本")
         let accounts = [
             LedgerAccount(name: "现金", openingBalanceMinor: 100_000, bookID: book.id, kind: .cash, sortOrder: 0),
@@ -372,7 +378,7 @@ struct LedgerDocument: Codable, Equatable {
         return LedgerDocument(books: [book], accounts: accounts, categories: categories, tags: [], entries: [])
     }
 
-    static func defaultCategories(bookID: UUID) -> [LedgerCategory] {
+    public static func defaultCategories(bookID: UUID) -> [LedgerCategory] {
         let expenseNames = ["餐饮", "购物", "服饰", "日用", "数码", "美妆", "护肤", "应用软件", "住房", "交通", "娱乐", "医疗", "通讯", "汽车", "学习", "办公", "运动", "社交", "人情", "育儿", "宠物", "旅行", "度假", "烟酒", "彩票"]
         let incomeNames = ["工资", "奖金", "加班", "福利", "公积金", "红包", "兼职", "副业", "退税", "投资", "意外收入", "其他"]
         let expenseParents = expenseNames.enumerated().map { LedgerCategory(bookID: bookID, name: $0.element, kind: .expense, sortOrder: $0.offset) }
@@ -502,13 +508,13 @@ enum LedgerImportHistoryAction {
 }
 
 /// File import history is written together with the entries it identifies.
-struct LedgerImportHistory: Codable, Equatable, Identifiable {
-    let id: UUID
-    let bookID: UUID
-    let fileName: String
-    let sourceType: String
-    let createdAt: Date
-    let entryIDs: [UUID]
+public struct LedgerImportHistory: Codable, Equatable, Identifiable {
+    public let id: UUID
+    public let bookID: UUID
+    public let fileName: String
+    public let sourceType: String
+    public let createdAt: Date
+    public let entryIDs: [UUID]
 
     static func validate(_ document: LedgerDocument) throws {
         if document.schemaVersion < LedgerDocument.importHistorySchemaVersion {
@@ -608,18 +614,25 @@ struct LedgerScreenshotImportReceipt: Codable, Equatable {
     }
 }
 
-struct LedgerScreenshotRowIdentity {
-    let imageHash: String
-    let recognitionHash: String
-    let index: Int
-    let count: Int
+public struct LedgerScreenshotRowIdentity {
+    public let imageHash: String
+    public let recognitionHash: String
+    public let index: Int
+    public let count: Int
+
+    public init(imageHash: String, recognitionHash: String, index: Int, count: Int) {
+        self.imageHash = imageHash
+        self.recognitionHash = recognitionHash
+        self.index = index
+        self.count = count
+    }
 
     // A manually confirmed, otherwise unrecognized image has a stable one-row
     // receipt. Re-running OCR never generates a second receipt for that image.
     private static let manualRecognitionHash = SHA256.hash(data: Data("ApolloCost.screenshot.manual-single.v1".utf8))
         .map { String(format: "%02x", $0) }.joined()
 
-    static func manual(imageHash: String) -> Self {
+    public static func manual(imageHash: String) -> Self {
         .init(imageHash: imageHash, recognitionHash: manualRecognitionHash, index: 0, count: 1)
     }
 }

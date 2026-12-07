@@ -2,9 +2,9 @@ import Foundation
 import Combine
 
 /// Source type172 is a string; the local DTO uses its bounded numeric role.
-enum LedgerRecordCurrencyMode: Int, CaseIterable {
+public enum LedgerRecordCurrencyMode: Int, CaseIterable {
     case account = 0, base = 1, fixed = 2, book = 3
-    var title: String {
+    public var title: String {
         switch self {
         case .account: return "优先账户货币"
         case .base: return "跟随本位币"
@@ -14,21 +14,21 @@ enum LedgerRecordCurrencyMode: Int, CaseIterable {
     }
 }
 
-struct LedgerRecordCurrencyValues: Equatable {
-    var mode: Int?
-    var defaultCode: String?
-    var enabledCodes: [String]?
-    var currencyListOrder: [String]?
-    var customCurrencyRates: [String: String]?
+public struct LedgerRecordCurrencyValues: Equatable {
+    public var mode: Int?
+    public var defaultCode: String?
+    public var enabledCodes: [String]?
+    public var currencyListOrder: [String]?
+    public var customCurrencyRates: [String: String]?
 
-    init(mode: Int? = nil, defaultCode: String? = nil, enabledCodes: [String]? = nil,
+    public init(mode: Int? = nil, defaultCode: String? = nil, enabledCodes: [String]? = nil,
          currencyListOrder: [String]? = nil, customCurrencyRates: [String: String]? = nil) {
         self.mode = mode; self.defaultCode = defaultCode; self.enabledCodes = enabledCodes
         self.currencyListOrder = currencyListOrder
         self.customCurrencyRates = customCurrencyRates
     }
 
-    var isValid: Bool {
+    public var isValid: Bool {
         (mode == nil || LedgerRecordCurrencyMode(rawValue: mode!) != nil)
         && (defaultCode == nil || LedgerRecordCurrencyOptions.supportedCodes.contains(defaultCode!))
         && (enabledCodes == nil || (enabledCodes!.count <= 4
@@ -40,7 +40,7 @@ struct LedgerRecordCurrencyValues: Equatable {
         && (customCurrencyRates?.allSatisfy { LedgerCurrency.isValidCustomRate($0.value, for: $0.key) } ?? true)
     }
 
-    func changingRate(for code: String, to rate: String?) -> Self {
+    public func changingRate(for code: String, to rate: String?) -> Self {
         var rates = customCurrencyRates ?? [:]
         rates[code] = rate
         var result = self
@@ -48,7 +48,7 @@ struct LedgerRecordCurrencyValues: Equatable {
         return result
     }
 
-    func movingCurrency(_ code: String, by offset: Int) -> Self {
+    public func movingCurrency(_ code: String, by offset: Int) -> Self {
         var order = LedgerRecordCurrencyOptions(values: self).foreignOrder
         guard let index = order.firstIndex(of: code) else { return self }
         let target = index + min(order.count, max(-order.count, offset))
@@ -62,15 +62,15 @@ struct LedgerRecordCurrencyValues: Equatable {
     }
 }
 
-struct LedgerRecordCurrencyOptions: Equatable {
-    static let supportedCodes = ["CNY", "USD", "HKD", "GBP"]
-    static let foreignCodes = Array(supportedCodes.dropFirst())
-    let mode: LedgerRecordCurrencyMode
-    let defaultCode: String
-    let enabledCodes: [String]
-    let foreignOrder: [String]
+public struct LedgerRecordCurrencyOptions: Equatable {
+    public static let supportedCodes = ["CNY", "USD", "HKD", "GBP"]
+    public static let foreignCodes = Array(supportedCodes.dropFirst())
+    public let mode: LedgerRecordCurrencyMode
+    public let defaultCode: String
+    public let enabledCodes: [String]
+    public let foreignOrder: [String]
 
-    init(values: LedgerRecordCurrencyValues = .init()) {
+    public init(values: LedgerRecordCurrencyValues = .init()) {
         mode = values.mode.flatMap(LedgerRecordCurrencyMode.init(rawValue:)) ?? .account
         defaultCode = values.defaultCode.flatMap(Self.supported) ?? "CNY"
         // Source empty checked JSON falls back to its complete support list.
@@ -91,7 +91,7 @@ struct LedgerRecordCurrencyOptions: Equatable {
         supportedCodes.contains(code) ? code : nil
     }
 
-    func preferredCode(accountCode: String?, bookCode: String?) -> String {
+    public func preferredCode(accountCode: String?, bookCode: String?) -> String {
         let account = accountCode.flatMap(Self.supported)
         let book = bookCode.flatMap(Self.supported)
         switch mode {
@@ -102,7 +102,7 @@ struct LedgerRecordCurrencyOptions: Equatable {
         }
     }
 
-    func selectableCodes(preserving currentCode: String?) -> [String] {
+    public func selectableCodes(preserving currentCode: String?) -> [String] {
         (["CNY"] + foreignOrder).filter { enabledCodes.contains($0) || $0 == currentCode }
     }
 }

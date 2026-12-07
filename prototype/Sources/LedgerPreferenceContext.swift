@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-enum LedgerLocalPreferenceScope {
+public enum LedgerLocalPreferenceScope {
     struct RestoredCopy {
         let ledgerURL: URL
         let canInitializePreferences: Bool
@@ -12,6 +12,25 @@ enum LedgerLocalPreferenceScope {
     static func markerURL(for ledgerURL: URL) -> URL {
         ledgerURL.deletingPathExtension().appendingPathExtension("preferences-scope.json")
     }
+
+    /// Opens preferences scoped to this ledger without consulting app-wide defaults.
+    /// A fresh app directory has no restore marker. An existing marker must be valid
+    /// and accompanied by its preference file.
+    public static func open(for ledgerURL: URL) throws -> LedgerFilePreferences {
+        let file = ledgerURL.deletingPathExtension().appendingPathExtension("preferences.json")
+        let marker = markerURL(for: ledgerURL)
+        var info = stat()
+        if marker.path.withCString({ lstat($0, &info) }) == 0 {
+            try validateMarker(marker)
+            guard file.path.withCString({ lstat($0, &info) }) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+        } else if errno != ENOENT {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        return try LedgerFilePreferences(fileURL: file)
+    }
+
     static func validateMarker(_ url: URL) throws {
         var metadata = stat()
         guard url.path.withCString({ lstat($0, &metadata) }) == 0,
@@ -29,8 +48,8 @@ enum LedgerLocalPreferenceScope {
 
 /// A restored data directory must keep using its own preferences on every launch.
 /// Existing directories without this sidecar retain their prior defaults scope.
-@MainActor enum LedgerPreferenceContext {
-    static private(set) var active: any LedgerPreferenceStorage = UserDefaults.standard
+@MainActor public enum LedgerPreferenceContext {
+    public static private(set) var active: any LedgerPreferenceStorage = UserDefaults.standard
 
     static func failClosed(message: String) { active = UnavailablePreferences(message: message) }
 
@@ -47,7 +66,7 @@ enum LedgerLocalPreferenceScope {
         }
     }
 
-    static func configure(for ledgerURL: URL, fallback: any LedgerPreferenceStorage = UserDefaults.standard) {
+    public static func configure(for ledgerURL: URL, fallback: any LedgerPreferenceStorage = UserDefaults.standard) {
         let preferenceURL = ledgerURL.deletingPathExtension().appendingPathExtension("preferences.json")
         var metadata = stat()
         let status = preferenceURL.path.withCString { lstat($0, &metadata) }
@@ -61,9 +80,8 @@ enum LedgerLocalPreferenceScope {
             return
         }
         do {
-            if !markerMissing { try LedgerLocalPreferenceScope.validateMarker(markerURL) }
             guard !preferenceMissing else { throw CocoaError(.fileNoSuchFile) }
-            active = try LedgerFilePreferences(fileURL: preferenceURL)
+            active = try LedgerLocalPreferenceScope.open(for: ledgerURL)
         }
         catch {
             // Do not open the financial copy under unrelated global preferences

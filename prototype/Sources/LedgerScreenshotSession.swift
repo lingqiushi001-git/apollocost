@@ -3,28 +3,28 @@ import Foundation
 
 /// Read-only OCR for caller-selected images. A batch reads one image at a time.
 @MainActor
-final class LedgerScreenshotSession: ObservableObject {
-    static let maximumFiles = 12
+public final class LedgerScreenshotSession: ObservableObject {
+    public static let maximumFiles = 12
     typealias Recognizer = @Sendable (URL) async throws -> LedgerScreenshotRecognition.Result
 
-    struct Item: Identifiable {
-        enum Status: Equatable {
+    public struct Item: Identifiable {
+        public enum Status: Equatable {
             case pending
             case recognized(LedgerScreenshotRecognition.Result)
             case failed(String)
             case imported
         }
 
-        let id = UUID()
-        let url: URL
-        var status: Status = .pending
+        public let id = UUID()
+        public let url: URL
+        public internal(set) var status: Status = .pending
 
-        var result: LedgerScreenshotRecognition.Result? {
+        public var result: LedgerScreenshotRecognition.Result? {
             if case .recognized(let value) = status { return value }
             return nil
         }
 
-        var canRetry: Bool {
+        public var canRetry: Bool {
             switch status {
             case .failed: return true
             case .recognized(let result):
@@ -34,12 +34,12 @@ final class LedgerScreenshotSession: ObservableObject {
         }
     }
 
-    @Published private(set) var items: [Item] = []
-    @Published private(set) var bookID: UUID?
-    @Published private(set) var accountID: UUID?
-    @Published private(set) var isParsing = false
-    @Published private(set) var errorMessage: String?
-    @Published private(set) var generation: UInt64 = 0
+    @Published public private(set) var items: [Item] = []
+    @Published public private(set) var bookID: UUID?
+    @Published public private(set) var accountID: UUID?
+    @Published public private(set) var isParsing = false
+    @Published public private(set) var errorMessage: String?
+    @Published public private(set) var generation: UInt64 = 0
 
     var fileCount: Int { items.count }
     var hasPreview: Bool { !isParsing && items.contains { $0.status != .pending } }
@@ -48,13 +48,15 @@ final class LedgerScreenshotSession: ObservableObject {
     private var activeTask: Task<Void, Never>?
     private var isClosed = false
 
-    init(recognizer: @escaping Recognizer = {
-        try await LedgerScreenshotRecognition.recognize(fileURL: $0)
-    }) {
+    public convenience init(allowManualOnVisionFailure: Bool = false) {
+        self.init(recognizer: { try await LedgerScreenshotRecognition.recognize(fileURL: $0, allowManualOnVisionFailure: allowManualOnVisionFailure) })
+    }
+
+    init(recognizer: @escaping Recognizer) {
         self.recognizer = recognizer
     }
 
-    func selectFiles(_ urls: [URL]) {
+    public func selectFiles(_ urls: [URL]) {
         guard !isClosed else { return }
         invalidateRound()
         guard urls.count <= Self.maximumFiles else {
@@ -65,20 +67,20 @@ final class LedgerScreenshotSession: ObservableObject {
         items = urls.map { Item(url: $0) }
     }
 
-    func selectBook(_ id: UUID?) {
+    public func selectBook(_ id: UUID?) {
         guard !isClosed, id != bookID else { return }
         invalidateRound()
         bookID = id
         accountID = nil
     }
 
-    func selectAccount(_ id: UUID?) {
+    public func selectAccount(_ id: UUID?) {
         guard !isClosed, id != accountID else { return }
         invalidateRound()
         accountID = id
     }
 
-    func parse() {
+    public func parse() {
         guard !isClosed, !isParsing else { return }
         if items.isEmpty {
             if errorMessage == nil { errorMessage = "请先选择 PNG 或 JPEG 图片。" }
@@ -87,23 +89,23 @@ final class LedgerScreenshotSession: ObservableObject {
         start(items.filter { $0.status == .pending })
     }
 
-    func retry(_ id: UUID) {
+    public func retry(_ id: UUID) {
         guard !isClosed, !isParsing, let index = items.firstIndex(where: { $0.id == id && $0.canRetry }) else { return }
         items[index].status = .pending
         start([items[index]])
     }
 
-    func markImported(_ id: UUID) {
+    public func markImported(_ id: UUID) {
         guard !isClosed, let index = items.firstIndex(where: { $0.id == id && $0.result != nil }) else { return }
         items[index].status = .imported
     }
 
-    func cancelParsing() {
+    public func cancelParsing() {
         guard isParsing else { return }
         invalidateRound()
     }
 
-    func close() {
+    public func close() {
         guard !isClosed else { return }
         invalidateRound()
         isClosed = true

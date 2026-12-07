@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 /// Isolated input decoder for future WeChat import. It does not interpret or commit transactions.
-enum LedgerWechatFile {
+public enum LedgerWechatFile {
     static func boundRefundSources(_ sources: [Int: UUID], selectedSourceHash: String?, actualSourceHash: String) -> [Int: UUID] {
         guard let selectedSourceHash, selectedSourceHash == actualSourceHash else { return [:] }
         return sources
@@ -108,16 +108,16 @@ enum LedgerWechatFile {
         return observedTransferAccounts(title, fallback: fallback)
     }
 
-    enum Direction { case expense, income, unknown }
-    struct Candidate {
-        let sourceLine: Int
-        let fields: [String]
-        let direction: Direction
-        let rawAmount: String
-        let rawID: String
-        let rawStatus: String
-        let categoryQuery: String?
-        let issues: [String]
+    public enum Direction { case expense, income, unknown }
+    public struct Candidate {
+        public let sourceLine: Int
+        public let fields: [String]
+        public let direction: Direction
+        public let rawAmount: String
+        public let rawID: String
+        public let rawStatus: String
+        public let categoryQuery: String?
+        public let issues: [String]
     }
 
     /// Extracts evidence for review; it never creates ledger entries.
@@ -157,19 +157,19 @@ enum LedgerWechatFile {
         }
     }
 
-    struct Inspection {
-        let sourceHash: String
-        let encoding: String
-        let delimiter: Character
-        let headerLine: Int
-        let header: [String]
-        let warnings: [String]
-        let candidates: [Candidate]
+    public struct Inspection {
+        public let sourceHash: String
+        public let encoding: String
+        public let delimiter: Character
+        public let headerLine: Int
+        public let header: [String]
+        public let warnings: [String]
+        public let candidates: [Candidate]
     }
 
     /// Read-only inspection; callers must not interpret this as permission to commit.
-    static func inspect(_ data: Data) throws -> Inspection {
-        let parsed = try readAuto(data)
+    public static func inspect(_ data: Data, detectHeaderDelimiter: Bool = false) throws -> Inspection {
+        let parsed = try detectHeaderDelimiter ? readUsingHeader(data) : readAuto(data)
         let located = locateRecords(parsed.result)
         guard let headerLine = located.headerLine else { throw ReadError.malformed }
         let headerIndex = parsed.result.sourceLines.firstIndex(of: headerLine)!
@@ -183,6 +183,16 @@ enum LedgerWechatFile {
         return Inspection(sourceHash: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
                           encoding: parsed.result.encoding, delimiter: parsed.delimiter,
                           headerLine: headerLine, header: header, warnings: warnings, candidates: try candidates(parsed.result))
+    }
+
+    private static func readUsingHeader(_ data: Data) throws -> (result: Result, delimiter: Character) {
+        guard data.count <= 5 * 1024 * 1024 else { throw ReadError.tooLarge }
+        for delimiter: Character in [",", "\t", ";"] {
+            guard let result = try? read(data, delimiter: delimiter),
+                  result.rows.contains(where: { row in row.count >= 9 && row.first?.contains("交易时间") == true }) else { continue }
+            return (result, delimiter)
+        }
+        return try readAuto(data)
     }
 
     /// Applies the observed x86 local fallback conditions, not a general delimiter detector.

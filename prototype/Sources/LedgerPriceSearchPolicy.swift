@@ -2,18 +2,7 @@ import Foundation
 
 /// Isolated search-string policy. Retained raw strings are limited to ordinary
 /// CNY records. Lookup also supports canonical principals of posted transfers.
-enum LedgerPriceSearchPolicy {
-    enum Kind: String, Codable, Sendable {
-        case expense, income, transfer
-    }
-
-    struct Context: Codable, Equatable, Sendable {
-        var kind: Kind
-        var currencyCode: String = "CNY"
-        var amountMinor: Int64
-        var discountMinor: Int64 = 0
-    }
-
+extension LedgerPriceSearchPolicy {
     enum Provenance: Equatable, Sendable {
         /// The host supplies a captured/retained price string, not UI formatting.
         case trustedRaw
@@ -32,8 +21,6 @@ enum LedgerPriceSearchPolicy {
         let normalized: String
         let exactCandidates: [String]
     }
-
-    static let maximumTextLength = 64
 
     /// Match exactly the branch strings proven at source 0x10045e04c/0x10045e068.
     /// This is one amount alternative; the host retains its text OR and all
@@ -143,34 +130,6 @@ enum LedgerPriceSearchPolicy {
         return text
     }
 
-    /// Exact nonnegative two-minor-unit parser. Additional fractional zeros are
-    /// accepted only as lexical padding; real third-place precision is refused.
-    /// It never round-trips Int64 through Double/Float/NumberFormatter.
-    static func parseMinor(_ text: String) -> Int64? {
-        let bytes = Array(text.utf8)
-        guard !bytes.isEmpty, bytes.count <= maximumTextLength,
-              bytes.allSatisfy({ (48...57).contains($0) || $0 == 46 }) else { return nil }
-        let parts = bytes.split(separator: 46, omittingEmptySubsequences: false)
-        guard parts.count <= 2, let integral = parts.first, !integral.isEmpty else { return nil }
-        let fraction = parts.count == 2 ? Array(parts[1]) : []
-        guard parts.count == 1 || !fraction.isEmpty,
-              fraction.dropFirst(2).allSatisfy({ $0 == 48 }) else { return nil }
-        var whole: UInt64 = 0
-        for digit in integral {
-            let mul = whole.multipliedReportingOverflow(by: 10)
-            guard !mul.overflow else { return nil }
-            let add = mul.partialValue.addingReportingOverflow(UInt64(digit - 48))
-            guard !add.overflow else { return nil }
-            whole = add.partialValue
-        }
-        let cents = (fraction.first.map { UInt64($0 - 48) } ?? 0) * 10 + (fraction.count > 1 ? UInt64(fraction[1] - 48) : 0)
-        let mul = whole.multipliedReportingOverflow(by: 100)
-        guard !mul.overflow else { return nil }
-        let total = mul.partialValue.addingReportingOverflow(cents)
-        guard !total.overflow, total.partialValue <= UInt64(Int64.max) else { return nil }
-        return Int64(total.partialValue)
-    }
-
     /// Explicit fixed local canonical policy for missing/unusable legacy raw:
     /// no grouping, no currency/direction symbols, only meaningful cents.
     private static func canonical(_ minor: Int64) -> String {
@@ -181,51 +140,16 @@ enum LedgerPriceSearchPolicy {
         return whole + "." + (fraction.hasSuffix("0") ? String(fraction.dropLast()) : fraction)
     }
 
-    private static func priceMinor(_ context: Context) -> Int64? {
-        guard context.currencyCode == "CNY", context.amountMinor >= 0, context.discountMinor >= 0,
-              context.discountMinor <= context.amountMinor else { return nil }
-        switch context.kind {
-        case .expense:
-            let net = context.amountMinor.subtractingReportingOverflow(context.discountMinor)
-            return net.overflow ? nil : net.partialValue
-        case .income: return context.discountMinor == 0 ? context.amountMinor : nil
-        case .transfer: return context.amountMinor
-        }
-    }
 }
 
-/// Optional search metadata, bound to the persisted amount and its price basis.
-struct LedgerPriceSearchRepresentation: Codable, Equatable, Sendable {
-    static let schemaVersion = 27
-    let formatVersion: Int
-    let text: String
-    let context: LedgerPriceSearchPolicy.Context
-
+extension LedgerPriceSearchRepresentation {
     static func capture(_ input: String, context: LedgerPriceSearchPolicy.Context) -> Self? {
         guard let price = LedgerPriceSearchPolicy.captureInput(context: context, rawAmountText: input) else { return nil }
         return Self(formatVersion: 1, text: price.text, context: context)
     }
-
-    func matches(_ current: LedgerPriceSearchPolicy.Context?) -> Bool {
-        formatVersion == 1 && context == current &&
-            LedgerPriceSearchPolicy.resolve(context: context, trustedRawPriceText: text)?.provenance == .trustedRaw
-    }
 }
 
 extension LedgerEntry {
-    /// The stored lexical form can survive a temporary reimbursement flag,
-    /// but it is not used for searching while that flag is enabled.
-    var retainedSearchPriceContext: LedgerPriceSearchPolicy.Context? {
-        guard let priceKind = LedgerPriceSearchPolicy.Kind(rawValue: kind.rawValue),
-              currencyCode == "CNY", originalAmountMinor == nil, foreignTransfer == nil,
-              splitLines.isEmpty, sourceExpenseID == nil,
-              !isReimbursementReceipt, !isReimbursementAdjustment, relatedLoanAccountID == nil,
-              installmentPlanID == nil, installmentTermID == nil, installmentComponent == nil,
-              retainedInstallmentContext == nil, !isRecurringOwned, externalRequestID == nil else { return nil }
-        return .init(kind: priceKind, currencyCode: currencyCode, amountMinor: amountMinor,
-                     discountMinor: kind == .expense ? discountMinor : 0)
-    }
-
     var searchPriceContext: LedgerPriceSearchPolicy.Context? {
         isReimbursable ? nil : retainedSearchPriceContext
     }
