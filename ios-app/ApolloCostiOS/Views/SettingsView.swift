@@ -1,3 +1,4 @@
+import ApolloCostCore
 import SwiftUI
 
 struct SettingsView: View {
@@ -10,10 +11,18 @@ struct SettingsView: View {
     @State private var sheet: Destination?
     @State private var replacement: Replacement?
     @State private var error: String?
+    @State private var preferenceError: String?
+    @State private var returnToLedgerAfterDismissal = false
+    private let onReturnToLedger: (() -> Void)?
+
+    init(onReturnToLedger: (() -> Void)? = nil) {
+        self.onReturnToLedger = onReturnToLedger
+    }
 
     private enum Destination: String, Identifiable, CaseIterable {
         case budgets = "预算中心", reimbursements = "报销中心"
         case installments = "消费分期", recurring = "周期记账"
+        case savings = "存钱计划", templates = "记账模板", receipt = "记账小票"
         case rates = "汇率管理", categories = "分类管理", files = "文件导入与历史", ocr = "截图识别", search = "搜索账单"
         var id: Self { self }
         var icon: String {
@@ -22,6 +31,9 @@ struct SettingsView: View {
             case .reimbursements: "doc.text"
             case .installments: "creditcard.and.123"
             case .recurring: "calendar.badge.clock"
+            case .savings: "target"
+            case .templates: "rectangle.on.rectangle"
+            case .receipt: "receipt"
             case .rates: "arrow.left.arrow.right"
             case .categories: "square.grid.2x2"
             case .files: "tray.and.arrow.down"
@@ -75,6 +87,14 @@ struct SettingsView: View {
                             .font(.footnote).foregroundStyle(theme.muted)
                     }
                 }.ledgerCard()
+                VStack(alignment: .leading, spacing: 12) {
+                    Toggle("启用模板快捷入口", isOn: templatePreference(\.templateShortcutsEnabled))
+                    Divider()
+                    Toggle("模板记账保存后返回首页", isOn: templatePreference(\.returnsHomeAfterTemplateEntry))
+                    if let preferenceError {
+                        Text(preferenceError).font(.footnote).foregroundStyle(theme.expense)
+                    }
+                }.font(.subheadline).ledgerCard()
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Destination.allCases) { destination in
                         Button { sheet = destination } label: {
@@ -85,7 +105,7 @@ struct SettingsView: View {
                                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(theme.muted)
                             }.padding(.vertical, 12).contentShape(Rectangle())
                         }.buttonStyle(.plain)
-                        if destination != .search { Divider() }
+                        if destination != Destination.allCases.last { Divider() }
                     }
                 }.ledgerCard()
                 VStack(alignment: .leading, spacing: 14) {
@@ -97,12 +117,19 @@ struct SettingsView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).ledgerCard()
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
-        .sheet(item: $sheet) { route in
+        .sheet(item: $sheet, onDismiss: {
+            guard returnToLedgerAfterDismissal else { return }
+            returnToLedgerAfterDismissal = false
+            onReturnToLedger?()
+        }) { route in
             switch route {
             case .budgets: BudgetCenterView(date: controller.month)
             case .reimbursements: ReimbursementCenterView()
             case .installments: InstallmentsView()
             case .recurring: RecurringView()
+            case .savings: SavingsView()
+            case .templates: TemplatesView(management: true, onReturnHome: { returnToLedgerAfterDismissal = true })
+            case .receipt: ReceiptShareView()
             case .rates: CurrencySettingsView()
             case .categories: CategoryManagerSheet()
             case .files: ImportCenterView()
@@ -122,5 +149,16 @@ struct SettingsView: View {
         .alert("账本未能替换", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("好") { error = nil }
         } message: { Text(error ?? "") }
+    }
+
+    private func templatePreference(
+        _ keyPath: WritableKeyPath<LedgerLocalPreferenceSnapshot.RecordValues, Bool?>
+    ) -> Binding<Bool> {
+        Binding(
+            get: { controller.store.recordPreferencesSnapshot[keyPath: keyPath] ?? true },
+            set: { enabled in
+                preferenceError = controller.store.updateRecordPreferences { $0[keyPath: keyPath] = enabled }
+            }
+        )
     }
 }

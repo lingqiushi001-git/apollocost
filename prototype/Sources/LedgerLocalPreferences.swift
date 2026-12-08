@@ -65,7 +65,7 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
     static let automaticRecurringExecutionKey = "ApolloCost.automaticRecurringExecution.v1"
     static let showsHiddenAccountsAndBillsKey = "ApolloCost.showsHiddenAccountsAndBills"
     static let overviewCycleKey = "ReplicaOverviewCycle.v1"
-    static let searchHistoryKey = "ApolloCost.searchHistory"
+    public static let searchHistoryKey = "ApolloCost.searchHistory"
     static let knownUserDefaultsKeys = [
         recordPreferencesKey, systemIconColorsKey, systemIconImagesKey, activeBookIDKey,
         showsHiddenAccountsAndBillsKey, overviewCycleKey, searchHistoryKey, automaticRecurringExecutionKey

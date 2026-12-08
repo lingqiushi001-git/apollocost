@@ -5,89 +5,614 @@ struct LedgerSearchView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var kind: EntryKind?
-    @State private var period = LedgerSearchTime.all
-    @State private var selected: TransactionRow?
+    @State private var filter = LedgerSearchFilter()
+    @State private var filtersOpen = false
+    @State private var appliedFilters = false
+    @State private var history: [String] = []
+    @State private var shortcutsOpen = true
+    @State private var batchSelection: Set<LedgerSearchEntryIdentity>?
+    @State private var detail: TransactionRow?
+    @State private var bookReturn: BookReturn?
+    @State private var error: String?
+    @State private var includeExcludedExpense = false
+    @State private var includeExcludedIncome = false
+    @State private var originBookID: UUID?
+    @State private var initialized = false
+    @State private var retainedBaseline: Data?
+    @State private var retainedWrites = LedgerSearchRetentionSession()
 
-    private var results: [TransactionRow] {
-        let store = controller.store
-        guard let bookID = store.activeBookID else { return [] }
-        var filter = LedgerSearchFilter()
-        filter.bookIDs = [bookID]
-        filter.query = query
-        filter.time = period
-        filter.kinds = kind.map { [$0] } ?? []
+    private struct BookReturn {
+        let origin: UUID
+        let target: UUID
+        var entries: [LedgerEntry]?
+        var templates: [LedgerRecordTemplate] = []
+        var stay = false
+    }
+
+    private var store: LedgerStore { controller.store }
+    private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
+    private var query: String { filter.query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
         let document = store.searchDocument
-        let visibility = TransactionRow.ReceiptVisibility(store: store)
-        let bookEntries = store.entries
         let now = Date()
-        let matches = LedgerSearchEngine.resultRows(document, using: filter, asOf: now,
-            showsHidden: store.showsHiddenAccountsAndBills, periodRules: store.periodRules)
-        var rows: [TransactionRow] = matches.compactMap { match in
-            if let excess = match.refundIncomeAmount {
-                return TransactionRow(entry: match.entry, side: .excess, excess: excess)
+        let availableBooks = Set(document.books.filter { !$0.isArchived }.map(\.id))
+        var scope = filter
+        scope.bookIDs = filter.bookIDs.isEmpty ? availableBooks : filter.bookIDs.intersection(availableBooks)
+        let matches = scope.bookIDs.isEmpty ? [] : LedgerSearchEngine.resultRows(document, using: scope, asOf: now,
+            showsHidden: store.showsHiddenAccountsAndBills, fuzzyAmountSearch: preferences.fuzzyAmountSearch == true,
+            periodRules: store.periodRules)
+        let rows = scope.bookIDs.isEmpty ? [] : visibleRows(matches, in: document, scope: scope, now: now)
+        let selectable = BatchEditSupport.selectableIdentities(in: rows, activeBookID: store.activeBookID)
+        return NavigationStack {
+            VStack(spacing: 8) {
+                controls
+                if query.isEmpty && batchSelection == nil { shortcuts }
+                summaryStrip(LedgerSearchEngine.summary(rows: matches, document: document), count: rows.count)
+                if rows.isEmpty {
+                    ContentUnavailableView("没有匹配的账单", systemImage: "magnifyingglass",
+                                           description: Text("试试其他关键词或调整筛选条件。"))
+                } else {
+                    List(rows) { row in
+                        VStack(alignment: .leading, spacing: 0) {
+                            BatchSelectableRow(selection: $batchSelection, row: row, selectable: selectable, showDate: true) {
+                                open(row)
+                            }
+                            if row.entry.bookID != store.activeBookID,
+                               let name = document.books.first(where: { $0.id == row.entry.bookID })?.name {
+                                Text(name).font(.caption2).foregroundStyle(theme.muted)
+                                    .padding(.leading, batchSelection == nil ? 48 : 78).padding(.bottom, 4)
+                            }
+                        }
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    }
+                    .listStyle(.plain)
+                    .scrollDismissesKeyboard(.interactively)
+                }
             }
-            guard visibility.shows(match.entry, in: bookEntries) else { return nil }
-            return TransactionRow(entry: match.entry)
+            .background(theme.background)
+            .searchable(text: $filter.query, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "搜索分类、备注、账户或金额")
+            .onSubmit(of: .search) { remember(filter.query) }
+            .navigationTitle("搜索账单").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(batchSelection == nil ? "批量" : "完成") {
+                        batchSelection = batchSelection == nil ? [] : nil
+                    }.disabled(batchSelection == nil && selectable.isEmpty)
+                }
+            }
+            .modifier(BatchEditSupport(selection: $batchSelection, selectable: selectable))
         }
-        var transfers = filter
+        .tint(theme.accentText)
+        .onAppear(perform: initialize)
+        .onReceive(NotificationCenter.default.publisher(for: .ledgerLocalPreferenceStorageChanged,
+                                                        object: store.preferences as AnyObject).receive(on: RunLoop.main)) { _ in
+            history = store.preferences.recentSearchQueries
+        }
+        .onReceive(store.$activeBookID) { bookID in
+            if bookReturn != nil {
+                if bookID != bookReturn?.target { bookReturn?.stay = true }
+            } else if initialized, bookID != originBookID {
+                originBookID = bookID
+                retainedBaseline = preferences.retainedSearchFilter
+                retainedWrites = LedgerSearchRetentionSession(initial: encodedFilter(for: bookID))
+            }
+        }
+        .sheet(isPresented: $filtersOpen, onDismiss: {
+            if appliedFilters {
+                appliedFilters = false
+                persistSelectors()
+            }
+        }) {
+            LedgerSearchFilterSheet(filter: filter, document: document, showsHidden: store.showsHiddenAccountsAndBills) { updated in
+                var applied = updated
+                applied.query = filter.query
+                filter = applied
+                appliedFilters = true
+            }
+        }
+        .sheet(item: $detail, onDismiss: restoreBook) { row in
+            TransactionDestination(row: row)
+                .safeAreaInset(edge: .bottom) {
+                    if bookReturn != nil {
+                        Button("留在此账本") {
+                            bookReturn?.stay = true
+                            detail = nil
+                        }.buttonStyle(.bordered).padding(8)
+                            .frame(maxWidth: .infinity).background(.regularMaterial)
+                    }
+                }
+        }
+        .alert("搜索账单", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("好", role: .cancel) { error = nil }
+        } message: { Text(error ?? "") }
+    }
+
+    private var controls: some View {
+        HStack {
+            Button {
+                filtersOpen = true
+            } label: {
+                Label("筛选", systemImage: "line.3.horizontal.decrease.circle")
+            }.accessibilityValue(hasSelectors ? "已设置条件" : "全部账单")
+            Spacer()
+            Menu {
+                Picker("排序", selection: Binding(get: { filter.sort }, set: { sort in
+                    filter.sort = sort
+                    persistSelectors()
+                })) {
+                    ForEach(LedgerSearchSort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            } label: { Label("排序", systemImage: "arrow.up.arrow.down") }
+            .accessibilityValue(filter.sort.rawValue)
+            Menu {
+                Toggle("模糊金额匹配", isOn: preference(\.fuzzyAmountSearch))
+                Toggle("保留搜索筛选条件", isOn: preference(\.retainsSearchFilter))
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("搜索设置") }
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 16)
+    }
+
+    private var hasSelectors: Bool {
+        var selectors = filter
+        selectors.query = ""
+        selectors.sort = .standard
+        return selectors != LedgerSearchFilter()
+    }
+
+    private var shortcuts: some View {
+        DisclosureGroup(isExpanded: $shortcutsOpen) {
+            VStack(alignment: .leading, spacing: 8) {
+                if !history.isEmpty {
+                    HStack {
+                        Text("搜索历史").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                        Spacer()
+                        Button("清空历史", role: .destructive) { deleteHistory(nil) }.font(.caption)
+                    }
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(history, id: \.self) { keyword in
+                                HStack(spacing: 4) {
+                                    shortcut(keyword)
+                                    Button { deleteHistory(keyword) } label: {
+                                        Image(systemName: "xmark.circle").frame(width: 32, height: 36)
+                                    }.accessibilityLabel("删除历史「\(keyword)」")
+                                }
+                            }
+                        }
+                    }.scrollIndicators(.hidden)
+                }
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(LedgerSearchEngine.suggestions, id: \.self, content: shortcut)
+                    }
+                }.scrollIndicators(.hidden)
+            }.padding(.top, 4)
+        } label: {
+            Text("快捷搜索").font(.subheadline.weight(.semibold))
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func shortcut(_ keyword: String) -> some View {
+        Button {
+            filter.query = keyword
+            remember(keyword)
+        } label: {
+            Text(keyword).font(.caption.weight(.semibold))
+                .padding(.horizontal, 10).frame(minHeight: 36)
+                .background(theme.soft, in: Capsule())
+        }.buttonStyle(.plain)
+    }
+
+    private func remember(_ keyword: String) {
+        guard !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if let updated = store.preferences.rememberSearchQuery(keyword) {
+            history = updated
+        } else {
+            error = store.preferences.lastErrorMessage
+        }
+    }
+
+    private func deleteHistory(_ keyword: String?) {
+        let storage = store.preferences
+        let saved: Bool
+        if let keyword {
+            let updated = storage.recentSearchQueries.filter { $0 != keyword }
+            saved = storage.set(updated, forKey: LedgerLocalPreferenceSnapshot.searchHistoryKey)
+        } else {
+            saved = storage.clearSearchHistory()
+        }
+        if saved { history = storage.recentSearchQueries }
+        else { error = storage.lastErrorMessage ?? "搜索历史未能更新。" }
+    }
+
+    private func preference(_ keyPath: WritableKeyPath<LedgerLocalPreferenceSnapshot.RecordValues, Bool?>) -> Binding<Bool> {
+        Binding(get: { preferences[keyPath: keyPath] ?? false }, set: { value in
+            error = store.updateRecordPreferences { $0[keyPath: keyPath] = value }
+            if error == nil, keyPath == \.retainsSearchFilter, value {
+                persistSelectors()
+            }
+        })
+    }
+
+    private func initialize() {
+        guard !initialized else { return }
+        let bookID = store.activeBookID
+        originBookID = bookID
+        retainedBaseline = preferences.retainedSearchFilter
+        if preferences.retainsSearchFilter == true, let bookID, let data = retainedBaseline,
+           let restored = LedgerRetainedSearchFilter.restore(data, in: store.searchDocument, originBookID: bookID,
+                                                           showsHidden: store.showsHiddenAccountsAndBills) {
+            filter = restored
+        }
+        retainedWrites = LedgerSearchRetentionSession(initial: encodedFilter(for: bookID))
+        history = store.preferences.recentSearchQueries
+        initialized = true
+    }
+
+    private func encodedFilter(for bookID: UUID?) -> Data? {
+        guard let bookID else { return nil }
+        return LedgerRetainedSearchFilter.encode(filter, in: store.searchDocument, originBookID: bookID,
+                                                 showsHidden: store.showsHiddenAccountsAndBills)
+    }
+
+    private func persistSelectors() {
+        guard initialized, originBookID == store.activeBookID, preferences.retainsSearchFilter == true else { return }
+        guard let encoded = encodedFilter(for: originBookID) else {
+            error = "筛选项已变化，请重新选择后再保留。"
+            return
+        }
+        let stored = preferences.retainedSearchFilter
+        switch retainedWrites.prepareSave(encoded, stored: stored) {
+        case .unchanged:
+            if stored == encoded { retainedBaseline = stored }
+        case .conflict:
+            error = "另一个窗口已更新保留的搜索条件，请重新打开搜索。"
+        case .write:
+            // A separate Store is checked again by the file-backed preference revision.
+            guard stored == retainedBaseline else {
+                error = "另一个窗口已更新保留的搜索条件。当前筛选仍可使用，重新打开搜索后可读取已保存条件。"
+                return
+            }
+            if let message = store.updateRecordPreferences({ $0.retainedSearchFilter = encoded }) {
+                error = "搜索筛选条件未能保存。\n" + message
+            } else {
+                retainedBaseline = encoded
+                retainedWrites.resolve(encoded)
+            }
+        }
+    }
+
+    private func open(_ row: TransactionRow) {
+        let identity = LedgerSearchEntryIdentity(row.entry)
+        guard let origin = store.activeBookID, let target = identity.bookID else {
+            error = "无法识别账单所在账本。"
+            return
+        }
+        if origin != target { bookReturn = .init(origin: origin, target: target) }
+        guard store.openEntryBook(for: identity), let entry = store.entryInActiveBook(for: identity) else {
+            if origin != store.activeBookID { store.selectBook(origin) }
+            bookReturn = nil
+            error = store.storageMessage ?? "账单已变化或所属账本无法打开。"
+            return
+        }
+        // Capture the destination after selection, when its derived entries are published.
+        if origin != target {
+            bookReturn?.entries = store.entries
+            bookReturn?.templates = store.currentBookTemplates
+        }
+        remember(filter.query)
+        detail = TransactionRow(entry: entry, side: row.side, excess: row.excess)
+    }
+
+    private func restoreBook() {
+        guard let pending = bookReturn else { return }
+        if !pending.stay, store.activeBookID == pending.target,
+           pending.entries == store.entries, store.currentBookTemplates == pending.templates {
+            store.selectBook(pending.origin)
+            if store.activeBookID != pending.origin {
+                error = store.storageMessage ?? "无法切回原账本。"
+            }
+        }
+        bookReturn = nil
+        if store.activeBookID != originBookID {
+            originBookID = store.activeBookID
+            retainedBaseline = preferences.retainedSearchFilter
+            retainedWrites = LedgerSearchRetentionSession(initial: encodedFilter(for: originBookID))
+        }
+    }
+
+    private func visibleRows(_ matches: [LedgerSearchResultRow], in document: LedgerDocument,
+                             scope: LedgerSearchFilter, now: Date) -> [TransactionRow] {
+        let visibility = TransactionRow.ReceiptVisibility(store: store)
+        var rows = matches.compactMap { match -> TransactionRow? in
+            if let amount = match.refundIncomeAmount {
+                return .init(entry: match.entry, side: .excess, excess: amount)
+            }
+            return visibility.shows(match.entry, in: document.entries) ? .init(entry: match.entry) : nil
+        }
+        // The economic rows above already carry the fee and discount totals.
+        // Components remain searchable by their own displayed direction and amount.
+        var transfers = scope
         transfers.kinds = [.transfer]
         transfers.query = ""
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        transfers.minimumMinor = nil
+        transfers.maximumMinor = nil
+        let priceQuery = LedgerPriceSearchPolicy.query(query)
+        let fuzzy = preferences.fuzzyAmountSearch == true
         for entry in LedgerSearchEngine.filter(document, using: transfers, asOf: now,
-                showsHidden: store.showsHiddenAccountsAndBills, periodRules: store.periodRules) {
-            for component in TransactionRow.transferComponents(entry) {
-                let direction: EntryKind = component.side == .fee ? .expense : .income
-                guard kind == nil || kind == direction else { continue }
-                let fields = [component.side.title, entry.note, store.accountName(component.accountID), component.displayAmount]
-                if needle.isEmpty || needle == "全部" || needle == "仅" + direction.title ||
-                    fields.contains(where: { $0.localizedCaseInsensitiveContains(needle) }) {
-                    rows.append(component)
+            showsHidden: store.showsHiddenAccountsAndBills, periodRules: store.periodRules) {
+            for row in TransactionRow.transferComponents(entry) {
+                let direction: EntryKind = row.side == .fee ? .expense : .income
+                let amount = rowAmount(row)
+                guard scope.kinds.isEmpty || scope.kinds.contains(direction),
+                      amount >= (scope.minimumMinor ?? 0), amount <= (scope.maximumMinor ?? Int64.max) else { continue }
+                if matchesTransferComponent(row, direction: direction, priceQuery: priceQuery, fuzzy: fuzzy) {
+                    rows.append(row)
                 }
             }
         }
-        return rows.sorted {
-            if $0.entry.date != $1.entry.date { return $0.entry.date > $1.entry.date }
-            if $0.entry.createdAt != $1.entry.createdAt { return $0.entry.createdAt > $1.entry.createdAt }
-            if $0.entry.id != $1.entry.id { return $0.entry.id.uuidString < $1.entry.id.uuidString }
-            if $0.side == .record { return $1.side != .record }
-            if $1.side == .record { return false }
-            return $0.id < $1.id
+        return rows.enumerated().sorted { left, right in
+            let a = left.element, b = right.element
+            if scope.sort == .largest || scope.sort == .smallest {
+                let first = rowAmount(a), second = rowAmount(b)
+                if first != second { return scope.sort == .largest ? first > second : first < second }
+            }
+            if a.entry.date != b.entry.date {
+                return scope.sort == .oldest ? a.entry.date < b.entry.date : a.entry.date > b.entry.date
+            }
+            if a.entry.createdAt != b.entry.createdAt { return a.entry.createdAt > b.entry.createdAt }
+            return left.offset < right.offset
+        }.map(\.element)
+    }
+
+    private func matchesTransferComponent(_ row: TransactionRow, direction: EntryKind,
+                                          priceQuery: LedgerPriceSearchPolicy.Query?, fuzzy: Bool) -> Bool {
+        let entry = row.entry
+        switch query {
+        case "", "全部", "转账": return true
+        case "仅支出": return direction == .expense
+        case "仅收入": return direction == .income
+        case "退款", "报销": return false
+        case "优惠": return row.side == .discount
+        case "不计收支": return entry.excludeFromIncomeExpense
+        case "不计预算": return entry.excludeFromBudget
+        case "包含图片": return !entry.attachmentPaths.isEmpty
+        case "不包含图片": return entry.attachmentPaths.isEmpty
+        case "不包含账户": return row.accountID == nil
+        case "还款": return store.accountForHistoricalDisplay(entry.toAccountID)?.kind == .credit
+        default:
+            let original = row.side == .fee ? entry.originalFeeMinor : entry.originalDiscountMinor
+            if let priceQuery, let price = LedgerPriceSearchPolicy.resolveTransferPrincipal(original ?? rowAmount(row)),
+               LedgerPriceSearchPolicy.matches(price, query: priceQuery, fuzzy: fuzzy) { return true }
+            return [row.side.title, entry.note, store.accountName(row.accountID)]
+                .contains { $0.localizedCaseInsensitiveContains(query) }
         }
+    }
+
+    private func rowAmount(_ row: TransactionRow) -> Int64 {
+        switch row.side {
+        case .record: row.entry.amountMinor
+        case .excess: row.excess
+        case .fee: row.entry.feeMinor
+        case .discount: row.entry.discountMinor
+        }
+    }
+
+    private func summaryStrip(_ summary: LedgerSearchSummary?, count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("汇总 · \(count) 条明细").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+                .padding(.horizontal, 16)
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    Button { includeExcludedExpense.toggle() } label: {
+                        summaryCard(includeExcludedExpense ? "支出（含不计）" : "支出", summary?.expenseTotal(includingExcluded: includeExcludedExpense),
+                                    color: theme.expense, switchable: true)
+                    }.accessibilityHint("切换是否包含不计收支的支出")
+                    Button { includeExcludedIncome.toggle() } label: {
+                        summaryCard(includeExcludedIncome ? "收入（含不计）" : "收入", summary?.incomeTotal(includingExcluded: includeExcludedIncome),
+                                    color: theme.income, switchable: true)
+                    }.accessibilityHint("切换是否包含不计收支的收入")
+                    summaryCard("结余", summary?.balanceMinor)
+                    summaryCard("手续费", summary?.fee)
+                    summaryCard("优惠", summary?.discount)
+                    summaryCard("退款", summary?.refund)
+                    summaryCard("退款收入", summary?.refundIncome)
+                    summaryCard("退款入账", summary?.refundTransfer)
+                    summaryCard("转账", summary?.transfer)
+                    summaryCard("待报销", summary?.pendingReimbursement)
+                    summaryCard("已报销", summary?.reimbursed)
+                    summaryCard("报销入账", summary?.reimbursementIncome)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+            }.scrollIndicators(.hidden)
+        }
+    }
+
+    private func summaryCard(_ title: String, _ minor: Int64?, color: Color? = nil, switchable: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(title)
+                if switchable { Image(systemName: "arrow.left.arrow.right").accessibilityHidden(true) }
+            }.font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
+            Text(minor.map { LedgerMoneyDisplayOptions().amount($0) } ?? "超出范围")
+                .font(.subheadline.bold()).monospacedDigit().foregroundStyle(color ?? theme.text)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(minWidth: 90, alignment: .leading)
+        .background(theme.card, in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct LedgerSearchFilterSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.ledgerTheme) private var theme
+    @State private var draft: LedgerSearchFilter
+    @State private var amountChoice: AmountChoice
+    @State private var minimum: String
+    @State private var maximum: String
+    @State private var error: String?
+    let document: LedgerDocument
+    let showsHidden: Bool
+    let apply: (LedgerSearchFilter) -> Void
+
+    private static let times: [LedgerSearchTime] = [.all, .week, .month, .previousMonth, .quarter, .year, .previousYear, .custom]
+    private enum AmountChoice: String, CaseIterable {
+        case all = "全部", underTen = "10 以下", tenToHundred = "10–100"
+        case hundredToThousand = "100–1 千", thousandToTenThousand = "1 千–1 万"
+        case tenToHundredThousand = "1 万–10 万", aboveHundredThousand = "10 万以上", custom = "自定义"
+
+        var bounds: (Int64?, Int64?) {
+            switch self {
+            case .all, .custom: (nil, nil)
+            case .underTen: (nil, 1_000)
+            case .tenToHundred: (1_000, 10_000)
+            case .hundredToThousand: (10_000, 100_000)
+            case .thousandToTenThousand: (100_000, 1_000_000)
+            case .tenToHundredThousand: (1_000_000, 10_000_000)
+            case .aboveHundredThousand: (10_000_000, nil)
+            }
+        }
+    }
+
+    init(filter: LedgerSearchFilter, document: LedgerDocument, showsHidden: Bool,
+         apply: @escaping (LedgerSearchFilter) -> Void) {
+        _draft = State(initialValue: filter)
+        _minimum = State(initialValue: filter.minimumMinor.map(Money.inputString) ?? "")
+        _maximum = State(initialValue: filter.maximumMinor.map(Money.inputString) ?? "")
+        _amountChoice = State(initialValue: AmountChoice.allCases.first {
+            $0 != .custom && $0.bounds.0 == filter.minimumMinor && $0.bounds.1 == filter.maximumMinor
+        } ?? .custom)
+        self.document = document
+        self.showsHidden = showsHidden
+        self.apply = apply
     }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 8) {
-                HStack {
-                    Picker("类型", selection: $kind) {
-                        Text("全部类型").tag(nil as EntryKind?)
-                        ForEach(EntryKind.recordableCases) { Text($0.title).tag(Optional($0)) }
-                    }
-                    Picker("期间", selection: $period) {
-                        ForEach([LedgerSearchTime.all, .month, .previousMonth, .year], id: \.self) {
-                            Text($0 == .all ? "全部时间" : $0.rawValue).tag($0)
+            LedgerForm {
+                Section("时间") {
+                    Picker("期间", selection: $draft.time) {
+                        ForEach(Self.times, id: \.self) { time in
+                            Text(time == .year ? "本年" : time.rawValue).tag(time)
                         }
                     }
-                    Spacer()
-                }.padding(.horizontal, 12)
-                let matches = results
-                if matches.isEmpty {
-                    ContentUnavailableView("没有匹配的账单", systemImage: "magnifyingglass", description: Text("试试其他关键词或调整筛选条件。"))
-                } else {
-                    List(matches) { entry in
-                        Button { selected = entry } label: { TransactionLine(row: entry, showDate: true) }
-                            .buttonStyle(.plain)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                    }.listStyle(.plain)
+                    if draft.time == .custom {
+                        DatePicker("起始日期", selection: Binding(get: { draft.start ?? firstDate },
+                                                                set: { draft.start = $0 }), displayedComponents: .date)
+                        DatePicker("结束日期", selection: Binding(get: { draft.end ?? today },
+                                                                set: { draft.end = $0 }), displayedComponents: .date)
+                    }
                 }
-            }.background(theme.background)
-                .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索分类、备注、账户或金额")
-                .navigationTitle("搜索账单").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+                Section("金额（CNY）") {
+                    Picker("金额区间", selection: $amountChoice) {
+                        ForEach(AmountChoice.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    if amountChoice == .custom {
+                        TextField("最小金额", text: $minimum).keyboardType(.decimalPad)
+                        TextField("最大金额", text: $maximum).keyboardType(.decimalPad)
+                    }
+                }
+                Section("标签") {
+                    Picker("匹配方式", selection: $draft.matchesAllTags) {
+                        Text("任一匹配").tag(false)
+                        Text("全部匹配").tag(true)
+                    }
+                    ForEach(document.tags.filter { $0.isArchived != true }) { tag in
+                        Toggle(tag.name, isOn: member(tag.id, in: $draft.tagIDs))
+                    }
+                }
+                scope
+                if let error { Text(error).foregroundStyle(theme.expense) }
+            }
+            .navigationTitle("筛选账单").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .secondaryAction) {
+                    Button("重置") {
+                        draft = LedgerSearchFilter()
+                        amountChoice = .all
+                        minimum = ""
+                        maximum = ""
+                        error = nil
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("应用", action: submit) }
+            }
         }.tint(theme.accentText)
-        .sheet(item: $selected) { TransactionDestination(row: $0) }
+    }
+
+    private var scope: some View {
+        Section("账本、账户与类型") {
+            Picker("类型", selection: $draft.kinds) {
+                Text("全部").tag(Set<EntryKind>())
+                ForEach([EntryKind.expense, .income, .transfer]) { Text($0.title).tag(Set([$0])) }
+                if draft.kinds.count > 1 || draft.kinds == [.refund] {
+                    Text(draft.kinds == [.refund] ? "退款" : "多种类型").tag(draft.kinds)
+                }
+            }
+            DisclosureGroup("账本 · \(draft.bookIDs.count) 项") {
+                ForEach(document.books.filter { !$0.isArchived }) { book in
+                    Toggle(book.name, isOn: member(book.id, in: $draft.bookIDs))
+                }
+            }
+            DisclosureGroup("账户 · \(draft.accountIDs.count) 项") {
+                ForEach(document.accounts.filter { !$0.isArchived && (showsHidden || !$0.isHidden) }) { account in
+                    Toggle(isOn: member(account.id, in: $draft.accountIDs)) {
+                        VStack(alignment: .leading) {
+                            Text(account.name)
+                            if let book = document.books.first(where: { $0.id == account.bookID }) {
+                                Text(book.name).font(.caption).foregroundStyle(theme.muted)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var today: Date { Date() }
+    private var firstDate: Date { min(today, document.entries.map(\.date).min() ?? today) }
+
+    private func member(_ id: UUID, in ids: Binding<Set<UUID>>) -> Binding<Bool> {
+        Binding(get: { ids.wrappedValue.contains(id) }, set: { enabled in
+            if enabled { ids.wrappedValue.insert(id) } else { ids.wrappedValue.remove(id) }
+        })
+    }
+
+    private func submit() {
+        var updated = draft
+        if updated.time == .custom {
+            updated.start = updated.start ?? firstDate
+            updated.end = updated.end ?? today
+        } else {
+            updated.start = nil
+            updated.end = nil
+        }
+        if amountChoice == .custom {
+            let minText = minimum.trimmingCharacters(in: .whitespacesAndNewlines)
+            let maxText = maximum.trimmingCharacters(in: .whitespacesAndNewlines)
+            updated.minimumMinor = Money.parseMinorUnits(minText)
+            updated.maximumMinor = Money.parseMinorUnits(maxText)
+            guard minText.isEmpty || updated.minimumMinor != nil, maxText.isEmpty || updated.maximumMinor != nil else {
+                error = "请输入有效的非负金额，最多两位小数。"
+                return
+            }
+        } else {
+            (updated.minimumMinor, updated.maximumMinor) = amountChoice.bounds
+        }
+        if let message = updated.validationMessage {
+            error = message
+            return
+        }
+        apply(updated)
+        dismiss()
     }
 }
 
@@ -113,7 +638,7 @@ struct LedgerBillRow: View {
     }
 
     var body: some View {
-        let category = store.categories.first { $0.id == entry.categoryID }
+        let category = entry.bookID.flatMap { store.categories(in: $0).first { $0.id == entry.categoryID } }
         let shade = category.map { ledgerSwatch($0.colorHex) } ?? theme.accentText
         HStack(spacing: 10) {
             LedgerCategoryGlyph(category: category, fallback: entry.kind == .transfer ? "arrow.left.arrow.right" : "tag.fill")
@@ -160,19 +685,18 @@ struct LedgerBillRow: View {
 
     private func amounts(alignment: HorizontalAlignment) -> some View {
         let sign = entry.kind == .expense ? "−" : [.income, .refund].contains(entry.kind) ? "+" : ""
-        let isAdjusted = entry.kind == .expense && !entry.isReimbursable &&
-            (entry.discountMinor > 0 || store.entries.contains { $0.kind == .refund && $0.sourceExpenseID == entry.id })
-        let amount = isAdjusted ? Money.display(store.remainingRefundMinor(for: entry.id)) : LedgerCurrency.displayEntryAmount(entry)
+        let adjustment = expenseAfterRefunds
+        let amount = adjustment.map(Money.display) ?? LedgerCurrency.displayEntryAmount(entry)
         let code = entry.crossCurrencyRefund.flatMap { $0.roundedTargetMinor == 0 ? $0.sourceCurrency : nil } ?? entry.currencyCode
         return VStack(alignment: alignment, spacing: 2) {
-            if isAdjusted {
+            if adjustment != nil {
                 Text(LedgerCurrency.displayEntryAmount(entry)).strikethrough().font(.caption2).foregroundStyle(theme.muted)
             }
             Text(sign + amount)
                 .font(.subheadline.bold()).monospacedDigit().foregroundStyle(theme.color(for: entry.kind))
             HStack(spacing: 3) {
-                Text(isAdjusted ? "CNY" : code)
-                if !isAdjusted, let conversion = LedgerCurrency.displayConversion(entry, to: "CNY") {
+                Text(adjustment != nil ? "CNY" : code)
+                if adjustment == nil, let conversion = LedgerCurrency.displayConversion(entry, to: "CNY") {
                     Text("≈ " + Money.display(conversion.amountMinor))
                 } else if let leg = entry.foreignTransfer, leg.destinationCurrencyCode != code {
                     Text("→ " + LedgerCurrency.display(leg.destinationAmountMinor, code: leg.destinationCurrencyCode))
@@ -180,6 +704,17 @@ struct LedgerBillRow: View {
             }.font(.caption2).monospacedDigit().foregroundStyle(theme.muted)
         }
         .fixedSize(horizontal: !dynamicType.isAccessibilitySize, vertical: false)
+    }
+
+    private var expenseAfterRefunds: Int64? {
+        guard entry.kind == .expense, !entry.isReimbursable else { return nil }
+        let local = entry.bookID == store.activeBookID
+        let entries = local ? store.entries : store.searchDocument.entries
+        guard entry.discountMinor > 0 || entries.contains(where: {
+            $0.bookID == entry.bookID && $0.kind == .refund && $0.sourceExpenseID == entry.id
+        }) else { return nil }
+        if local { return store.remainingRefundMinor(for: entry.id) }
+        return LedgerReimbursementDisplayOptions.remaining(entry, entries: entries)
     }
 }
 
@@ -191,6 +726,7 @@ struct LedgerBillDetail: View {
     let bookID: UUID?
     @State private var editor: LedgerRecordPresentation?
     @State private var installmentEditor: LedgerEntry?
+    @State private var templateEntry: LedgerEntry?
     @State private var deletion: DeletionConfirmation?
     @State private var error: String?
     @State private var preview: PreviewAttachment?
@@ -235,6 +771,22 @@ struct LedgerBillDetail: View {
     }
     private func allowsStandardChanges(_ entry: LedgerEntry) -> Bool {
         !entry.isInstallmentOwned && !entry.isRecurringOwned && entry.claimSourceIDs.isEmpty && entry.reimbursementAdjustmentReceiptID == nil
+    }
+
+    private func allowsTemplate(_ entry: LedgerEntry) -> Bool {
+        let store = controller.store
+        guard let bookID = entry.bookID, controller.canWrite(bookID: bookID),
+              store.recordPreferencesSnapshot.templateShortcutsEnabled ?? true,
+              !entry.isReimbursable || entry.reimbursementAmountMinor == 0,
+              !(entry.kind == .expense && store.entries.contains {
+                  $0.sourceExpenseID == entry.id || $0.claimSourceIDs.contains(entry.id)
+              }) else { return false }
+        var snapshot = entry
+        snapshot.attachmentPaths = []
+        snapshot.location = nil
+        snapshot.reimbursementAmountMinor = 0
+        snapshot.reimbursementStatus = snapshot.isReimbursable ? .pending : .none
+        return store.templateSnapshotIsRestorable(snapshot, in: bookID, requireVisibleAccounts: false)
     }
 
     var body: some View {
@@ -302,6 +854,9 @@ struct LedgerBillDetail: View {
                         ReimbursementDetailSection(entry: entry)
                         if allowsStandardChanges(entry) {
                             Section {
+                                if allowsTemplate(entry) {
+                                    Button("存为模板", systemImage: "rectangle.on.rectangle") { templateEntry = entry }
+                                }
                                 Button(entry.kind == .refund ? "撤销本笔退款" : "删除账单", role: .destructive) { confirmDeletion(of: entry) }
                             }
                         }
@@ -337,6 +892,7 @@ struct LedgerBillDetail: View {
         }
         .fullScreenCover(item: $editor) { QuickRecordSheet(presentation: $0) }
         .sheet(item: $installmentEditor) { InstallmentBillMetadataSheet(entry: $0) }
+        .sheet(item: $templateEntry) { SaveAsTemplateSheet(entry: $0) }
         .sheet(item: $preview) { item in
             NavigationStack {
                 LedgerPhotoPreview(storage: controller.store.imageStorage, selection: .existing(item.id))

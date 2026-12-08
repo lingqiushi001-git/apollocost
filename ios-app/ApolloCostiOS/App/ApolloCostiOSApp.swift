@@ -79,7 +79,7 @@ private struct LedgerRootView: View {
             case .ledger: LedgerHomeView()
             case .stats: StatsView()
             case .assets: AssetsView()
-            case .settings: SettingsView()
+            case .settings: SettingsView(onReturnToLedger: { tab = .ledger })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

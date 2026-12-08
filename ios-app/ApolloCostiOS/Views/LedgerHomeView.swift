@@ -9,11 +9,12 @@ struct LedgerHomeView: View {
     @State private var sheet: HomeSheet?
     @State private var recorder: LedgerRecordPresentation?
     @State private var detail: TransactionRow?
+    @State private var batchSelection: Set<LedgerSearchEntryIdentity>?
     @State private var preferenceError: String?
     @State private var currency = "CNY"
 
     private enum HomeSheet: String, Identifiable {
-        case books, search, csv, ocr, budget, installments, recurring
+        case books, search, csv, ocr, budget, installments, recurring, savings, templates, receipt
         var id: Self { self }
     }
 
@@ -21,22 +22,23 @@ struct LedgerHomeView: View {
     private var period: DateInterval {
         store.periodRules.monthInterval(containing: controller.month) ?? DateInterval(start: controller.month, duration: 0)
     }
-    private var groups: [(date: Date, rows: [TransactionRow])] {
-        let entries = TransactionRow.overview(in: period, store: store)
-        return Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.entry.date) }
+    private func groups(_ rows: [TransactionRow]) -> [(date: Date, rows: [TransactionRow])] {
+        Dictionary(grouping: rows) { Calendar.current.startOfDay(for: $0.entry.date) }
             .map { (date: $0.key, rows: $0.value) }.sorted { $0.date > $1.date }
     }
 
     var body: some View {
+        let rows = TransactionRow.overview(in: period, store: store)
+        let selectable = BatchEditSupport.selectableIdentities(in: rows, activeBookID: store.activeBookID)
+        let days = groups(rows)
         VStack(spacing: 0) {
-            header
+            header(canBatchEdit: !selectable.isEmpty)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     summary
                     PlanDueBanners { sheet = $0 == .installments ? .installments : .recurring }
                     ReimbursementPendingMetric()
                     actions
-                    let days = groups
                     if days.isEmpty {
                         ContentUnavailableView("本月暂无流水", systemImage: "list.bullet.rectangle", description: Text("点「记一笔」录入第一笔收支。"))
                             .padding(.vertical, 24)
@@ -46,10 +48,11 @@ struct LedgerHomeView: View {
                                 Text(day.date, format: .dateTime.month().day().weekday(.wide))
                                     .font(.subheadline.weight(.semibold)).foregroundStyle(theme.muted)
                                 VStack(spacing: 0) {
-                                    ForEach(day.rows) { entry in
-                                        Button { detail = entry } label: { TransactionLine(row: entry) }
-                                            .buttonStyle(.plain)
-                                        if entry.id != day.rows.last?.id { Divider().padding(.leading, 48) }
+                                    ForEach(day.rows) { row in
+                                        BatchSelectableRow(selection: $batchSelection, row: row, selectable: selectable) {
+                                            detail = row
+                                        }
+                                        if row.id != day.rows.last?.id { Divider().padding(.leading, 48) }
                                     }
                                 }
                                 .padding(.horizontal, 12)
@@ -62,6 +65,7 @@ struct LedgerHomeView: View {
             }
         }
         .background(theme.background).foregroundStyle(theme.text)
+        .modifier(BatchEditSupport(selection: $batchSelection, selectable: selectable))
         .sheet(item: $sheet) { item in
             switch item {
             case .books: LedgerBookPicker()
@@ -71,6 +75,9 @@ struct LedgerHomeView: View {
             case .installments: InstallmentsView()
             case .recurring: RecurringView()
             case .budget: BudgetCenterView(date: controller.month)
+            case .savings: SavingsView()
+            case .templates: TemplatesView(management: false, onReturnHome: { sheet = nil })
+            case .receipt: ReceiptShareView(initialDate: controller.month)
             }
         }
         .fullScreenCover(item: $recorder) { QuickRecordSheet(presentation: $0) }
@@ -80,7 +87,7 @@ struct LedgerHomeView: View {
         } message: { Text(preferenceError ?? "") }
     }
 
-    private var header: some View {
+    private func header(canBatchEdit: Bool) -> some View {
         ViewThatFits(in: .horizontal) {
             if !dynamicType.isAccessibilitySize {
                 HStack(spacing: 4) {
@@ -88,11 +95,11 @@ struct LedgerHomeView: View {
                     Spacer(minLength: 0)
                     monthNavigation
                     Spacer(minLength: 0)
-                    headerActions
+                    headerActions(canBatchEdit: canBatchEdit)
                 }
             }
             VStack(spacing: 2) {
-                HStack { bookButton; Spacer(); headerActions }
+                HStack { bookButton; Spacer(); headerActions(canBatchEdit: canBatchEdit) }
                 monthNavigation
             }
         }.buttonStyle(.plain).padding(.horizontal, 12)
@@ -126,11 +133,16 @@ struct LedgerHomeView: View {
         }
     }
 
-    private var headerActions: some View {
+    private func headerActions(canBatchEdit: Bool) -> some View {
         HStack(spacing: 0) {
             Button { sheet = .search } label: { headerIcon("magnifyingglass") }
                 .accessibilityLabel("搜索账单")
             Menu {
+                Button {
+                    batchSelection = batchSelection == nil ? [] : nil
+                } label: {
+                    Label(batchSelection == nil ? "批量编辑" : "退出批量编辑", systemImage: "checklist")
+                }.disabled(batchSelection == nil && !canBatchEdit)
                 Section("显示设置") {
                     Toggle("显示退款入账", isOn: preference(store.showsRefundReceipts, store.setShowsRefundReceipts))
                     Toggle("显示报销入账", isOn: preference(store.showsReimbursementReceipts, store.setShowsReimbursementReceipts))
@@ -138,6 +150,11 @@ struct LedgerHomeView: View {
                 }
                 Button { sheet = .csv } label: { Label("账单导入", systemImage: "square.and.arrow.down") }
                 Button { sheet = .ocr } label: { Label("截图 OCR", systemImage: "text.viewfinder") }
+                Section {
+                    Button { sheet = .savings } label: { Label("存钱计划", systemImage: "target") }
+                    Button { sheet = .templates } label: { Label("记账模板", systemImage: "rectangle.on.rectangle") }
+                    Button { sheet = .receipt } label: { Label("记账小票", systemImage: "receipt") }
+                }
             } label: { headerIcon("ellipsis") }.accessibilityLabel("账本操作与显示设置")
         }
     }
@@ -187,10 +204,18 @@ struct LedgerHomeView: View {
                 Button {
                     let session = LedgerAssetEntrySession(assetsEnabledAtOpening: assetsEnabled, isOrdinaryNew: true)
                     recorder = LedgerRecordPresentation(draft: store.makeDraft(kind: .expense), assetSession: session)
-                } label: { Label("记一笔", systemImage: "plus").font(.subheadline.bold()) }
-                    .accessibilityIdentifier("ledger.add")
-                    .padding(.horizontal, 12).frame(minHeight: 42)
-                    .foregroundStyle(theme.accentForeground).background(theme.accent, in: Capsule())
+                } label: {
+                    Label("记一笔", systemImage: "plus").font(.subheadline.bold())
+                        .padding(.horizontal, 12).frame(minHeight: 44)
+                        .foregroundStyle(theme.accentForeground).background(theme.accent, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .accessibilityIdentifier("ledger.add")
+                .contextMenu {
+                    if store.recordPreferencesSnapshot.templateShortcutsEnabled ?? true {
+                        Button("记账模板", systemImage: "rectangle.on.rectangle") { sheet = .templates }
+                    }
+                }
                 Button("截图 OCR") { sheet = .ocr }.modifier(LedgerChip())
                 Button("账单导入") { sheet = .csv }.modifier(LedgerChip())
                 Menu {

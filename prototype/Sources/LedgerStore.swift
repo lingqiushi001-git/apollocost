@@ -1497,7 +1497,7 @@ public enum LedgerScreenshotRowStatus {
 
     // Templates are snapshots for ordinary CNY records. Reject legacy snapshots
     // whose account, category, tag, or linked-record meaning cannot be restored.
-    private func templateSnapshotIsRestorable(_ entry: LedgerEntry, in bookID: UUID, requireVisibleAccounts: Bool) -> Bool {
+    public func templateSnapshotIsRestorable(_ entry: LedgerEntry, in bookID: UUID, requireVisibleAccounts: Bool) -> Bool {
         guard entry.bookID == bookID, !entry.isRecurringOwned,
               entry.installmentPlanID == nil, entry.installmentTermID == nil, entry.installmentComponent == nil,
               entry.retainedInstallmentContext == nil,
@@ -2286,7 +2286,7 @@ public enum LedgerScreenshotRowStatus {
         return nil
     }
 
-    private func batchEditError(entryIDs: Set<UUID>) -> String? {
+    @_spi(RecordEditing) public func batchEditError(entryIDs: Set<UUID>) -> String? {
         guard storageUsable, let activeBookID else { return "本地数据未能安全读取，不能批量修改。" }
         guard !entryIDs.isEmpty else { return "请先选择流水。" }
         let selected = entries.filter { entryIDs.contains($0.id) && $0.bookID == activeBookID }
@@ -2691,7 +2691,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    private func writeBatchFields(entryIDs: Set<UUID>, update: (inout LedgerEntry) -> Void) -> String? {
+    @_spi(RecordEditing) public func writeBatchFields(entryIDs: Set<UUID>, update: (inout LedgerEntry) -> Void) -> String? {
         var document = storedDocument
         let now = Date()
         for index in document.entries.indices
@@ -3465,6 +3465,37 @@ public enum LedgerScreenshotRowStatus {
             guard accountID != expectedAccountID else { return }
             try validateSavingsAccount(accountID, bookID: expectedBookID)
             plans[index].associatedAccountID = accountID
+        }
+    }
+
+    public func updateSavingsPlan(expected: LedgerSavingsPlan, name: String, targetText: String,
+                                  expectedBookID: UUID) throws {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw LedgerSavingsPlan.SavingsError.missingName }
+        guard let target = Money.parseMinorUnits(targetText), target > 0 else {
+            throw LedgerSavingsPlan.SavingsError.invalidAmount
+        }
+        try updateSavingsPlans(expectedBookID: expectedBookID) { plans in
+            guard let index = plans.firstIndex(where: { $0.id == expected.id }) else {
+                throw LedgerSavingsPlan.SavingsError.missingPlan
+            }
+            guard plans[index] == expected else { throw LedgerSavingsPlan.SavingsError.planChanged }
+            guard !plans.contains(where: { $0.id != expected.id && $0.name.lowercased() == name.lowercased() }) else {
+                throw LedgerSavingsPlan.SavingsError.duplicateName
+            }
+            plans[index] = LedgerSavingsPlan(id: expected.id, name: name, targetMinor: target,
+                                            createdAt: expected.createdAt, movements: expected.movements,
+                                            associatedAccountID: expected.associatedAccountID)
+        }
+    }
+
+    public func deleteSavingsPlan(expected: LedgerSavingsPlan, expectedBookID: UUID) throws {
+        try updateSavingsPlans(expectedBookID: expectedBookID) { plans in
+            guard let index = plans.firstIndex(where: { $0.id == expected.id }) else {
+                throw LedgerSavingsPlan.SavingsError.missingPlan
+            }
+            guard plans[index] == expected else { throw LedgerSavingsPlan.SavingsError.planChanged }
+            plans.remove(at: index)
         }
     }
 
@@ -5025,7 +5056,7 @@ public enum LedgerScreenshotRowStatus {
         return cachedPeriodRules
     }
 
-    private var recordPreferencesSnapshot: LedgerLocalPreferenceSnapshot.RecordValues {
+    public var recordPreferencesSnapshot: LedgerLocalPreferenceSnapshot.RecordValues {
         preferences.data(forKey: LedgerLocalPreferenceSnapshot.recordPreferencesKey)
             .flatMap { try? JSONDecoder().decode(LedgerLocalPreferenceSnapshot.RecordValues.self, from: $0) }
             ?? .init()
@@ -5348,7 +5379,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    private func updateRecordPreferences(_ edit: (inout LedgerLocalPreferenceSnapshot.RecordValues) -> Void) -> String? {
+    public func updateRecordPreferences(_ edit: (inout LedgerLocalPreferenceSnapshot.RecordValues) -> Void) -> String? {
         guard storageUsable else { return "本地数据未能读取。" }
         let key = LedgerLocalPreferenceSnapshot.recordPreferencesKey
         do {

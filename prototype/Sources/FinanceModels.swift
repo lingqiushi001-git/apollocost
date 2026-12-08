@@ -759,7 +759,7 @@ public struct LedgerSavingsPlan: Codable, Identifiable, Equatable {
     public enum SavingsError: LocalizedError {
         case unavailable, scopeChanged, unsupportedCurrency, missingName, duplicateName
         case invalidAmount, missingPlan, insufficientFunds, overflow, invalidPlan, saveFailed(String)
-        case unavailableAccount, associationChanged
+        case unavailableAccount, associationChanged, planChanged
 
         public var errorDescription: String? {
             switch self {
@@ -775,6 +775,7 @@ public struct LedgerSavingsPlan: Codable, Identifiable, Equatable {
             case .invalidPlan: return "存钱计划或存取记录无效。"
             case .unavailableAccount: return "请选择当前账本中可用的人民币资金账户。"
             case .associationChanged: return "关联账户已在其他窗口改变，请重新打开再修改。"
+            case .planChanged: return "存钱计划已更改，请重新打开后再操作。"
             case .saveFailed(let reason): return "存钱计划保存失败。\(reason)"
             }
         }

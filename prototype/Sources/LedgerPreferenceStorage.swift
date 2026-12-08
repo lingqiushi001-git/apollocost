@@ -60,7 +60,7 @@ extension UserDefaults: LedgerPreferenceStorage {
 
 extension Notification.Name {
     static let ledgerLocalPreferenceSaveFailed = Notification.Name("ApolloCost.ledgerLocalPreferenceSaveFailed")
-    static let ledgerLocalPreferenceStorageChanged = Notification.Name("ApolloCost.ledgerLocalPreferenceStorageChanged")
+    public static let ledgerLocalPreferenceStorageChanged = Notification.Name("ApolloCost.ledgerLocalPreferenceStorageChanged")
 }
 
 enum LedgerFilePreferenceError: LocalizedError {
