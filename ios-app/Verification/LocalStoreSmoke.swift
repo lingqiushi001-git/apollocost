@@ -61,6 +61,8 @@ struct LocalStoreSmoke {
         try check(restored.store.entries.count == originalCount && restored.store.accounts.count == 5,
                   "恢复演示账本失败")
 
+        try phase2(app: restored)
+
         let incomplete = root.appendingPathComponent("declared-copy/ledger.json")
         try manager.createDirectory(at: incomplete.deletingLastPathComponent(), withIntermediateDirectories: true)
         let marker = incomplete.deletingPathExtension().appendingPathExtension("preferences-scope.json")
@@ -79,6 +81,94 @@ struct LocalStoreSmoke {
         } catch let error as Failure { throw error }
         catch { try check(try Data(contentsOf: file) == damaged, "启动覆盖损坏账本") }
         print("通过：真实 iOS 演示首建、三币汇率、外币支出、重开、清空/重置、陈旧和损坏文件保护")
+    }
+
+    /// Exercise the same commit and row projection entry points used by the iPhone screens.
+    @MainActor static func phase2(app: AppLedgerController) throws {
+        let store = app.store
+        let cash = try required(store.accounts.first { $0.kind == .cash && $0.currencyCode == "CNY" }, "缺少现金账户")
+        let bank = try required(store.accounts.first { $0.kind == .bank }, "缺少储蓄账户")
+        let category = try required(store.ordinaryEntryCategories.first { $0.kind == .expense }, "缺少支出分类")
+        let period = try required(store.periodRules.monthInterval(containing: app.month), "月份无效")
+        let date = period.start
+        let transfer = store.makeDraft(kind: .transfer)
+        transfer.fromAccountID = cash.id
+        transfer.toAccountID = bank.id
+        transfer.feeAccountID = bank.id
+        transfer.discountAccountID = cash.id
+        transfer.amountText = "20"
+        transfer.feeText = "1.20"
+        transfer.discountText = "0.25"
+        transfer.date = date
+        try success(QuickRecordCommit.save(transfer, in: store, again: false))
+        let transferRows = TransactionRow.overview(in: period, store: store).filter { $0.entry.kind == .transfer }
+        try check(transferRows.map(\.side) == [.record, .fee, .discount] && Set(transferRows.map(\.id)).count == 3,
+                  "首页转账派生行身份或顺序不符")
+        try success(store.removeTransferFee(confirming: transferRows[0].entry))
+        let afterDeletion = TransactionRow.overview(in: period, store: store)
+        try check(!afterDeletion.contains { $0.side == .fee } && afterDeletion.contains { $0.side == .discount },
+                  "单侧删除误改了优惠")
+
+        let split = store.makeDraft(kind: .expense)
+        split.selectCategory(category)
+        split.date = date
+        split.note = "本机组合测试"
+        try success(split.applySplitPayment([.init(accountID: cash.id, amountText: "6", discountText: "1"),
+                                             .init(accountID: bank.id, amountText: "4")], total: 1000))
+        try success(QuickRecordCommit.save(split, in: store, again: false))
+        let source = try required(store.entries.first { $0.note == split.note }, "未读回组合付款")
+        try success(store.recordRefund(confirming: source, amountText: "11", currencyCode: "CNY",
+                                       accountID: bank.id, date: date, note: "组合退款"))
+        try success(store.setShowsRefundReceipts(false))
+        let hidden = TransactionRow.overview(in: period, store: store).filter { $0.entry.sourceExpenseID == source.id }
+        try check(hidden.count == 1 && hidden.first?.side == .excess && hidden.first?.excess == 200,
+                  "隐藏退款入账时丢失超额投影或重复计入")
+        try success(store.setRefundIncomeExcluded(refundID: hidden[0].entry.id, excluded: true))
+        try success(store.setBudget(amountText: "300", cycle: .week, for: date))
+        try success(store.setPendingReimbursementAllDates(true))
+
+        let reopened = try AppLedgerController(ledgerURL: app.ledgerURL)
+        let rows = TransactionRow.overview(in: period, store: reopened.store)
+        try check(rows.contains { $0.id == hidden[0].id && $0.entry.refundIncomeExcluded == true },
+                  "重开后退款收入标记丢失")
+        try check(!reopened.store.showsRefundReceipts && reopened.store.pendingReimbursementAllDates &&
+                  reopened.store.budgetBalance(cycle: .week, for: date).budget == 30_000, "预算或显示偏好读回不符")
+        try check(reopened.canWrite(bookID: source.bookID) && !reopened.canWrite(bookID: UUID()), "非当前账本可写")
+        try check(LedgerBankCatalog.sections.count > 1 && LedgerBankCatalog.names.count > LedgerBankCatalog.common.count,
+                  "未载入 ReferenceCatalog/banks.json 完整银行目录")
+        try phase2AssetAPI(store: reopened.store, bankID: bank.id)
+        print("通过：iOS 速记组合付款、转账派生与单侧删除、退款显隐与超额、周预算、重开读回、账本写保护与银行目录")
+    }
+
+    @MainActor static func phase2AssetAPI(store: LedgerStore, bankID: UUID) throws {
+        let bookID = try required(store.activeBookID, "未打开账本")
+        let policy = LedgerAssetOwnerOptions(isMultiBookEnabled: true, ownerSelectionEnabled: true)
+        try check(store.assetDisplayAccounts(options: policy).contains { $0.id == bankID }, "资产归属策略错误")
+        try success(store.saveAssetGroup(name: "本机测试分组"))
+        let group = try required(store.assetGroups.first, "未生成分组")
+        try success(store.assignAssetGroup(accountID: bankID, groupID: group.id))
+        try check(store.assetGroupKeys.contains(group.id.uuidString), "分组归属未生效")
+        try success(store.createReplicaAccount(name: "本机测试信用卡", note: "", typeID: "信用卡", balanceText: "0",
+            currencyCode: "CNY", ownerBookID: bookID, includesInAssets: true, selectableForRecords: true,
+            bankName: "招商银行", creditLimitText: "1000", billingDay: 15, dueDay: 25))
+        let credit = try required(store.accounts.first { $0.kind == .credit }, "信用账户缺失")
+        try check(CreditBillingCalendar().nextDueDate(account: credit, asOf: Date()) != nil, "账单日历无还款日")
+        try success(store.updateCreditOpeningRecord(credit.id, debtText: "5"))
+        try check(store.balanceMinor(for: credit.id) == -500, "信用期初欠款未生效")
+        try success(store.recordBalanceAdjustment(accountID: bankID, targetBalanceText: "80", note: "测试校准"))
+        let date = Date()
+        try success(store.saveReplicaLoanAccount(name: "合成借入", note: "", typeID: "借入", amountText: "10",
+            fundingAccountID: bankID, date: date, dueDate: nil, currencyCode: "CNY", ownerBookID: bookID,
+            includesInAssets: true, selectableForRecords: true))
+        let loan = try required(store.accounts.first { $0.name == "合成借入" }, "借贷合同缺失")
+        try success(store.saveReplicaLoanPayment(accountID: loan.id, principalText: "4", interestText: "1",
+            fundingAccountID: bankID, date: date.addingTimeInterval(1), note: "合成本息"))
+        try check(store.balanceMinor(for: loan.id) == -600 && store.balanceMinor(for: bankID) == 8500,
+                  "分账后的本金、利息或资金账户余额错误")
+    }
+
+    static func success(_ message: String?) throws {
+        if let message { throw Failure(message: message) }
     }
 
     static func required<T>(_ value: T?, _ message: String) throws -> T {

@@ -1,18 +1,18 @@
 import Foundation
 
 /// Presentation choices only. Never changes source records, financial engines or account scope.
-struct LedgerReimbursementDisplayOptions: Equatable, Sendable {
+public struct LedgerReimbursementDisplayOptions: Equatable, Sendable {
     let showsReceipts: Bool
     let pendingAllDates: Bool
 
-    init(showsReceipts: Bool? = nil, pendingAllDates: Bool? = nil) {
+    public init(showsReceipts: Bool? = nil, pendingAllDates: Bool? = nil) {
         self.showsReceipts = showsReceipts ?? true
         self.pendingAllDates = pendingAllDates ?? false
     }
 
     /// Source type4/state2 maps to real reimbursement receipts. Unknown or broken
     /// relationships remain inspectable; difference-income projections stay visible.
-    func showsOrdinaryEntry(_ entry: LedgerEntry, in entries: [LedgerEntry]) -> Bool {
+    public func showsOrdinaryEntry(_ entry: LedgerEntry, in entries: [LedgerEntry]) -> Bool {
         guard !showsReceipts, entry.isReimbursementReceipt, !entry.isReimbursementAdjustment else { return true }
         let sourceIDs = entry.claimSourceIDs
         guard !sourceIDs.isEmpty, sourceIDs.allSatisfy({ id in
@@ -50,7 +50,7 @@ struct LedgerReimbursementDisplayOptions: Equatable, Sendable {
 
     /// Reuses the existing statistics engine unchanged. Only this pending amount
     /// is consumed; other totals, source IDs, category data and drilldowns stay intact.
-    func statisticsPending(document: LedgerDocument, scope: LedgerSearchFilter,
+    public func statisticsPending(document: LedgerDocument, scope: LedgerSearchFilter,
                            period: DateInterval, showsHidden: Bool) -> Int64? {
         guard scope.validationMessage == nil, period.start.timeIntervalSinceReferenceDate.isFinite,
               period.end.timeIntervalSinceReferenceDate.isFinite, period.start < period.end else { return nil }
@@ -84,21 +84,28 @@ struct LedgerReimbursementDisplayOptions: Equatable, Sendable {
         (Decimal(minor) / 100).formatted(.number.precision(.fractionLength(2)))
     }
 
-    static func remaining(_ entry: LedgerEntry, entries: [LedgerEntry]) -> Int64 {
+    static func eligible(_ entry: LedgerEntry, entries: [LedgerEntry]) -> Int64 {
         let paid = entry.expensePaidMinor
+        if let applied = LedgerRefundIncome.preciseAppliedBaseMinor(for: entry, in: entries, matching: { _ in true }) {
+            return paid - min(paid, applied)
+        }
         let refund = entries.lazy.filter {
             $0.kind == .refund && $0.sourceExpenseID == entry.id && $0.bookID == entry.bookID
         }.reduce(Int64(0)) { total, row in
             total + min(max(0, row.amountMinor), paid - total)
         }
-        let eligible = paid - refund
+        return paid - refund
+    }
+
+    public static func remaining(_ entry: LedgerEntry, entries: [LedgerEntry]) -> Int64 {
+        let eligible = eligible(entry, entries: entries)
         return max(0, eligible - min(eligible, entry.reimbursementAmountMinor))
     }
 
     static func matchesManagementRow(_ entry: LedgerEntry, completed: Bool, query: String,
                                      remaining: () -> Int64) -> Bool {
         guard entry.kind == .expense, entry.isReimbursable else { return false }
-        let settled = [ReimbursementStatus.completed, .closed].contains(entry.reimbursementStatus)
+        let settled = entry.isSettledReimbursement
         guard completed ? settled : (!settled && remaining() > 0) else { return false }
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayedAmount = completed ? entry.reimbursementAmountMinor : remaining()
@@ -108,9 +115,9 @@ struct LedgerReimbursementDisplayOptions: Equatable, Sendable {
         return query.isEmpty || searchable.localizedCaseInsensitiveContains(query)
     }
 
-    static func managementRows(in document: LedgerDocument, bookIDs: Set<UUID>, completed: Bool,
-                               query: String, showsHidden: Bool) -> [LedgerEntry] {
-        let available = bookIDs.intersection(document.books.filter { !$0.isArchived }.map(\.id))
+    public static func managementRows(in document: LedgerDocument, bookIDs: Set<UUID>, completed: Bool,
+                               query: String, showsHidden: Bool, includesArchivedBooks: Bool = false) -> [LedgerEntry] {
+        let available = bookIDs.intersection(document.books.filter { includesArchivedBooks || !$0.isArchived }.map(\.id))
         let hidden = Set(document.accounts.filter(\.isHidden).map(\.id))
         return document.entries.filter { entry in
             guard entry.bookID.map(available.contains) == true,

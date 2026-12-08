@@ -38,11 +38,11 @@ public enum ReimbursementStatus: String, Codable, CaseIterable {
     case refunded
 }
 
-enum ReimbursementRemainderPolicy: String, CaseIterable, Identifiable {
+public enum ReimbursementRemainderPolicy: String, CaseIterable, Identifiable {
     case keepPending
     case closeRemainder
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
     var title: String {
         switch self {
@@ -56,6 +56,11 @@ public struct LedgerCategoryBudget: Codable, Identifiable, Equatable {
     public var categoryID: UUID
     public var amountMinor: Int64
     public var id: UUID { categoryID }
+
+    public init(categoryID: UUID, amountMinor: Int64) {
+        self.categoryID = categoryID
+        self.amountMinor = amountMinor
+    }
 }
 
 public struct LedgerPeriodRules: Equatable, Sendable {
@@ -125,6 +130,33 @@ public enum LedgerBudgetCycle: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+public struct LedgerBudgetBalance {
+    public let budget: Int64?
+    public let spent: Int64
+    public let carried: Int64?
+    public let excluded: Bool
+
+    public var gross: Int64? {
+        if excluded { return 0 }
+        guard let carried else { return nil }
+        let (value, overflow) = (budget ?? 0).addingReportingOverflow(carried)
+        return overflow ? nil : value
+    }
+
+    public var remaining: Int64? {
+        if excluded { return 0 }
+        guard let gross else { return nil }
+        let (value, overflow) = gross.subtractingReportingOverflow(spent)
+        return overflow ? nil : value
+    }
+
+    /// The total overview includes carry. Category rows compare spending to the assigned amount.
+    public func usageFraction(includingCarry: Bool) -> Decimal? {
+        guard !excluded, let denominator = includingCarry ? gross : budget, denominator > 0 else { return nil }
+        return Decimal(spent) / Decimal(denominator)
+    }
+}
+
 public struct LedgerPeriodBudget: Codable, Equatable {
     public var cycle: LedgerBudgetCycle
     /// A canonical local civil date for the period; "default" is the fallback.
@@ -132,12 +164,35 @@ public struct LedgerPeriodBudget: Codable, Equatable {
     public var totalMinor: Int64?
     public var categories: [LedgerCategoryBudget] = []
     public var excludedCategoryIDs: [UUID]?
+
+    public init(cycle: LedgerBudgetCycle, periodKey: String, totalMinor: Int64? = nil,
+                categories: [LedgerCategoryBudget] = [], excludedCategoryIDs: [UUID]? = nil) {
+        self.cycle = cycle
+        self.periodKey = periodKey
+        self.totalMinor = totalMinor
+        self.categories = categories
+        self.excludedCategoryIDs = excludedCategoryIDs
+    }
 }
 
-struct LedgerBudgetCarrySettings: Codable, Equatable {
-    var cycle: LedgerBudgetCycle
-    var enabled: Bool
-    var startDate: Date?
+public struct LedgerBudgetCarrySettings: Codable, Equatable {
+    public var cycle: LedgerBudgetCycle
+    public var enabled: Bool
+    public var startDate: Date?
+    // Missing sign choices represent the original combined switch in older ledgers.
+    public var positiveEnabled: Bool? = nil
+    public var negativeEnabled: Bool? = nil
+    public init(cycle: LedgerBudgetCycle, enabled: Bool, startDate: Date? = nil,
+                positiveEnabled: Bool? = nil, negativeEnabled: Bool? = nil) {
+        self.cycle = cycle
+        self.enabled = enabled
+        self.startDate = startDate
+        self.positiveEnabled = positiveEnabled
+        self.negativeEnabled = negativeEnabled
+    }
+
+    public var carriesSurplus: Bool { enabled && positiveEnabled != false }
+    public var carriesDeficit: Bool { enabled && negativeEnabled != false }
 }
 
 public struct LedgerBook: Codable, Identifiable, Equatable {
@@ -150,12 +205,14 @@ public struct LedgerBook: Codable, Identifiable, Equatable {
     public var isArchived: Bool
     public var sortOrder: Int
     public var monthlyBudgetMinor: Int64?
-    var categoryBudgets: [LedgerCategoryBudget]?
-    var periodBudgets: [LedgerPeriodBudget]?
-    var budgetCarrySettings: [LedgerBudgetCarrySettings]?
+    public var categoryBudgets: [LedgerCategoryBudget]?
+    public var periodBudgets: [LedgerPeriodBudget]?
+    public var budgetCarrySettings: [LedgerBudgetCarrySettings]?
     public var tagGroups: [String]?
     public var tagsEnabled: Bool?
     var savingsPlans: [LedgerSavingsPlan]?
+    var recordAccountOrder: [UUID]?
+    var managedAssetGroupOrder: [String]?
 
     public init(
         id: UUID = UUID(),
@@ -274,10 +331,16 @@ public struct LedgerLocation: Codable, Equatable {
     }
 }
 
-struct LedgerAssetGroup: Codable, Identifiable, Equatable {
-    var id = UUID()
-    var name: String
-    var sortOrder: Int
+public struct LedgerAssetGroup: Codable, Identifiable, Equatable {
+    public init(id: UUID = UUID(), name: String, sortOrder: Int) {
+        self.id = id
+        self.name = name
+        self.sortOrder = sortOrder
+    }
+
+    public var id: UUID
+    public var name: String
+    public var sortOrder: Int
 }
 
 public struct LedgerDocument: Codable, Equatable {
@@ -300,7 +363,7 @@ public struct LedgerDocument: Codable, Equatable {
     public var categories: [LedgerCategory]
     public var tags: [LedgerTag]
     public var entries: [LedgerEntry]
-    var assetGroups: [LedgerAssetGroup]? = nil
+    public var assetGroups: [LedgerAssetGroup]? = nil
     var installmentPlans: [LedgerInstallmentPlan]? = nil
     var recurringPlans: [LedgerRecurringPlan]? = nil
     var screenshotImportReceipts: [LedgerScreenshotImportReceipt]? = nil

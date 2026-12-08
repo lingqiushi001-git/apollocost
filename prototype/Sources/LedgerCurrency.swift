@@ -196,7 +196,7 @@ public enum LedgerAccountValuation {
         return LedgerCurrency.convertSigned(native, rate: account.assetValuationRate ?? "")
     }
     // Native account movements use original cents; statistics retain base cents.
-    static func nativeOrdinaryAmount(_ entry: LedgerEntry, account: LedgerAccount) -> Int64? {
+    public static func nativeOrdinaryAmount(_ entry: LedgerEntry, account: LedgerAccount) -> Int64? {
         if let fx = entry.importedRefundFX {
             guard entry.kind == .refund, entry.currencyCode == "CNY", entry.accountID == account.id,
                   account.currencyCode != "CNY",
@@ -238,7 +238,7 @@ public enum LedgerAccountValuation {
     }
     // CG/CX/DW/DZ: CNY and the three observed foreign cash currencies.
     // Both retain independent account valuation and a saved rate snapshot.
-    static func nativeTransferAmount(_ entry: LedgerEntry, account: LedgerAccount) -> Int64? {
+    public static func nativeTransferAmount(_ entry: LedgerEntry, account: LedgerAccount) -> Int64? {
         guard let transfer = entry.foreignTransfer, entry.kind == .transfer,
               account.kind == .cash, account.currencyCode != "CNY", LedgerCurrency.codes.contains(account.currencyCode),
               entry.fromAccountID != nil, entry.fromAccountID != entry.toAccountID,
@@ -282,7 +282,7 @@ public enum LedgerAccountValuation {
         }
         return nil
     }
-    static func nativePostingAmount(_ entry: LedgerEntry, account: LedgerAccount) -> Int64? {
+    public static func nativePostingAmount(_ entry: LedgerEntry, account: LedgerAccount) -> Int64? {
         nativeOrdinaryAmount(entry, account: account) ?? nativeTransferAmount(entry, account: account)
     }
     // CR establishes nominal conversion. The posting account remains the

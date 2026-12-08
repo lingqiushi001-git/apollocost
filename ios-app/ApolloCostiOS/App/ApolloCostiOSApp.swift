@@ -1,3 +1,4 @@
+import ApolloCostCore
 import SwiftUI
 
 @main
@@ -62,8 +63,13 @@ private enum LedgerTab: String, CaseIterable {
 
 private struct LedgerRootView: View {
     @Environment(\.ledgerTheme) private var theme
+    @AppStorage(AssetPreferences.enabledKey) private var assetsEnabled = true
     @State private var tab = LedgerTab.ledger
     @State private var assistant = false
+
+    private var showsAssets: Bool {
+        LedgerAssetsUIPolicy.showsAssetsNavigation(assetsEnabled: assetsEnabled)
+    }
 
     var body: some View {
         Group {
@@ -78,12 +84,15 @@ private struct LedgerRootView: View {
         .background(theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) { dock }
         .fullScreenCover(isPresented: $assistant) { AssistantPreview() }
+        .onChange(of: showsAssets) { _, enabled in
+            if !enabled, tab == .assets { tab = .ledger }
+        }
     }
 
     private var dock: some View {
         HStack(spacing: 10) {
             HStack(spacing: 0) {
-                ForEach(LedgerTab.allCases, id: \.self) { item in
+                ForEach(LedgerTab.allCases.filter { $0 != .assets || showsAssets }, id: \.self) { item in
                     Button {
                         tab = item
                     } label: {

@@ -17,6 +17,11 @@ final class AppLedgerController: ObservableObject {
         changes = store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
+    func canWrite(bookID: UUID?) -> Bool {
+        guard let book = store.activeBook else { return false }
+        return store.storageUsable && !book.isArchived && book.id == bookID
+    }
+
     func rate(_ code: String) -> String { store.cachedCurrencyRate(code) }
 
     func replaceWithDemo(populated: Bool) -> String? {

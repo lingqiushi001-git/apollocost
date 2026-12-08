@@ -20,6 +20,7 @@ fi
 
 ln -s "$core_dir/Resources/ReferenceCatalog" "$scratch/ReferenceCatalog"
 xcrun swiftc -module-cache-path "$scratch/modules" -parse-as-library "${link_inputs[@]}" \
-    "$app_dir/ApolloCostiOS/State/AppLedgerController.swift" "$verification_dir/LocalStoreSmoke.swift" \
+    "$app_dir/ApolloCostiOS/State/AppLedgerController.swift" "$app_dir/ApolloCostiOS/State/TransactionRow.swift" \
+    "$app_dir/ApolloCostiOS/Views/QuickRecordCommit.swift" "$verification_dir/LocalStoreSmoke.swift" \
     -o "$scratch/LocalStoreSmoke"
 "$scratch/LocalStoreSmoke"

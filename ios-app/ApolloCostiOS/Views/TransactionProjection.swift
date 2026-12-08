@@ -1,0 +1,115 @@
+import ApolloCostCore
+import SwiftUI
+
+struct TransactionLine: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.ledgerTheme) private var theme
+    let row: TransactionRow
+    var showDate = false
+
+    var body: some View {
+        if row.side == .record {
+            LedgerBillRow(entry: row.entry, showDate: showDate)
+        } else {
+            let color = row.side == .fee ? theme.expense : theme.income
+            HStack(spacing: 10) {
+                Image(systemName: row.side == .fee ? "minus.circle" : "plus.circle")
+                    .foregroundStyle(color).frame(width: 38, height: 38)
+                    .background(color.opacity(0.1), in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.side.title).font(.subheadline.weight(.semibold))
+                    Text(controller.store.accountName(row.accountID)).font(.caption).foregroundStyle(theme.muted)
+                    if showDate { Text(row.entry.date, format: .dateTime.year().month().day()).font(.caption2) }
+                }
+                Spacer()
+                Text((row.side == .fee ? "−" : "+") + row.displayAmount)
+                    .monospacedDigit().font(.subheadline.bold()).foregroundStyle(color)
+            }.frame(minHeight: 60).contentShape(Rectangle()).accessibilityElement(children: .combine)
+        }
+    }
+}
+
+struct TransactionDestination: View {
+    let row: TransactionRow
+    var body: some View {
+        if row.side == .record {
+            LedgerBillDetail(entryID: row.entry.id, bookID: row.entry.bookID)
+        } else {
+            TransactionComponentDetail(row: row)
+        }
+    }
+}
+
+private struct TransactionComponentDetail: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.ledgerTheme) private var theme
+    let row: TransactionRow
+    @State private var pending: LedgerEntry?
+    @State private var error: String?
+    @State private var source: LedgerEntry?
+
+    private var current: TransactionRow? {
+        let store = controller.store
+        guard store.activeBookID == row.entry.bookID,
+              let entry = store.entries.first(where: { $0.id == row.entry.id && $0.bookID == row.entry.bookID }) else { return nil }
+        if row.side == .excess {
+            guard let amount = LedgerRefundIncome.portion(forRefund: entry, in: store.entries, includesExcluded: true)?.amount else { return nil }
+            return .init(entry: entry, side: .excess, excess: amount)
+        }
+        return TransactionRow.transferComponents(entry).first { $0.side == row.side }
+    }
+
+    var body: some View {
+        NavigationStack {
+            if let current {
+                LedgerForm {
+                    Section {
+                        Text(current.displayAmount).font(.ledgerHero(36)).foregroundStyle(current.side == .fee ? theme.expense : theme.income)
+                        LabeledContent("账户", value: controller.store.accountName(current.accountID))
+                        LabeledContent("日期", value: current.entry.date.formatted(date: .abbreviated, time: .shortened))
+                        if !current.entry.note.isEmpty { LabeledContent("备注", value: current.entry.note) }
+                    }
+                    Section("关联账单") {
+                        Button(current.side == .excess ? "查看退款凭证" : "查看原转账") { source = current.entry }
+                        if current.side == .excess, let expense = controller.store.entries.first(where: {
+                            $0.id == current.entry.sourceExpenseID && $0.bookID == current.entry.bookID && $0.kind == .expense
+                        }) {
+                            Button("查看原支出") { source = expense }
+                        }
+                    }
+                    if current.side == .excess {
+                        Toggle("退款收入不计收支", isOn: Binding(get: { current.entry.refundIncomeExcluded == true }, set: { excluded in
+                            guard writable(current.entry) else { return }
+                            error = controller.store.setRefundIncomeExcluded(refundID: current.entry.id, excluded: excluded)
+                        }))
+                    } else if current.entry.isRecurringOwned {
+                        Text("这笔转账由周期计划管理。").foregroundStyle(theme.muted)
+                    } else {
+                        Button("删除" + row.side.title, role: .destructive) { pending = current.entry }
+                    }
+                    if let error { Text(error).foregroundStyle(theme.expense) }
+                }.navigationTitle(row.side.title).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            } else { ContentUnavailableView("账单已变化", systemImage: "doc") }
+        }
+        .sheet(item: $source) { LedgerBillDetail(entryID: $0.id, bookID: $0.bookID) }
+        .confirmationDialog("从原转账移除该项？", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                            titleVisibility: .visible, presenting: pending) { expected in
+            Button("删除" + row.side.title, role: .destructive) {
+                guard writable(expected) else { return }
+                let store = controller.store
+                error = row.side == .fee ? store.removeTransferFee(confirming: expected) : store.removeTransferDiscount(confirming: expected)
+                if error == nil { dismiss() }
+            }
+        }
+        .tint(theme.accentText)
+    }
+
+    private func writable(_ expected: LedgerEntry) -> Bool {
+        guard controller.canWrite(bookID: expected.bookID), controller.store.entries.contains(expected) else {
+            error = "账单已变化，请重新打开详情。"; return false
+        }
+        return true
+    }
+}

@@ -133,14 +133,14 @@ public struct LedgerSearchResultRow: Identifiable {
     }
 }
 
-struct LedgerSearchBatchSelection {
+public struct LedgerSearchBatchSelection {
     private let identities: Set<LedgerSearchEntryIdentity>
     private let records: [UUID: LedgerEntry]
     private let includesRelated: Bool
 
     var count: Int { identities.count }
 
-    init?(identities: Set<LedgerSearchEntryIdentity>, activeBookID: UUID?, entries: [LedgerEntry], includesRelated: Bool) {
+    public init?(identities: Set<LedgerSearchEntryIdentity>, activeBookID: UUID?, entries: [LedgerEntry], includesRelated: Bool) {
         guard let ids = LedgerSearchEngine.batchWriteIDs(identities, activeBookID: activeBookID), !ids.isEmpty else { return nil }
         let activeRows = entries.filter { $0.bookID == activeBookID }
         let affected = includesRelated ? Self.relatedIDs(to: ids, in: activeRows) : ids
@@ -151,7 +151,7 @@ struct LedgerSearchBatchSelection {
         self.includesRelated = includesRelated
     }
 
-    func writeIDs(visibleSelection: Set<LedgerSearchEntryIdentity>, activeBookID: UUID?, entries: [LedgerEntry]) -> Set<UUID>? {
+    public func writeIDs(visibleSelection: Set<LedgerSearchEntryIdentity>, activeBookID: UUID?, entries: [LedgerEntry]) -> Set<UUID>? {
         guard visibleSelection == identities,
               let current = Self(identities: identities, activeBookID: activeBookID, entries: entries, includesRelated: includesRelated),
               current.records == records else { return nil }
@@ -205,8 +205,8 @@ public enum LedgerSearchEngine {
 
     public static func filter(_ document: LedgerDocument, using filter: LedgerSearchFilter, asOf date: Date, calendar: Calendar = .current, showsHidden: Bool = false, incomeComponents: Bool = false, refundIncomeProjection: Bool = false, fuzzyAmountSearch: Bool = false, periodRules: LedgerPeriodRules = .init()) -> [LedgerEntry] {
         guard filter.validationMessage == nil else { return [] }
-        let accountNames = Dictionary(uniqueKeysWithValues: document.accounts.map { ($0.id, $0.name) })
-        let tagNames = Dictionary(uniqueKeysWithValues: document.tags.map { ($0.id, $0.name) })
+        let accountNames = Dictionary(document.accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let tagNames = Dictionary(document.tags.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let hidden = Set(document.accounts.filter(\.isHidden).map(\.id))
         let selectedCategories = filter.categoryIDs.union(document.categories.filter { $0.parentID.map(filter.categoryIDs.contains) == true }.map(\.id))
         let range: DateInterval?

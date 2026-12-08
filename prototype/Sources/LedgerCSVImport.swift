@@ -802,63 +802,12 @@ public enum LedgerCSVImport {
                 let type = base[1].trimmingCharacters(in: .whitespacesAndNewlines)
                 guard type == "退款" || type.lowercased() == "refund", let matched = expenseByID[key] else { continue }
                 let source = matched.entry
-                let refundCurrency = validRows[index].entry.currencyCode
-                if source.currencyCode != "CNY" && source.currencyCode != refundCurrency {
-                    let entry = validRows[index].entry
-                    let sourceAmount = refundCurrency == "CNY" ? entry.amountMinor : entry.originalAmountMinor
-                    let refundRate = refundCurrency == "CNY" ? "1" : entry.exchangeRate
-                    guard let accountID = entry.accountID,
-                          let destinationAccount = (allAccounts + orderedNewAccounts).first(where: { $0.id == accountID }),
-                          let sourceAmount, let refundRate, let expenseRate = source.exchangeRate,
-                          let cross = LedgerRefundConversionSnapshot.make(sourceCurrency: refundCurrency,
-                              targetCurrency: source.currencyCode, sourceMinor: sourceAmount,
-                              sourceRateToCNY: refundRate, targetRateToCNY: expenseRate,
-                              supportedCurrencies: LedgerCurrency.codes), cross.baseMinor == entry.amountMinor else {
-                        previews[rowNumber - 2].errors.append("不同币种退款需要可用到账账户及有效汇率。")
-                        continue
-                    }
-                    if destinationAccount.currencyCode == source.currencyCode && cross.roundedTargetMinor == 0 {
-                        previews[rowNumber - 2].errors.append("退款折算后不足到账账户最小金额，无法安全入账。")
-                        continue
-                    }
-                    if destinationAccount.currencyCode != "CNY" && destinationAccount.currencyCode != source.currencyCode {
-                        guard let accountRate = snapshot.currencyRates[destinationAccount.currencyCode],
-                              let posting = LedgerRefundAccountPostingSnapshot.make(refund: cross, accountCurrency: destinationAccount.currencyCode,
-                                  accountRateToCNY: accountRate, supportedCurrencies: LedgerCurrency.codes) else {
-                            previews[rowNumber - 2].errors.append("到账币种汇率无效或金额不足最小单位。")
-                            continue
-                        }
-                        validRows[index].entry.thirdCurrencyRefundPosting = posting
-                    }
-                    validRows[index].entry.crossCurrencyRefund = cross
-                    validRows[index].entry.currencyCode = source.currencyCode
-                    validRows[index].entry.exchangeRate = expenseRate
-                    validRows[index].entry.originalAmountMinor = cross.roundedTargetMinor
-                }
-                if source.currencyCode == "CNY" && refundCurrency != "CNY" {
-                    let entry = validRows[index].entry
-                    guard let accountID = entry.accountID,
-                          let destinationAccount = (allAccounts + orderedNewAccounts).first(where: { $0.id == accountID }),
-                          (destinationAccount.currencyCode == "CNY" || (destinationAccount.kind != .credit && destinationAccount.kind != .loan)),
-                          let original = entry.originalAmountMinor, let rate = entry.exchangeRate,
-                          LedgerCurrency.convert(original, rate: rate) == entry.amountMinor else {
-                        previews[rowNumber - 2].errors.append("外币关联退款需要可用普通账户及有效汇率。")
-                        continue
-                    }
-                    let fx = LedgerImportedRefundFX(sourceCurrencyCode: entry.currencyCode, sourceAmountMinor: original, rateToCNY: rate)
-                    if destinationAccount.currencyCode != "CNY" && destinationAccount.currencyCode != entry.currencyCode {
-                        guard let conversion = fx.conversionToCNY, let accountRate = snapshot.currencyRates[destinationAccount.currencyCode],
-                              let posting = LedgerRefundAccountPostingSnapshot.make(refund: conversion, accountCurrency: destinationAccount.currencyCode,
-                                  accountRateToCNY: accountRate, supportedCurrencies: LedgerCurrency.codes) else {
-                            previews[rowNumber - 2].errors.append("到账币种汇率无效或金额不足最小单位。")
-                            continue
-                        }
-                        validRows[index].entry.thirdCurrencyRefundPosting = posting
-                    }
-                    validRows[index].entry.importedRefundFX = fx
-                    validRows[index].entry.currencyCode = "CNY"
-                    validRows[index].entry.exchangeRate = nil
-                    validRows[index].entry.originalAmountMinor = nil
+                let accountID = validRows[index].entry.accountID
+                let account = (allAccounts + orderedNewAccounts).first { $0.id == accountID }
+                if let error = validRows[index].entry.captureRefundCurrency(for: source, account: account,
+                    accountRate: { snapshot.currencyRates[$0] }) {
+                    previews[rowNumber - 2].errors.append(error)
+                    continue
                 }
                 validRows[index].entry.kind = .refund
                 validRows[index].entry.sourceExpenseID = source.id

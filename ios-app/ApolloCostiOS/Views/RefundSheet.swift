@@ -1,0 +1,159 @@
+import ApolloCostCore
+import SwiftUI
+
+struct RelatedTransactionSections: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.ledgerTheme) private var theme
+    let entry: LedgerEntry
+    @State private var refundSource: LedgerEntry?
+    @State private var selectedRow: TransactionRow?
+    @State private var cancellation: RefundGroup?
+    @State private var error: String?
+
+    private struct RefundGroup: Identifiable {
+        let source: LedgerEntry
+        let receipts: [LedgerEntry]
+        var id: UUID { source.id }
+    }
+
+    private var store: LedgerStore { controller.store }
+    private var refunds: [LedgerEntry] {
+        store.entries.filter { $0.kind == .refund && $0.sourceExpenseID == entry.id && $0.bookID == entry.bookID }
+            .sorted {
+                if $0.date != $1.date { return $0.date > $1.date }
+                if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+    }
+
+    var body: some View {
+        Group {
+            if !entry.splitLines.isEmpty {
+                Section("组合付款") {
+                    ForEach(entry.splitLines) { line in
+                        VStack(alignment: .leading, spacing: 4) {
+                            LabeledContent(store.accountName(line.accountID), value: Money.display(line.amountMinor))
+                            if entry.discountMinor > 0, line.accountID == entry.discountAccountID {
+                                Text("优惠 " + Money.display(entry.discountMinor)).font(.caption).foregroundStyle(theme.income)
+                            }
+                        }
+                    }
+                }
+            }
+            if entry.kind == .transfer {
+                let rows = TransactionRow.transferComponents(entry)
+                if !rows.isEmpty {
+                    Section("转账附加项") {
+                        ForEach(rows) { row in
+                            Button { selectedRow = row } label: { LabeledContent(row.side.title, value: row.displayAmount) }
+                        }
+                    }
+                }
+            }
+            if store.canRecordRefund(for: entry) {
+                Section("退款") {
+                    LabeledContent("尚未退回", value: Money.display(store.remainingRefundMinor(for: entry.id)))
+                    Button(refunds.isEmpty ? "登记退款" : "再次退款") { refundSource = entry }
+                    ForEach(refunds) { refund in
+                        Button { selectedRow = .init(entry: refund) } label: {
+                            VStack(alignment: .leading) {
+                                LabeledContent("退款凭证", value: LedgerCurrency.displayEntryAmount(refund))
+                                Text(refund.date, format: .dateTime.year().month().day()).font(.caption).foregroundStyle(theme.muted)
+                            }
+                        }
+                    }
+                    if !refunds.isEmpty {
+                        Button("撤销全部退款", role: .destructive) { cancellation = RefundGroup(source: entry, receipts: refunds) }
+                    }
+                }
+            }
+            if entry.kind == .refund {
+                Section("退款明细") {
+                    if let fx = entry.crossCurrencyRefund {
+                        LabeledContent("退款原额", value: LedgerCurrency.display(fx.sourceMinor, code: fx.sourceCurrency))
+                        LabeledContent("原消费币种折算", value: LedgerCurrency.display(fx.roundedTargetMinor, code: fx.targetCurrency))
+                    } else if let fx = entry.importedRefundFX {
+                        LabeledContent("退款原额", value: LedgerCurrency.display(fx.sourceAmountMinor, code: fx.sourceCurrencyCode))
+                    }
+                    if let posting = entry.thirdCurrencyRefundPosting {
+                        LabeledContent("账户实际到账", value: LedgerCurrency.display(posting.roundedAccountMinor, code: posting.accountCurrency))
+                    }
+                    if let expense = store.entries.first(where: { $0.kind == .expense && $0.id == entry.sourceExpenseID && $0.bookID == entry.bookID }) {
+                        Button("查看原支出") { selectedRow = .init(entry: expense) }
+                    }
+                    if let excess = LedgerSearchEngine.refundIncomeAmount(entry, document: store.searchDocument) {
+                        Button { selectedRow = .init(entry: entry, side: .excess, excess: excess) } label: {
+                            LabeledContent("退款收入", value: Money.display(excess))
+                        }
+                    }
+                }
+            }
+            if let error { Text(error).foregroundStyle(theme.expense) }
+        }
+        .sheet(item: $selectedRow) { TransactionDestination(row: $0) }
+        .sheet(item: $refundSource) { RefundSheet(source: $0) }
+        .confirmationDialog("撤销这笔支出的全部退款？", isPresented: Binding(get: { cancellation != nil }, set: { if !$0 { cancellation = nil } }),
+                            titleVisibility: .visible, presenting: cancellation) { group in
+            Button("撤销 \(group.receipts.count) 笔退款", role: .destructive) {
+                guard controller.canWrite(bookID: group.source.bookID), store.entries.contains(group.source),
+                      refunds == group.receipts else { error = "关联退款已变化，请重新核对。"; return }
+                error = store.cancelReplicaRefunds(expenseID: group.source.id)
+            }
+        } message: { _ in Text("关联的退款凭证和超额收入会一并移除，账户余额会重新计算。") }
+    }
+}
+
+struct RefundSheet: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.ledgerTheme) private var theme
+    let source: LedgerEntry
+    @State private var amount = ""
+    @State private var code: String
+    @State private var accountID: UUID?
+    @State private var date: Date
+    @State private var note = ""
+    @State private var error: String?
+
+    init(source: LedgerEntry) {
+        self.source = source
+        _code = State(initialValue: source.currencyCode)
+        _accountID = State(initialValue: source.accountID ?? source.splitLines.first?.accountID)
+        _date = State(initialValue: max(source.date, Date()))
+    }
+
+    var body: some View {
+        NavigationStack {
+            LedgerForm {
+                Section("原支出") {
+                    LabeledContent(source.note.isEmpty ? source.category : source.note, value: LedgerCurrency.displayEntryAmount(source))
+                    LabeledContent("尚未退回 · CNY", value: Money.display(controller.store.remainingRefundMinor(for: source.id)))
+                }
+                Section("本次退款") {
+                    LabeledContent("退款金额") {
+                        TextField("0.00", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    }
+                    Picker("退款币种", selection: $code) {
+                        ForEach(LedgerCurrency.codes, id: \.self) { Text($0).tag($0) }
+                    }
+                    AccountChoice(title: "到账账户", accounts: controller.store.selectableAccounts(in: source.bookID), selection: $accountID)
+                    DatePicker("退款日期", selection: $date, in: Calendar.current.startOfDay(for: source.date)...)
+                    TextField("备注", text: $note)
+                }
+                if let error { Text(error).foregroundStyle(theme.expense) }
+            }.navigationTitle("登记退款").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("入账", action: save) }
+            }
+        }.tint(theme.accentText)
+    }
+
+    private func save() {
+        guard controller.canWrite(bookID: source.bookID) else { error = "账本已切换或只读，请重新打开。"; return }
+        guard let accountID else { error = "请选择退款到账账户。"; return }
+        error = controller.store.recordRefund(confirming: source, amountText: amount, currencyCode: code,
+                                              accountID: accountID, date: date, note: note)
+        if error == nil { dismiss() }
+    }
+}

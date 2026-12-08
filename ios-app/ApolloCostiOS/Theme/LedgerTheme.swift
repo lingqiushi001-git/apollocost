@@ -127,3 +127,17 @@ private struct LedgerCard: ViewModifier {
 extension View {
     func ledgerCard(radius: CGFloat = 18) -> some View { modifier(LedgerCard(radius: radius)) }
 }
+
+/// Apply the selected neutral surface to the rows, including rows produced by a Section.
+struct LedgerForm<Content: View>: View {
+    @Environment(\.ledgerTheme) private var theme
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Form { content.listRowBackground(theme.card) }
+            .scrollContentBackground(.hidden)
+            .background(theme.background)
+            .foregroundStyle(theme.text)
+            .tint(theme.accentText)
+    }
+}

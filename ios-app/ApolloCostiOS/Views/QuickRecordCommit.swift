@@ -31,6 +31,8 @@ enum QuickRecordCommit {
         if draft.kind == .transfer, draft.fromAccountID == draft.toAccountID {
             return "转出与转入账户须不同。"
         }
+        if draft.feeText.isEmpty { draft.feeText = "0" }
+        if draft.discountText.isEmpty { draft.discountText = "0" }
         return again ? store.saveAndPrepareNext(draft) : store.save(draft)
     }
 }

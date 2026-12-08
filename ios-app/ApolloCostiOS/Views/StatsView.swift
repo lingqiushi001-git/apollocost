@@ -35,11 +35,12 @@ private struct AssetPoint: Identifiable {
 private struct StatisticsData {
     var flows: [FlowPoint] = []
     var assets: [AssetPoint] = []
+    var assetNotice: String?
     var summary: LedgerStatisticsSnapshot?
     var detailed: LedgerStatisticsSnapshot?
 
     @MainActor
-    init(store: LedgerStore, month: Date) {
+    init(store: LedgerStore, month: Date, asOfToday: Bool, ownerEnabled: Bool) {
         guard let bookID = store.activeBookID, let period = store.periodRules.monthInterval(containing: month) else { return }
         let document = store.searchDocument
         let scope = LedgerSearchFilter(bookIDs: [bookID])
@@ -56,13 +57,23 @@ private struct StatisticsData {
             if offset == 0 { summary = values }
         }
         detailed = snapshot(period, parents: false)
-        let today = calendar.startOfDay(for: .now)
+        let now = Date()
+        let today = calendar.startOfDay(for: now)
+        let cutoff = LedgerAssetsUIPolicy.currentDisplayCutoff(onlyThroughToday: asOfToday, now: now, calendar: calendar)
+        guard let trendEnd = LedgerAssetsUIPolicy.trendCutoff(for: period, displayCutoff: cutoff) else {
+            assetNotice = "此期间在今日之后。"
+            return
+        }
+        let owners = AssetPreferences.ownerOptions(store: store, enabled: ownerEnabled)
         var day = period.start
-        while day < period.end {
+        while day < trendEnd {
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
-            if let totals = store.displayAssetTotals(asOf: min(next, period.end)) {
-                assets.append(.init(id: day, projected: day > today, net: totals.net, assets: totals.assets, debt: totals.liabilities))
+            guard let totals = store.assetDisplayTotals(options: owners, asOf: min(next, trendEnd)) else {
+                assets.removeAll()
+                assetNotice = "部分日期的资产估值暂不可用，无法绘制完整趋势。"
+                return
             }
+            assets.append(.init(id: day, projected: day > today, net: totals.net, assets: totals.assets, debt: totals.liabilities))
             day = next
         }
     }
@@ -75,9 +86,13 @@ struct StatsView: View {
     @State private var metric = FlowMetric.expense
     @State private var lineChart = false
     @State private var focus: Date?
+    @AppStorage(AssetPreferences.cutoffKey) private var asOfToday = true
+    @AppStorage(AssetPreferences.ownerKey) private var ownerEnabled = false
     @State private var assetMetric = AssetMetric.net
     @State private var expenseBreakdown = true
     @State private var parent: LedgerStatisticsCategory?
+
+    @State private var showsBudgets = false
 
     var body: some View {
         ScrollView {
@@ -89,6 +104,17 @@ struct StatsView: View {
                     Text(controller.month, format: .dateTime.year().month()).font(.subheadline.bold())
                     Button { move(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("下个月")
                 }
+                VStack(spacing: 0) {
+                    Button { showsBudgets = true } label: {
+                        HStack {
+                            Label("预算中心", systemImage: "chart.bar")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(theme.accentText)
+                    Divider()
+                    ReimbursementPendingMetric()
+                }.ledgerCard()
                 if let data {
                     trend(data)
                     breakdown(data)
@@ -96,13 +122,17 @@ struct StatsView: View {
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
+        .sheet(isPresented: $showsBudgets) { BudgetCenterView(date: controller.month) }
         .onAppear(perform: reload)
         .onChange(of: controller.month) { reload() }
+        .onChange(of: asOfToday) { reload() }
+        .onChange(of: ownerEnabled) { reload() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in reload() }
         .onReceive(controller.store.objectWillChange.debounce(for: .milliseconds(80), scheduler: RunLoop.main)) { _ in reload() }
     }
 
     private func reload() {
-        data = StatisticsData(store: controller.store, month: controller.month)
+        data = StatisticsData(store: controller.store, month: controller.month, asOfToday: asOfToday, ownerEnabled: ownerEnabled)
         focus = nil
         parent = nil
     }
@@ -243,21 +273,26 @@ struct StatsView: View {
         let projection = upcoming.isEmpty ? [] : Array(history.suffix(1)) + upcoming
         return VStack(alignment: .leading, spacing: 10) {
             Text("资产趋势").font(.headline)
+            Toggle("仅统计至今日", isOn: $asOfToday).font(.subheadline)
             Picker("资产口径", selection: $assetMetric) {
                 ForEach(AssetMetric.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented)
-            Chart {
-                ForEach(history) { point in
-                    AreaMark(x: .value("日期", point.id), y: .value("元", point.value(assetMetric)))
-                        .foregroundStyle(theme.accent.opacity(0.12))
-                    LineMark(x: .value("日期", point.id), y: .value("元", point.value(assetMetric)), series: .value("区间", "历史"))
-                        .foregroundStyle(theme.accent)
-                }
-                ForEach(projection) { point in
-                    LineMark(x: .value("日期", point.id), y: .value("元", point.value(assetMetric)), series: .value("区间", "已录入"))
-                        .foregroundStyle(theme.accent).lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
-                }
-            }.frame(height: 126).monospacedDigit()
+            if let notice = data.assetNotice {
+                Text(notice).font(.subheadline).foregroundStyle(theme.muted).padding(.vertical)
+            } else {
+                Chart {
+                    ForEach(history) { point in
+                        AreaMark(x: .value("日期", point.id), y: .value("元", point.value(assetMetric)))
+                            .foregroundStyle(theme.accent.opacity(0.12))
+                        LineMark(x: .value("日期", point.id), y: .value("元", point.value(assetMetric)), series: .value("区间", "历史"))
+                            .foregroundStyle(theme.accent)
+                    }
+                    ForEach(projection) { point in
+                        LineMark(x: .value("日期", point.id), y: .value("元", point.value(assetMetric)), series: .value("区间", "已录入"))
+                            .foregroundStyle(theme.accent).lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                    }
+                }.frame(height: 126).monospacedDigit()
+            }
             if !upcoming.isEmpty {
                 Text("虚线按已录入的未来流水计算").font(.caption).foregroundStyle(theme.muted)
             }

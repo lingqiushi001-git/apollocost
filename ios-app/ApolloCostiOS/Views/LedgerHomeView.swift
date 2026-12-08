@@ -5,9 +5,11 @@ struct LedgerHomeView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @AppStorage(AssetPreferences.enabledKey) private var assetsEnabled = true
     @State private var sheet: HomeSheet?
     @State private var recorder: LedgerRecordPresentation?
-    @State private var detail: LedgerEntry?
+    @State private var detail: TransactionRow?
+    @State private var preferenceError: String?
     @State private var currency = "CNY"
 
     private enum HomeSheet: String, Identifiable {
@@ -19,10 +21,9 @@ struct LedgerHomeView: View {
     private var period: DateInterval {
         store.periodRules.monthInterval(containing: controller.month) ?? DateInterval(start: controller.month, duration: 0)
     }
-    private var groups: [(date: Date, rows: [LedgerEntry])] {
-        let interval = period
-        let entries = store.overviewEntries.filter { $0.date >= interval.start && $0.date < interval.end }
-        return Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.date) }
+    private var groups: [(date: Date, rows: [TransactionRow])] {
+        let entries = TransactionRow.overview(in: period, store: store)
+        return Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.entry.date) }
             .map { (date: $0.key, rows: $0.value) }.sorted { $0.date > $1.date }
     }
 
@@ -32,18 +33,20 @@ struct LedgerHomeView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     summary
+                    ReimbursementPendingMetric()
                     actions
-                    if groups.isEmpty {
+                    let days = groups
+                    if days.isEmpty {
                         ContentUnavailableView("本月暂无流水", systemImage: "list.bullet.rectangle", description: Text("点「记一笔」录入第一笔收支。"))
                             .padding(.vertical, 24)
                     } else {
-                        ForEach(groups, id: \.date) { day in
+                        ForEach(days, id: \.date) { day in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(day.date, format: .dateTime.month().day().weekday(.wide))
                                     .font(.subheadline.weight(.semibold)).foregroundStyle(theme.muted)
                                 VStack(spacing: 0) {
                                     ForEach(day.rows) { entry in
-                                        Button { detail = entry } label: { LedgerBillRow(entry: entry) }
+                                        Button { detail = entry } label: { TransactionLine(row: entry) }
                                             .buttonStyle(.plain)
                                         if entry.id != day.rows.last?.id { Divider().padding(.leading, 48) }
                                     }
@@ -64,11 +67,14 @@ struct LedgerHomeView: View {
             case .search: LedgerSearchView()
             case .csv: ImportCenterView()
             case .ocr: ScreenshotOCRView()
-            case .budget: MonthBudgetSheet(month: controller.month)
+            case .budget: BudgetCenterView(date: controller.month)
             }
         }
-        .fullScreenCover(item: $recorder) { QuickRecordSheet(draft: $0.draft) }
-        .sheet(item: $detail) { LedgerBillDetail(entryID: $0.id) }
+        .fullScreenCover(item: $recorder) { QuickRecordSheet(presentation: $0) }
+        .sheet(item: $detail) { TransactionDestination(row: $0) }
+        .alert("显示设置未保存", isPresented: Binding(get: { preferenceError != nil }, set: { if !$0 { preferenceError = nil } })) {
+            Button("好") { preferenceError = nil }
+        } message: { Text(preferenceError ?? "") }
     }
 
     private var header: some View {
@@ -122,10 +128,19 @@ struct LedgerHomeView: View {
             Button { sheet = .search } label: { headerIcon("magnifyingglass") }
                 .accessibilityLabel("搜索账单")
             Menu {
+                Section("显示设置") {
+                    Toggle("显示退款入账", isOn: preference(store.showsRefundReceipts, store.setShowsRefundReceipts))
+                    Toggle("显示报销入账", isOn: preference(store.showsReimbursementReceipts, store.setShowsReimbursementReceipts))
+                    Toggle("待报销统计全部日期", isOn: preference(store.pendingReimbursementAllDates, store.setPendingReimbursementAllDates))
+                }
                 Button { sheet = .csv } label: { Label("账单导入", systemImage: "square.and.arrow.down") }
                 Button { sheet = .ocr } label: { Label("截图 OCR", systemImage: "text.viewfinder") }
-            } label: { headerIcon("ellipsis") }.accessibilityLabel("导入与截图识别")
+            } label: { headerIcon("ellipsis") }.accessibilityLabel("账本操作与显示设置")
         }
+    }
+
+    private func preference(_ value: Bool, _ write: @escaping (Bool) -> String?) -> Binding<Bool> {
+        Binding(get: { value }, set: { updated in preferenceError = write(updated) })
     }
 
     private func headerIcon(_ name: String) -> some View {
@@ -137,28 +152,28 @@ struct LedgerHomeView: View {
 
     private var summary: some View {
         let totals = store.incomeExpenseStatistics(from: period.start, to: period.end)
-        let budget = store.budgetAmount(cycle: .month, for: controller.month)
-        let spent = store.budgetSpentMinor(for: controller.month)
-        let remaining = store.availableBudgetMinor(cycle: .month, for: controller.month)
-        let gross = remaining.map { Decimal($0) + Decimal(spent) } ?? 0
-        let ratio = gross > 0 ? Double(spent) / NSDecimalNumber(decimal: gross).doubleValue : 0
+        let balance = store.budgetBalance(cycle: .month, for: controller.month)
+        let ratio = balance.usageFraction(includingCarry: true)
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("本月支出").font(.subheadline.weight(.semibold)).foregroundStyle(theme.muted)
                 Spacer()
                 Button { sheet = .budget } label: {
-                    Text(budget == nil ? "设置预算" : gross > 0 ? "已用 \(ratio.formatted(.percent.precision(.fractionLength(0))))" : "月预算")
+                    Text(balance.budget == nil ? "设置预算" : ratio.map { "已用 " + $0.formatted(.percent.precision(.fractionLength(2))) } ?? "月预算")
                         .font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 6)
                         .foregroundStyle(theme.accentText).background(theme.soft, in: Capsule())
                 }.buttonStyle(.plain)
             }
             Text(display(totals.expense)).font(.ledgerHero(38)).minimumScaleFactor(0.6).lineLimit(1)
                 .foregroundStyle(theme.expense)
-            ProgressView(value: min(max(ratio, 0), 1)).tint(theme.accent)
+            Button { sheet = .budget } label: {
+                ProgressView(value: min(max(NSDecimalNumber(decimal: ratio ?? 0).doubleValue, 0), 1))
+                    .tint(theme.accent).frame(minHeight: 32).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("查看月预算进度")
             HStack {
                 Text("收入 ") + Text(display(totals.income)).foregroundColor(theme.income).bold()
                 Spacer()
-                Text("余预算 ") + Text(budget == nil ? "未设置" : remaining.map(display) ?? "—").bold()
+                Text("余预算 ") + Text(balance.budget == nil ? "未设置" : balance.remaining.map(display) ?? "—").bold()
             }.font(.caption).monospacedDigit()
         }.ledgerCard()
     }
@@ -167,7 +182,8 @@ struct LedgerHomeView: View {
         ScrollView(.horizontal) {
             HStack(spacing: 7) {
                 Button {
-                    recorder = LedgerRecordPresentation(draft: store.makeDraft(kind: .expense))
+                    let session = LedgerAssetEntrySession(assetsEnabledAtOpening: assetsEnabled, isOrdinaryNew: true)
+                    recorder = LedgerRecordPresentation(draft: store.makeDraft(kind: .expense), assetSession: session)
                 } label: { Label("记一笔", systemImage: "plus").font(.subheadline.bold()) }
                     .accessibilityIdentifier("ledger.add")
                     .padding(.horizontal, 12).frame(minHeight: 42)
@@ -255,32 +271,5 @@ private struct LedgerBookPicker: View {
                                            symbolName: ReferenceBookPresets.symbols[index], colorHex: ReferenceBookPresets.colors[index],
                                            categoryPreset: { ReferenceBookPresets.categories(index: index, bookID: $0) ?? [] })
         if message == nil { dismiss() }
-    }
-}
-
-private struct MonthBudgetSheet: View {
-    @EnvironmentObject private var controller: AppLedgerController
-    @Environment(\.dismiss) private var dismiss
-    let month: Date
-    @State private var amount = ""
-    @State private var message: String?
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("本月预算 · CNY") {
-                    TextField("预算金额", text: $amount).keyboardType(.decimalPad)
-                    if let message { Text(message).foregroundStyle(.red) }
-                }
-            }.navigationTitle("月预算").navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("保存") {
-                            message = controller.store.setBudget(amountText: amount, cycle: .month, for: month)
-                            if message == nil { dismiss() }
-                        }
-                    }
-                }
-        }.onAppear { amount = controller.store.budgetAmount(cycle: .month, for: month).map(Money.inputString) ?? "" }
     }
 }

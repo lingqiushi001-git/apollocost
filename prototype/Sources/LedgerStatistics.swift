@@ -89,7 +89,7 @@ public enum LedgerStatisticsEngine {
         var filter = scope; filter.time = .all; filter.start = nil; filter.end = nil
         let base = LedgerSearchEngine.filter(document, using: filter, asOf: period.start, showsHidden: showsHidden)
         let items = base.filter { $0.date >= period.start && $0.date < period.end }
-        let accountTypes = Dictionary(uniqueKeysWithValues: document.accounts.map { ($0.id, $0.displayType) })
+        let accountTypes = Dictionary(document.accounts.map { ($0.id, $0.displayType) }, uniquingKeysWith: { first, _ in first })
         var result = LedgerStatisticsSnapshot()
         var expenseGroups: [String: LedgerStatisticsCategory] = [:], incomeGroups: [String: LedgerStatisticsCategory] = [:]
         var valid = true

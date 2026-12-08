@@ -8,9 +8,9 @@ struct LedgerSearchView: View {
     @State private var query = ""
     @State private var kind: EntryKind?
     @State private var period = LedgerSearchTime.all
-    @State private var selected: LedgerEntry?
+    @State private var selected: TransactionRow?
 
-    private var results: [LedgerEntry] {
+    private var results: [TransactionRow] {
         let store = controller.store
         guard let bookID = store.activeBookID else { return [] }
         var filter = LedgerSearchFilter()
@@ -18,8 +18,43 @@ struct LedgerSearchView: View {
         filter.query = query
         filter.time = period
         filter.kinds = kind.map { [$0] } ?? []
-        return LedgerSearchEngine.filter(store.searchDocument, using: filter, asOf: Date(),
-                                         showsHidden: store.showsHiddenAccountsAndBills, periodRules: store.periodRules)
+        let document = store.searchDocument
+        let visibility = TransactionRow.ReceiptVisibility(store: store)
+        let bookEntries = store.entries
+        let now = Date()
+        let matches = LedgerSearchEngine.resultRows(document, using: filter, asOf: now,
+            showsHidden: store.showsHiddenAccountsAndBills, periodRules: store.periodRules)
+        var rows: [TransactionRow] = matches.compactMap { match in
+            if let excess = match.refundIncomeAmount {
+                return TransactionRow(entry: match.entry, side: .excess, excess: excess)
+            }
+            guard visibility.shows(match.entry, in: bookEntries) else { return nil }
+            return TransactionRow(entry: match.entry)
+        }
+        var transfers = filter
+        transfers.kinds = [.transfer]
+        transfers.query = ""
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        for entry in LedgerSearchEngine.filter(document, using: transfers, asOf: now,
+                showsHidden: store.showsHiddenAccountsAndBills, periodRules: store.periodRules) {
+            for component in TransactionRow.transferComponents(entry) {
+                let direction: EntryKind = component.side == .fee ? .expense : .income
+                guard kind == nil || kind == direction else { continue }
+                let fields = [component.side.title, entry.note, store.accountName(component.accountID), component.displayAmount]
+                if needle.isEmpty || needle == "全部" || needle == "仅" + direction.title ||
+                    fields.contains(where: { $0.localizedCaseInsensitiveContains(needle) }) {
+                    rows.append(component)
+                }
+            }
+        }
+        return rows.sorted {
+            if $0.entry.date != $1.entry.date { return $0.entry.date > $1.entry.date }
+            if $0.entry.createdAt != $1.entry.createdAt { return $0.entry.createdAt > $1.entry.createdAt }
+            if $0.entry.id != $1.entry.id { return $0.entry.id.uuidString < $1.entry.id.uuidString }
+            if $0.side == .record { return $1.side != .record }
+            if $1.side == .record { return false }
+            return $0.id < $1.id
+        }
     }
 
     var body: some View {
@@ -42,7 +77,7 @@ struct LedgerSearchView: View {
                     ContentUnavailableView("没有匹配的账单", systemImage: "magnifyingglass", description: Text("试试其他关键词或调整筛选条件。"))
                 } else {
                     List(matches) { entry in
-                        Button { selected = entry } label: { LedgerBillRow(entry: entry, showDate: true) }
+                        Button { selected = entry } label: { TransactionLine(row: entry, showDate: true) }
                             .buttonStyle(.plain)
                             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                     }.listStyle(.plain)
@@ -52,7 +87,7 @@ struct LedgerSearchView: View {
                 .navigationTitle("搜索账单").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
         }.tint(theme.accentText)
-        .sheet(item: $selected) { LedgerBillDetail(entryID: $0.id) }
+        .sheet(item: $selected) { TransactionDestination(row: $0) }
     }
 }
 
@@ -103,7 +138,8 @@ struct LedgerBillRow: View {
     }
 
     private var labels: some View {
-        let title = entry.note.isEmpty ? (entry.kind == .transfer ? store.transferDisplayTitle(entry) : store.entryTitle(entry)) : entry.note
+        let isVoucher = entry.kind == .refund || !entry.claimSourceIDs.isEmpty || entry.reimbursementAdjustmentReceiptID != nil
+        let title = entry.note.isEmpty || isVoucher ? (entry.kind == .transfer ? store.transferDisplayTitle(entry) : store.entryTitle(entry)) : entry.note
         let accountAndCategory = entry.note.isEmpty || entry.kind == .transfer || entry.category.isEmpty
             ? accountText : accountText + " · " + entry.category
         return VStack(alignment: .leading, spacing: 2) {
@@ -112,19 +148,27 @@ struct LedgerBillRow: View {
                 if !entry.attachmentPaths.isEmpty { Image(systemName: "paperclip").font(.caption2).foregroundStyle(theme.muted) }
             }
             Text(accountAndCategory).font(.caption).foregroundStyle(theme.muted).lineLimit(dynamicType.isAccessibilitySize ? nil : 2)
+            if isVoucher && !entry.note.isEmpty { Text(entry.note).font(.caption2).foregroundStyle(theme.muted) }
+            if entry.isReimbursable { Text(claimStatus(entry)).font(.caption2).foregroundStyle(theme.accentText) }
             if showDate { Text(entry.date, format: .dateTime.year().month().day()).font(.caption2).foregroundStyle(theme.muted) }
         }
     }
 
     private func amounts(alignment: HorizontalAlignment) -> some View {
-        let sign = entry.kind == .expense ? "−" : entry.kind == .income ? "+" : ""
+        let sign = entry.kind == .expense ? "−" : [.income, .refund].contains(entry.kind) ? "+" : ""
+        let isAdjusted = entry.kind == .expense && !entry.isReimbursable &&
+            (entry.discountMinor > 0 || store.entries.contains { $0.kind == .refund && $0.sourceExpenseID == entry.id })
+        let amount = isAdjusted ? Money.display(store.remainingRefundMinor(for: entry.id)) : LedgerCurrency.displayEntryAmount(entry)
         let code = entry.crossCurrencyRefund.flatMap { $0.roundedTargetMinor == 0 ? $0.sourceCurrency : nil } ?? entry.currencyCode
         return VStack(alignment: alignment, spacing: 2) {
-            Text(sign + LedgerCurrency.displayEntryAmount(entry))
+            if isAdjusted {
+                Text(LedgerCurrency.displayEntryAmount(entry)).strikethrough().font(.caption2).foregroundStyle(theme.muted)
+            }
+            Text(sign + amount)
                 .font(.subheadline.bold()).monospacedDigit().foregroundStyle(theme.color(for: entry.kind))
             HStack(spacing: 3) {
-                Text(code)
-                if let conversion = LedgerCurrency.displayConversion(entry, to: "CNY") {
+                Text(isAdjusted ? "CNY" : code)
+                if !isAdjusted, let conversion = LedgerCurrency.displayConversion(entry, to: "CNY") {
                     Text("≈ " + Money.display(conversion.amountMinor))
                 } else if let leg = entry.foreignTransfer, leg.destinationCurrencyCode != code {
                     Text("→ " + LedgerCurrency.display(leg.destinationAmountMinor, code: leg.destinationCurrencyCode))
@@ -140,13 +184,53 @@ struct LedgerBillDetail: View {
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     let entryID: UUID
+    let bookID: UUID?
     @State private var editor: LedgerRecordPresentation?
-    @State private var confirmDelete = false
+    @State private var deletion: DeletionConfirmation?
     @State private var error: String?
     @State private var preview: PreviewAttachment?
 
     private struct PreviewAttachment: Identifiable { let id: String }
-    private var entry: LedgerEntry? { controller.store.entries.first { $0.id == entryID } }
+    private struct DeletionConfirmation {
+        let entry: LedgerEntry
+        let selection: LedgerSearchBatchSelection
+        let refundCount: Int
+    }
+
+    private func confirmDeletion(of entry: LedgerEntry) {
+        let store = controller.store
+        let identity = LedgerSearchEntryIdentity(entry)
+        guard controller.canWrite(bookID: identity.bookID),
+              let snapshot = LedgerSearchBatchSelection(identities: [identity], activeBookID: store.activeBookID,
+                                                        entries: store.entries, includesRelated: true) else {
+            error = "账单或关联凭证已变化，请重新打开。"
+            return
+        }
+        let refundCount = store.entries.filter { $0.kind == .refund && $0.sourceExpenseID == entry.id && $0.bookID == entry.bookID }.count
+        deletion = DeletionConfirmation(entry: entry, selection: snapshot, refundCount: refundCount)
+    }
+
+    private func delete(_ confirmation: DeletionConfirmation) {
+        let store = controller.store
+        let identity = LedgerSearchEntryIdentity(confirmation.entry)
+        guard controller.canWrite(bookID: identity.bookID),
+              confirmation.selection.writeIDs(visibleSelection: [identity], activeBookID: store.activeBookID,
+                                              entries: store.entries) == [identity.entryID] else {
+            error = "账单或关联凭证已变化，请重新核对后再删除。"
+            return
+        }
+        store.pendingDeleteID = identity.entryID
+        store.deletePendingEntry()
+        if entry == nil { dismiss() } else { error = store.storageMessage ?? "删除未完成。" }
+    }
+
+    private var entry: LedgerEntry? {
+        guard bookID == controller.store.activeBookID else { return nil }
+        return LedgerSearchEntryIdentity(bookID: bookID, entryID: entryID).resolveUnique(in: controller.store.entries)
+    }
+    private func allowsStandardChanges(_ entry: LedgerEntry) -> Bool {
+        !entry.isRecurringOwned && entry.claimSourceIDs.isEmpty && entry.reimbursementAdjustmentReceiptID == nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -165,7 +249,10 @@ struct LedgerBillDetail: View {
                                 row("转出账户", entry.fromAccountID.map { controller.store.accountName($0) } ?? "外部账户")
                                 row("转入账户", entry.toAccountID.map { controller.store.accountName($0) } ?? "外部账户")
                                 if let leg = entry.foreignTransfer { row("实际到账", LedgerCurrency.display(leg.destinationAmountMinor, code: leg.destinationCurrencyCode)) }
-                            } else { row("账户", controller.store.accountName(entry.accountID)) }
+                            } else if entry.splitLines.isEmpty { row("账户", controller.store.accountName(entry.accountID)) }
+                            if let loanID = entry.relatedLoanAccountID {
+                                row("关联合同", controller.store.accountName(loanID))
+                            }
                             if let category = controller.store.categories.first(where: { $0.id == entry.categoryID }) {
                                 row("分类", controller.store.categoryDisplayName(for: category))
                             }
@@ -192,7 +279,13 @@ struct LedgerBillDetail: View {
                                 }
                             }
                         }
-                        Section { Button("删除账单", role: .destructive) { confirmDelete = true } }
+                        RelatedTransactionSections(entry: entry)
+                        ReimbursementDetailSection(entry: entry)
+                        if allowsStandardChanges(entry) {
+                            Section {
+                                Button(entry.kind == .refund ? "撤销本笔退款" : "删除账单", role: .destructive) { confirmDeletion(of: entry) }
+                            }
+                        }
                         if let error { Text(error).foregroundStyle(theme.expense) }
                     }.scrollContentBackground(.hidden)
                 } else { ContentUnavailableView("账单已移除", systemImage: "doc") }
@@ -201,7 +294,7 @@ struct LedgerBillDetail: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
-                    if let entry, entry.kind != .balanceAdjustment {
+                    if let entry, entry.kind != .balanceAdjustment, entry.kind != .refund, allowsStandardChanges(entry) {
                         Button("编辑") {
                             editor = LedgerRecordPresentation(draft: controller.store.makeDraft(kind: entry.kind, editing: entryID))
                         }
@@ -209,19 +302,19 @@ struct LedgerBillDetail: View {
                 }
             }
         }.tint(theme.accentText)
-        .confirmationDialog("删除这笔账单？", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("删除账单", role: .destructive) {
-                controller.store.pendingDeleteID = entryID
-                controller.store.deletePendingEntry()
-                if entry == nil { dismiss() } else { error = controller.store.storageMessage ?? "删除未完成。" }
+        .confirmationDialog(deletion?.entry.kind == .refund ? "撤销本笔退款？" : "删除这笔账单？",
+                            isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
+                            titleVisibility: .visible, presenting: deletion) { confirmation in
+            Button(confirmation.entry.kind == .refund ? "撤销本笔退款" : "删除账单", role: .destructive) {
+                delete(confirmation)
             }
             Button("取消", role: .cancel) {}
-        } message: {
-            if let entry, entry.kind == .expense, controller.store.entries.contains(where: { $0.kind == .refund && $0.sourceExpenseID == entry.id }) {
-                Text("关联的退款也将一并删除。")
+        } message: { confirmation in
+            if confirmation.entry.kind == .expense, confirmation.refundCount > 0 {
+                Text("关联的 \(confirmation.refundCount) 笔退款也将一并删除。")
             }
         }
-        .fullScreenCover(item: $editor) { QuickRecordSheet(draft: $0.draft) }
+        .fullScreenCover(item: $editor) { QuickRecordSheet(presentation: $0) }
         .sheet(item: $preview) { item in
             NavigationStack {
                 LedgerPhotoPreview(storage: controller.store.imageStorage, selection: .existing(item.id))

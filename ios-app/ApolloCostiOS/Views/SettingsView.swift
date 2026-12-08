@@ -6,15 +6,19 @@ struct SettingsView: View {
     @AppStorage("ios.palette") private var palette = LedgerPalette.celadon
     @AppStorage("ios.dark") private var dark = false
     @AppStorage("ios.semantic") private var mode = LedgerColorMode.redExpense
+    @AppStorage(AssetPreferences.enabledKey) private var assetsEnabled = true
     @State private var sheet: Destination?
     @State private var replacement: Replacement?
     @State private var error: String?
 
     private enum Destination: String, Identifiable, CaseIterable {
+        case budgets = "预算中心", reimbursements = "报销中心"
         case rates = "汇率管理", categories = "分类管理", files = "文件导入与历史", ocr = "截图识别", search = "搜索账单"
         var id: Self { self }
         var icon: String {
             switch self {
+            case .budgets: "chart.bar"
+            case .reimbursements: "doc.text"
             case .rates: "arrow.left.arrow.right"
             case .categories: "square.grid.2x2"
             case .files: "tray.and.arrow.down"
@@ -61,6 +65,13 @@ struct SettingsView: View {
                         }.labelsHidden()
                     }.font(.subheadline)
                 }.ledgerCard()
+                Toggle(isOn: $assetsEnabled) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("启用资产管理").font(.headline)
+                        Text("显示资产入口，并在新建普通账单时提供转账选项。")
+                            .font(.footnote).foregroundStyle(theme.muted)
+                    }
+                }.ledgerCard()
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Destination.allCases) { destination in
                         Button { sheet = destination } label: {
@@ -85,6 +96,8 @@ struct SettingsView: View {
         }
         .sheet(item: $sheet) { route in
             switch route {
+            case .budgets: BudgetCenterView(date: controller.month)
+            case .reimbursements: ReimbursementCenterView()
             case .rates: CurrencySettingsView()
             case .categories: CategoryManagerSheet()
             case .files: ImportCenterView()

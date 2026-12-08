@@ -1,0 +1,476 @@
+import ApolloCostCore
+import SwiftUI
+
+struct ReimbursementPendingMetric: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.ledgerTheme) private var theme
+    @State private var showsCenter = false
+
+    var body: some View {
+        let store = controller.store
+        let period = store.periodRules.monthInterval(containing: controller.month)
+        let pending = store.activeBookID.flatMap { bookID in
+            period.flatMap {
+                LedgerReimbursementDisplayOptions(pendingAllDates: store.pendingReimbursementAllDates)
+                    .statisticsPending(document: store.searchDocument, scope: LedgerSearchFilter(bookIDs: [bookID]),
+                                       period: $0, showsHidden: store.showsHiddenAccountsAndBills)
+            }
+        }
+        Button { showsCenter = true } label: {
+            HStack {
+                Label(store.pendingReimbursementAllDates ? "全部待报销" : "本期待报销", systemImage: "doc.text")
+                Spacer()
+                Text(pending.map(Money.display) ?? "—").fontWeight(.semibold).monospacedDigit()
+                Image(systemName: "chevron.right").font(.caption)
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(theme.accentText)
+        .sheet(isPresented: $showsCenter) { ReimbursementCenterView() }
+    }
+}
+
+private struct ClaimEditorRequest: Identifiable {
+    let id = UUID()
+    let bookID: UUID
+    let selection: LedgerStore.ReimbursementSelection
+    var receipt: LedgerEntry?
+}
+
+struct ReimbursementCenterView: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.ledgerTheme) private var theme
+    @State private var openingBook: UUID?
+    @State private var allBooks = false
+    @State private var completed = false
+    @State private var query = ""
+    @State private var selecting = false
+    @State private var selected: Set<UUID> = []
+    @State private var editor: ClaimEditorRequest?
+    @State private var revocation: ClaimEditorRequest?
+    @State private var error: String?
+
+    private var store: LedgerStore { controller.store }
+    private var canWrite: Bool {
+        controller.canWrite(bookID: openingBook)
+    }
+
+    var body: some View {
+        let document = store.searchDocument
+        let bookIDs = allBooks ? Set(document.books.map(\.id)) : Set([openingBook].compactMap { $0 })
+        let rows = LedgerReimbursementDisplayOptions.managementRows(in: document, bookIDs: bookIDs,
+            completed: completed, query: query, showsHidden: store.showsHiddenAccountsAndBills, includesArchivedBooks: allBooks)
+        return NavigationStack {
+            List {
+                Section {
+                    Picker("报销状态", selection: $completed) {
+                        Text("待报销").tag(false)
+                        Text("已报销").tag(true)
+                    }.pickerStyle(.segmented)
+                    Picker("账本范围", selection: $allBooks) {
+                        Text("打开时的账本").tag(false)
+                        Text("所有账本").tag(true)
+                    }
+                }.listRowBackground(theme.card)
+                Section {
+                    if rows.isEmpty {
+                        ContentUnavailableView(completed ? "暂无已报销账单" : "暂无待报销账单",
+                                               systemImage: "doc.text.magnifyingglass",
+                                               description: Text(query.isEmpty ? "可在支出账单中设置待报销。" : "试试其他分类、备注或金额。"))
+                    } else {
+                        ForEach(rows, id: \.claimIdentity) { row in
+                            if selecting, canWrite, row.bookID == openingBook {
+                                Button {
+                                    if !selected.insert(row.id).inserted { selected.remove(row.id) }
+                                } label: {
+                                    HStack {
+                                        Image(systemName: selected.contains(row.id) ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(theme.accentText)
+                                        managementLabel(row, document: document)
+                                    }
+                                }.buttonStyle(.plain).accessibilityAddTraits(selected.contains(row.id) ? .isSelected : [])
+                            } else {
+                                NavigationLink {
+                                    ClaimRecordView(identity: row.claimIdentity, openingBook: openingBook)
+                                } label: { managementLabel(row, document: document) }
+                            }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text(completed ? "已结算支出" : "待结算支出")
+                        Spacer()
+                        if selecting {
+                            let ids = Set(rows.filter { $0.bookID == openingBook }.map(\.id))
+                            Button(selected == ids ? "清除选择" : "全选本账本") { selected = selected == ids ? [] : ids }
+                        }
+                    }
+                }.listRowBackground(theme.card)
+                Section("显示设置") {
+                    Toggle("显示报销入账", isOn: Binding(get: { store.showsReimbursementReceipts },
+                        set: { error = store.setShowsReimbursementReceipts($0) }))
+                    Toggle("待报销统计全部日期", isOn: Binding(get: { store.pendingReimbursementAllDates },
+                        set: { error = store.setPendingReimbursementAllDates($0) }))
+                }.listRowBackground(theme.card)
+            }
+            .scrollContentBackground(.hidden).background(theme.background)
+            .searchable(text: $query, prompt: "分类、备注或金额")
+            .navigationTitle("报销管理").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(selecting ? "完成" : "选择") {
+                        selecting.toggle()
+                        selected = []
+                    }.disabled(!canWrite || rows.isEmpty && !selecting)
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if selecting {
+                    Button {
+                        guard canWrite, let openingBook,
+                              let selection = store.captureReimbursementSelection(expenseIDs: selected, completed: completed)
+                        else { error = "所选账单已变化，请重新选择。"; return }
+                        let request = ClaimEditorRequest(bookID: openingBook, selection: selection)
+                        if completed { revocation = request } else { editor = request }
+                    } label: {
+                        Text(completed ? "撤销报销（\(selected.count)）" : "登记实收（\(selected.count)）")
+                            .fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 44)
+                    }.buttonStyle(.borderedProminent).disabled(selected.isEmpty || !canWrite)
+                        .padding(.horizontal).padding(.vertical, 4).background(.regularMaterial)
+                }
+            }
+        }
+        .tint(theme.accentText)
+        .onAppear { if openingBook == nil { openingBook = store.activeBookID } }
+        .onChange(of: completed) { resetSelection() }
+        .onChange(of: allBooks) { resetSelection() }
+        .onChange(of: query) { selected = [] }
+        .onChange(of: store.activeBookID) { resetSelection(); editor = nil; revocation = nil }
+        .sheet(item: $editor) { request in ClaimEditor(request: request) { resetSelection() } }
+        .claimRevocation($revocation, error: $error) { resetSelection() }
+        .claimError($error)
+    }
+
+    private func managementLabel(_ row: LedgerEntry, document: LedgerDocument) -> some View {
+        let amount = completed ? row.reimbursementAmountMinor :
+            LedgerReimbursementDisplayOptions.remaining(row, entries: document.entries)
+        return HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(row.note.isEmpty ? row.category : row.note).lineLimit(2)
+                Text(row.date, format: .dateTime.year().month().day()).font(.caption).foregroundStyle(theme.muted)
+                if allBooks {
+                    Text((document.books.first { $0.id == row.bookID }?.name ?? "账本") +
+                         (row.bookID == openingBook && canWrite ? "" : " · 只读"))
+                        .font(.caption).foregroundStyle(theme.muted)
+                }
+            }
+            Spacer()
+            Text(Money.display(amount)).monospacedDigit().font(.subheadline.weight(.semibold))
+        }.foregroundStyle(theme.text).frame(minHeight: 44)
+    }
+
+    private func resetSelection() { selecting = false; selected = [] }
+}
+
+private extension LedgerEntry {
+    var claimIdentity: LedgerSearchEntryIdentity { LedgerSearchEntryIdentity(self) }
+}
+
+struct ReimbursementDetailSection: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    let entry: LedgerEntry
+    @State private var error: String?
+
+    var body: some View {
+        let store = controller.store
+        let canToggle = store.canTogglePendingReimbursement(for: entry)
+        let hasDetails = entry.isReimbursable || entry.isReimbursementReceipt || entry.isReimbursementAdjustment
+        if canToggle || hasDetails {
+            Section("报销") {
+                if canToggle {
+                    let remaining = store.remainingReimbursementMinor(for: entry.id)
+                    Toggle("待报销", isOn: Binding(get: { entry.isReimbursable }, set: {
+                        error = store.setPendingReimbursement($0, confirming: entry, expectedRemainingMinor: remaining)
+                    }))
+                }
+                if hasDetails {
+                    NavigationLink {
+                        ClaimRecordView(identity: entry.claimIdentity, openingBook: entry.bookID)
+                    } label: {
+                        LabeledContent(entry.isReimbursementReceipt || entry.isReimbursementAdjustment ? "查看报销凭证" : "报销详情") {
+                            Text(claimStatus(entry))
+                        }
+                    }
+                }
+                if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+    }
+}
+
+func claimStatus(_ entry: LedgerEntry) -> String {
+    if entry.isReimbursementReceipt { return "已入账" }
+    if entry.isReimbursementAdjustment { return "差额" }
+    switch entry.reimbursementStatus {
+    case .pending: return "待报销"
+    case .partial: return "部分报销"
+    case .completed: return "已报销"
+    case .closed: return "已结案"
+    case .refunded: return "已退款"
+    case .none: return "—"
+    }
+}
+
+private struct ClaimRecordView: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.ledgerTheme) private var theme
+    let identity: LedgerSearchEntryIdentity
+    let openingBook: UUID?
+    @State private var editor: ClaimEditorRequest?
+    @State private var revocation: ClaimEditorRequest?
+    @State private var error: String?
+
+    private var store: LedgerStore { controller.store }
+    private var canWrite: Bool {
+        openingBook == identity.bookID && controller.canWrite(bookID: openingBook)
+    }
+    var body: some View {
+        let document = store.searchDocument
+        let rows = document.entries.filter { $0.bookID == identity.bookID }
+        List {
+            if let row = identity.resolveUnique(in: rows) {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.isReimbursementReceipt ? "实收" : row.isReimbursementAdjustment ? "报销差额" : row.category)
+                            .font(.subheadline).foregroundStyle(theme.muted)
+                        Text(Money.display(row.amountMinor)).font(.ledgerHero(34)).foregroundStyle(theme.color(for: row.kind))
+                    }
+                    LabeledContent("状态", value: claimStatus(row))
+                    LabeledContent("账本", value: document.books.first { $0.id == row.bookID }?.name ?? "—")
+                    LabeledContent("账户", value: document.accounts.first { $0.id == row.accountID }?.name ?? "未选择账户")
+                    LabeledContent("时间", value: row.date.formatted(date: .abbreviated, time: .shortened))
+                    if !row.note.isEmpty { LabeledContent("备注", value: row.note) }
+                    if !canWrite { Label("其他账本只读", systemImage: "lock") }
+                }.listRowBackground(theme.card)
+                if row.isReimbursementReceipt {
+                    receiptContents(row, rows: rows)
+                } else if row.isReimbursementAdjustment {
+                    if let receipt = rows.first(where: { $0.id == row.reimbursementAdjustmentReceiptID }) {
+                        receiptLink(receipt)
+                    }
+                } else {
+                    let receipts = rows.filter { $0.claimSourceIDs.contains(row.id) }
+                    if [.pending, .partial].contains(row.reimbursementStatus) {
+                        Section {
+                            LabeledContent("剩余待报销", value: Money.display(LedgerReimbursementDisplayOptions.remaining(row, entries: rows)))
+                            if canWrite { Button("登记报销") { open([row.id], completed: false) } }
+                        }.listRowBackground(theme.card)
+                    }
+                    if !receipts.isEmpty {
+                        Section("报销凭证") { ForEach(receipts) { receiptLink($0) } }.listRowBackground(theme.card)
+                    }
+                    if canWrite, row.isSettledReimbursement {
+                        Section { Button("撤销报销", role: .destructive) { open([row.id], completed: true) } }
+                    }
+                }
+            } else { ContentUnavailableView("账单已移除", systemImage: "doc") }
+        }
+        .scrollContentBackground(.hidden).background(theme.background)
+        .navigationTitle("报销详情").navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $editor) { ClaimEditor(request: $0) {} }
+        .claimRevocation($revocation, error: $error) {}
+        .claimError($error)
+    }
+
+    @ViewBuilder private func receiptContents(_ row: LedgerEntry, rows: [LedgerEntry]) -> some View {
+        let sources = rows.filter { row.claimSourceIDs.contains($0.id) }.sorted { $0.date < $1.date }
+        Section("实收分摊 · \(sources.count) 笔支出") {
+            ForEach(sources) { source in
+                VStack(alignment: .leading) {
+                    LabeledContent(source.note.isEmpty ? source.category : source.note,
+                                   value: Money.display(row.claimAmount(for: source.id)))
+                    Text(source.date, format: .dateTime.year().month().day().hour().minute())
+                        .font(.caption).foregroundStyle(theme.muted)
+                }
+            }
+        }.listRowBackground(theme.card)
+        let adjustments = rows.filter { $0.reimbursementAdjustmentReceiptID == row.id }
+        if !adjustments.isEmpty {
+            Section("统计差额") {
+                ForEach(adjustments) { diff in
+                    LabeledContent(diff.kind == .expense ? "差额支出" : "超额收入",
+                                   value: Money.display(diff.amountMinor)).foregroundStyle(theme.color(for: diff.kind))
+                }
+            }.listRowBackground(theme.card)
+        }
+        if canWrite {
+            Section {
+                Button("修改报销凭证") { open(row.claimSourceIDs, completed: true, receipt: row) }
+                Button(row.isGroupedReimbursementReceipt ? "撤销整组报销" : "撤销报销", role: .destructive) {
+                    open(row.claimSourceIDs, completed: true)
+                }
+            }.listRowBackground(theme.card)
+        }
+    }
+
+    private func receiptLink(_ receipt: LedgerEntry) -> some View {
+        NavigationLink {
+            ClaimRecordView(identity: receipt.claimIdentity, openingBook: openingBook)
+        } label: { LabeledContent("报销入账", value: Money.display(receipt.amountMinor)) }
+    }
+
+    private func open(_ ids: Set<UUID>, completed: Bool, receipt: LedgerEntry? = nil) {
+        guard canWrite, let openingBook, let snapshot = store.captureReimbursementSelection(expenseIDs: ids, completed: completed)
+        else { error = "账本或报销状态已变化，请重新打开。"; return }
+        let request = ClaimEditorRequest(bookID: openingBook, selection: snapshot, receipt: receipt)
+        if completed && receipt == nil { revocation = request } else { editor = request }
+    }
+}
+
+private struct ClaimEditor: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.ledgerTheme) private var theme
+    let request: ClaimEditorRequest
+    let onSaved: () -> Void
+    @State private var amount: String
+    @State private var date: Date
+    @State private var account: UUID?
+    @State private var note: String
+    @State private var policy: ReimbursementRemainderPolicy?
+    @State private var error: String?
+
+    init(request: ClaimEditorRequest, onSaved: @escaping () -> Void) {
+        self.request = request
+        self.onSaved = onSaved
+        _amount = State(initialValue: (request.receipt?.amountMinor ?? request.selection.pendingTotalMinor).map(Money.inputString) ?? "")
+        _date = State(initialValue: request.receipt?.date ?? .now)
+        _account = State(initialValue: request.receipt?.accountID)
+        _note = State(initialValue: request.receipt?.note ?? "")
+    }
+
+    private var store: LedgerStore { controller.store }
+    private var sources: [LedgerEntry] { store.entries.filter { request.selection.expenseIDs.contains($0.id) && $0.bookID == request.bookID } }
+    private var isSingle: Bool { request.selection.expenseIDs.count == 1 }
+    private var isUnderpaid: Bool {
+        guard request.receipt == nil, let amount = Money.parseMinorUnits(amount), amount > 0,
+              let total = request.selection.pendingTotalMinor else { return false }
+        return amount < total
+    }
+    private var canSplit: Bool {
+        guard isSingle, let row = sources.first else { return false }
+        return row.currencyCode == "CNY" && row.originalAmountMinor == nil && row.splitLines.isEmpty
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("到账信息") {
+                    if let total = request.selection.pendingTotalMinor {
+                        LabeledContent("应报销合计", value: Money.display(total))
+                    }
+                    LabeledContent("人民币实收") {
+                        TextField("0.00", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            .monospacedDigit().accessibilityLabel("实收金额")
+                    }
+                    Picker("入账账户", selection: $account) {
+                        Text("不选择账户").tag(nil as UUID?)
+                        ForEach(store.reimbursementReceiptAccounts) {
+                            Text($0.name).tag(Optional($0.id))
+                        }
+                    }
+                    DatePicker("报销时间", selection: $date)
+                    if isSingle || request.receipt != nil { TextField("报销备注", text: $note, axis: .vertical) }
+                }.listRowBackground(theme.card)
+                if isUnderpaid && isSingle {
+                    Section("差额处理") {
+                        if canSplit {
+                            Picker("处理方式", selection: $policy) {
+                                Text("请选择").tag(nil as ReimbursementRemainderPolicy?)
+                                Text("留在待报销").tag(Optional(ReimbursementRemainderPolicy.keepPending))
+                                Text("直接结案").tag(Optional(ReimbursementRemainderPolicy.closeRemainder))
+                            }
+                        }
+                        Text(!canSplit ? "外币或组合付款只能直接结案，差额计入支出。"
+                             : policy == .keepPending ? "差额将生成新的待报销支出。"
+                             : policy == .closeRemainder ? "原支出将结案，差额计入支出。" : "选择差额留待下次报销，或计入本次支出。")
+                            .font(.footnote).foregroundStyle(theme.muted)
+                    }.listRowBackground(theme.card)
+                } else if !isSingle && request.receipt == nil {
+                    Section {
+                        Text("将按消费时间从早到晚分摊实收金额，同组支出一并结案，差额计入收支。")
+                            .font(.footnote).foregroundStyle(theme.muted)
+                        if let preview = store.previewReimbursementAllocations(selection: request.selection, amountText: amount) {
+                            DisclosureGroup("查看逐笔分摊") {
+                                ForEach(preview) { item in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        LabeledContent(item.source.note.isEmpty ? item.source.category : item.source.note,
+                                                       value: Money.display(item.receivedMinor))
+                                        Text("应报 " + Money.display(item.eligibleMinor) + " · " +
+                                             item.source.date.formatted(date: .abbreviated, time: .shortened))
+                                            .font(.caption).foregroundStyle(theme.muted)
+                                    }
+                                }
+                            }
+                        }
+                    }.listRowBackground(theme.card)
+                }
+                if let error { Section { Text(error).foregroundStyle(theme.expense) } }
+            }
+            .scrollContentBackground(.hidden).background(theme.background)
+            .navigationTitle(request.receipt != nil ? "修改报销凭证" : isSingle ? "登记报销" : "批量报销")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存", action: save).disabled(isUnderpaid && canSplit && policy == nil)
+                }
+            }
+        }.tint(theme.accentText)
+    }
+    private func save() {
+        let ids = request.selection.expenseIDs
+        guard controller.canWrite(bookID: request.bookID),
+              request.selection == store.captureReimbursementSelection(expenseIDs: ids, completed: request.selection.completed)
+        else { error = "账本或关联账单已变化，请关闭后重新核对。"; return }
+        if let receipt = request.receipt {
+            error = store.updateReplicaReimbursementReceipt(receiptID: receipt.id, amountText: amount, accountID: account,
+                                                           date: date, note: note, expectedSelection: request.selection)
+        } else {
+            error = store.registerReimbursement(confirming: request.selection, amountText: amount, accountID: account,
+                                                date: date, note: note,
+                                                remainderPolicy: canSplit ? policy ?? .closeRemainder : .closeRemainder)
+        }
+        if error == nil { onSaved(); dismiss() }
+    }
+}
+
+private struct ClaimRevocation: ViewModifier {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Binding var request: ClaimEditorRequest?
+    @Binding var error: String?
+    let onSaved: () -> Void
+    func body(content: Content) -> some View {
+        content.confirmationDialog("撤销选中的报销？", isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }),
+                                   titleVisibility: .visible, presenting: request) { item in
+            Button("撤销报销", role: .destructive) {
+                let store = controller.store
+                guard controller.canWrite(bookID: item.bookID) else { error = "账本已切换。"; return }
+                error = store.cancelReplicaReimbursement(expenseIDs: item.selection.expenseIDs, expectedSelection: item.selection)
+                if error == nil { onSaved() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { _ in Text("关联入账与差额单将一并移除。批量凭证中的所有原支出将恢复待报销。") }
+    }
+}
+
+private extension View {
+    func claimRevocation(_ request: Binding<ClaimEditorRequest?>, error: Binding<String?>, onSaved: @escaping () -> Void) -> some View {
+        modifier(ClaimRevocation(request: request, error: error, onSaved: onSaved))
+    }
+    func claimError(_ error: Binding<String?>) -> some View {
+        alert("无法完成操作", isPresented: Binding(get: { error.wrappedValue != nil }, set: { if !$0 { error.wrappedValue = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: { Text(error.wrappedValue ?? "") }
+    }
+}
