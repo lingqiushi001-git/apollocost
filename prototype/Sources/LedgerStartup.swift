@@ -88,6 +88,7 @@ enum LedgerPortablePreview {
 /// migration has completed. A failed copy never opens under global defaults.
 @MainActor public enum LedgerStartup {
     /// Open a host-selected, local JSON ledger with its own file-backed preferences.
+    /// On iOS, the ledger directory must resolve within Documents or the app's temporary directory.
     /// The seed closure is evaluated only for a missing ledger. Publication checks the
     /// missing-file revision under the same lock as ordinary ledger writes.
     public static func openLocalStore(at ledgerURL: URL,
@@ -95,30 +96,33 @@ enum LedgerPortablePreview {
         guard ledgerURL.isFileURL, ledgerURL.lastPathComponent == "ledger.json" else {
             throw CocoaError(.fileReadInvalidFileName)
         }
+        let manager = FileManager.default
         #if os(iOS)
-        // Resolve both sides: Foundation may spell the same sandbox /var or /private/var.
-        try FileManager.default.createDirectory(at: URL.documentsDirectory, withIntermediateDirectories: true)
-        let documents = URL.documentsDirectory.resolvingSymlinksInPath().standardizedFileURL
-        let directory = ledgerURL.deletingLastPathComponent()
-        var ancestor = directory
-        // A missing subdirectory cannot be canonicalized until its parent exists.
-        while !FileManager.default.fileExists(atPath: ancestor.path) && ancestor.path != "/" {
-            ancestor = ancestor.deletingLastPathComponent()
+        let directory = try canonicalLocalDirectory(ledgerURL.deletingLastPathComponent())
+        let roots = [URL.documentsDirectory, manager.temporaryDirectory]
+        let isAllowed = roots.contains { root in
+            guard let rootPath = try? canonicalLocalDirectory(root).path else { return false }
+            return directory.path == rootPath || directory.path.hasPrefix(rootPath + "/")
         }
-        let existing = ancestor.resolvingSymlinksInPath().standardizedFileURL.path
-        guard existing == documents.path || existing.hasPrefix(documents.path + "/") else {
+        guard isAllowed else { throw CocoaError(.fileReadNoPermission) }
+        let localURL = directory.appendingPathComponent("ledger.json")
+        #else
+        let directory = ledgerURL.deletingLastPathComponent()
+        let localURL = ledgerURL
+        #endif
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        #if os(iOS)
+        guard try canonicalLocalDirectory(directory).path == directory.path else {
             throw CocoaError(.fileReadNoPermission)
         }
         #endif
-        try FileManager.default.createDirectory(at: ledgerURL.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
         var metadata = stat()
-        let status = ledgerURL.path.withCString { lstat($0, &metadata) }
+        let status = localURL.path.withCString { lstat($0, &metadata) }
         guard (status == 0 && metadata.st_mode & S_IFMT == S_IFREG) || (status != 0 && errno == ENOENT) else {
             throw CocoaError(.fileReadInvalidFileName)
         }
-        let preferences = try LedgerLocalPreferenceScope.open(for: ledgerURL)
-        let store = LedgerStore(fileURL: ledgerURL, preferences: preferences, seed: seed)
+        let preferences = try LedgerLocalPreferenceScope.open(for: localURL)
+        let store = LedgerStore(fileURL: localURL, preferences: preferences, seed: seed)
         guard store.storageUsable else {
             throw NSError(domain: "ApolloCost.Startup", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: store.storageMessage ?? "本地账本无法打开。"])
@@ -126,6 +130,36 @@ enum LedgerPortablePreview {
         store.allowsLocalReplacement = true
         return store
     }
+
+    #if os(iOS)
+    private static func canonicalLocalDirectory(_ directory: URL) throws -> URL {
+        var ancestor = directory
+        var missingComponents: [String] = []
+        var metadata = stat()
+        guard directory.path.hasPrefix("/") else { throw CocoaError(.fileReadNoPermission) }
+        // lstat stops at a dangling symlink, which realpath must then reject.
+        while ancestor.path.withCString({ lstat($0, &metadata) }) != 0 {
+            let code = errno
+            let name = ancestor.lastPathComponent
+            guard code == ENOENT, ancestor.path != "/", !name.isEmpty, name != ".", name != ".." else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            missingComponents.append(name)
+            ancestor = ancestor.deletingLastPathComponent()
+        }
+        guard let resolved = ancestor.path.withCString({ realpath($0, nil) }) else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        defer { free(resolved) }
+        guard lstat(resolved, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFDIR else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        let canonicalAncestor = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
+        return missingComponents.reversed().reduce(canonicalAncestor) { directory, component in
+            directory.appendingPathComponent(component, isDirectory: true)
+        }
+    }
+    #endif
 
     struct Result {
         let preferences: any LedgerPreferenceStorage
