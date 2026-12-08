@@ -13,7 +13,7 @@ struct LedgerHomeView: View {
     @State private var currency = "CNY"
 
     private enum HomeSheet: String, Identifiable {
-        case books, search, csv, ocr, budget
+        case books, search, csv, ocr, budget, installments, recurring
         var id: Self { self }
     }
 
@@ -33,6 +33,7 @@ struct LedgerHomeView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     summary
+                    PlanDueBanners { sheet = $0 == .installments ? .installments : .recurring }
                     ReimbursementPendingMetric()
                     actions
                     let days = groups
@@ -67,6 +68,8 @@ struct LedgerHomeView: View {
             case .search: LedgerSearchView()
             case .csv: ImportCenterView()
             case .ocr: ScreenshotOCRView()
+            case .installments: InstallmentsView()
+            case .recurring: RecurringView()
             case .budget: BudgetCenterView(date: controller.month)
             }
         }

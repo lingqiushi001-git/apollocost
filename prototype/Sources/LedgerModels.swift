@@ -15,19 +15,36 @@ public enum EntryDateFilter: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct LedgerFilterPreset: Codable, Identifiable, Equatable {
-    var id = UUID()
-    var bookID: UUID
-    var name: String
-    var query: String = ""
-    var amountQuery: String = ""
-    var kind: EntryKind?
-    var accountID: UUID?
-    var period: EntryDateFilter = .all
-    var categoryID: UUID?
-    var tagID: UUID?
-    var customStart: Date?
-    var customEnd: Date?
+public struct LedgerFilterPreset: Codable, Identifiable, Equatable {
+    public var id = UUID()
+    public var bookID: UUID
+    public var name: String
+    public var query: String = ""
+    public var amountQuery: String = ""
+    public var kind: EntryKind?
+    public var accountID: UUID?
+    public var period: EntryDateFilter = .all
+    public var categoryID: UUID?
+    public var tagID: UUID?
+    public var customStart: Date?
+    public var customEnd: Date?
+
+    public init(id: UUID = UUID(), bookID: UUID, name: String, query: String = "", amountQuery: String = "",
+                kind: EntryKind? = nil, accountID: UUID? = nil, period: EntryDateFilter = .all,
+                categoryID: UUID? = nil, tagID: UUID? = nil, customStart: Date? = nil, customEnd: Date? = nil) {
+        self.id = id
+        self.bookID = bookID
+        self.name = name
+        self.query = query
+        self.amountQuery = amountQuery
+        self.kind = kind
+        self.accountID = accountID
+        self.period = period
+        self.categoryID = categoryID
+        self.tagID = tagID
+        self.customStart = customStart
+        self.customEnd = customEnd
+    }
 }
 
 public enum EntryKind: String, Codable, CaseIterable, Identifiable {
@@ -62,13 +79,13 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct LedgerRecordTemplate: Codable, Identifiable, Equatable {
-    let id: UUID
-    let bookID: UUID
-    var name: String
-    let createdAt: Date
-    var entry: LedgerEntry
-    init(bookID: UUID, name: String, source: LedgerEntry) {
+public struct LedgerRecordTemplate: Codable, Identifiable, Equatable {
+    public let id: UUID
+    public let bookID: UUID
+    public var name: String
+    public let createdAt: Date
+    public var entry: LedgerEntry
+    public init(bookID: UUID, name: String, source: LedgerEntry) {
         self.id = UUID(); self.bookID = bookID; self.name = name; self.createdAt = Date()
         var snapshot = source
         snapshot.id = UUID(); snapshot.date = Date(); snapshot.createdAt = Date(); snapshot.updatedAt = Date()
@@ -80,16 +97,21 @@ struct LedgerRecordTemplate: Codable, Identifiable, Equatable {
         self.entry = snapshot
     }
 
-    init(id: UUID, bookID: UUID, name: String, createdAt: Date, entry: LedgerEntry) {
+    public init(id: UUID, bookID: UUID, name: String, createdAt: Date, entry: LedgerEntry) {
         self.id = id; self.bookID = bookID; self.name = name; self.createdAt = createdAt; self.entry = entry
     }
 }
 
-struct LedgerTemplateDraftOrigin {
-    static let bookMismatchMessage = "请回到模板所属账本后再保存。"
+public struct LedgerTemplateDraftOrigin {
+    public static let bookMismatchMessage = "请回到模板所属账本后再保存。"
 
-    let bookID: UUID
-    let originalTemplate: LedgerRecordTemplate?
+    public let bookID: UUID
+    public let originalTemplate: LedgerRecordTemplate?
+
+    public init(bookID: UUID, originalTemplate: LedgerRecordTemplate?) {
+        self.bookID = bookID
+        self.originalTemplate = originalTemplate
+    }
 }
 
 public struct LedgerBankSection: Identifiable {
@@ -353,24 +375,31 @@ public struct LedgerImportedRefundFX: Codable, Equatable {
 
 /// Persisted search-price context and its exact minor-unit validation. The entry
 /// decoder uses these rules even when the query engine is not linked.
-enum LedgerPriceSearchPolicy {
-    enum Kind: String, Codable, Sendable {
+public enum LedgerPriceSearchPolicy {
+    public enum Kind: String, Codable, Sendable {
         case expense, income, transfer
     }
 
-    struct Context: Codable, Equatable, Sendable {
-        var kind: Kind
-        var currencyCode: String = "CNY"
-        var amountMinor: Int64
-        var discountMinor: Int64 = 0
+    public struct Context: Codable, Equatable, Sendable {
+        public var kind: Kind
+        public var currencyCode: String = "CNY"
+        public var amountMinor: Int64
+        public var discountMinor: Int64 = 0
+
+        public init(kind: Kind, currencyCode: String = "CNY", amountMinor: Int64, discountMinor: Int64 = 0) {
+            self.kind = kind
+            self.currencyCode = currencyCode
+            self.amountMinor = amountMinor
+            self.discountMinor = discountMinor
+        }
     }
 
-    static let maximumTextLength = 64
+    public static let maximumTextLength = 64
 
     /// Exact nonnegative two-minor-unit parser. Additional fractional zeros are
     /// accepted only as lexical padding; real third-place precision is refused.
     /// It never round-trips Int64 through Double/Float/NumberFormatter.
-    static func parseMinor(_ text: String) -> Int64? {
+    public static func parseMinor(_ text: String) -> Int64? {
         let bytes = Array(text.utf8)
         guard !bytes.isEmpty, bytes.count <= maximumTextLength,
               bytes.allSatisfy({ (48...57).contains($0) || $0 == 46 }) else { return nil }
@@ -395,7 +424,7 @@ enum LedgerPriceSearchPolicy {
         return Int64(total.partialValue)
     }
 
-    static func priceMinor(_ context: Context) -> Int64? {
+    public static func priceMinor(_ context: Context) -> Int64? {
         guard context.currencyCode == "CNY", context.amountMinor >= 0, context.discountMinor >= 0,
               context.discountMinor <= context.amountMinor else { return nil }
         switch context.kind {
@@ -409,13 +438,19 @@ enum LedgerPriceSearchPolicy {
 }
 
 /// Optional search metadata, bound to the persisted amount and its price basis.
-struct LedgerPriceSearchRepresentation: Codable, Equatable, Sendable {
-    static let schemaVersion = 27
-    let formatVersion: Int
-    let text: String
-    let context: LedgerPriceSearchPolicy.Context
+public struct LedgerPriceSearchRepresentation: Codable, Equatable, Sendable {
+    public static let schemaVersion = 27
+    public let formatVersion: Int
+    public let text: String
+    public let context: LedgerPriceSearchPolicy.Context
 
-    func matches(_ current: LedgerPriceSearchPolicy.Context?) -> Bool {
+    public init(formatVersion: Int, text: String, context: LedgerPriceSearchPolicy.Context) {
+        self.formatVersion = formatVersion
+        self.text = text
+        self.context = context
+    }
+
+    public func matches(_ current: LedgerPriceSearchPolicy.Context?) -> Bool {
         guard formatVersion == 1, context == current, let expected = LedgerPriceSearchPolicy.priceMinor(context) else {
             return false
         }
@@ -452,22 +487,22 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
     public var reimbursementStatus: ReimbursementStatus
     public var reimbursementAmountMinor: Int64
     public var relatedLoanAccountID: UUID? = nil
-    var reimbursementBatchID: UUID? = nil
-    var reimbursementAllocations: [String: Int64]? = nil
-    var reimbursementSettled: Bool? = nil
+    public internal(set) var reimbursementBatchID: UUID? = nil
+    public internal(set) var reimbursementAllocations: [String: Int64]? = nil
+    public internal(set) var reimbursementSettled: Bool? = nil
     public internal(set) var reimbursementAdjustmentReceiptID: UUID? = nil
     public var refundIncomeExcluded: Bool? = nil
     public var importedRefundFX: LedgerImportedRefundFX? = nil
     public var crossCurrencyRefund: LedgerRefundConversionSnapshot? = nil
     public var thirdCurrencyRefundPosting: LedgerRefundAccountPostingSnapshot? = nil
     public var foreignTransfer: LedgerForeignTransfer? = nil
-    var installmentPlanID: UUID? = nil
-    var installmentTermID: UUID? = nil
-    var installmentComponent: LedgerInstallmentEntryComponent? = nil
-    var retainedInstallmentContext: LedgerInstallmentRetainedContext? = nil
-    var recurringPlanID: UUID? = nil
-    var recurringOccurrenceID: UUID? = nil
-    var priceSearchRepresentation: LedgerPriceSearchRepresentation? = nil
+    public internal(set) var installmentPlanID: UUID? = nil
+    public internal(set) var installmentTermID: UUID? = nil
+    public internal(set) var installmentComponent: LedgerInstallmentEntryComponent? = nil
+    public internal(set) var retainedInstallmentContext: LedgerInstallmentRetainedContext? = nil
+    public internal(set) var recurringPlanID: UUID? = nil
+    public internal(set) var recurringOccurrenceID: UUID? = nil
+    public internal(set) var priceSearchRepresentation: LedgerPriceSearchRepresentation? = nil
     var externalRequestID: UUID? = nil
     /// Historical postings retained when the entry moves to another book.
     /// These references do not make the accounts available to new records.
@@ -682,7 +717,7 @@ extension LedgerEntry {
 
     /// The stored lexical form can survive a temporary reimbursement flag,
     /// but it is not used for searching while that flag is enabled.
-    var retainedSearchPriceContext: LedgerPriceSearchPolicy.Context? {
+    public var retainedSearchPriceContext: LedgerPriceSearchPolicy.Context? {
         guard let priceKind = LedgerPriceSearchPolicy.Kind(rawValue: kind.rawValue),
               currencyCode == "CNY", originalAmountMinor == nil, foreignTransfer == nil,
               splitLines.isEmpty, sourceExpenseID == nil,
@@ -696,6 +731,7 @@ extension LedgerEntry {
     public var isInstallmentInterest: Bool {
         kind == .expense && (installmentComponent == .interest || retainedInstallmentContext?.component == .interest)
     }
+    public var isInstallmentOwned: Bool { installmentPlanID != nil || installmentTermID != nil || installmentComponent != nil }
     public var isRecurringOwned: Bool { recurringPlanID != nil || recurringOccurrenceID != nil }
     public var isSettledReimbursement: Bool {
         [.completed, .closed].contains(reimbursementStatus) || (reimbursementStatus == .refunded && reimbursementSettled == true)
@@ -703,21 +739,21 @@ extension LedgerEntry {
     public var isReimbursementAdjustment: Bool { reimbursementAdjustmentReceiptID != nil }
     public var isReimbursementReceipt: Bool { kind == .income && !claimSourceIDs.isEmpty }
     public var isGroupedReimbursementReceipt: Bool { isReimbursementReceipt && claimSourceIDs.count > 1 }
-    func groupedReimbursementReceipt(in entries: [LedgerEntry]) -> LedgerEntry? {
+    public func groupedReimbursementReceipt(in entries: [LedgerEntry]) -> LedgerEntry? {
         if isGroupedReimbursementReceipt { return self }
         return entries.first {
             $0.id == reimbursementAdjustmentReceiptID && $0.bookID == bookID && $0.isGroupedReimbursementReceipt
         }
     }
-    func groupedReimbursementSubtitle(in entries: [LedgerEntry]) -> String? {
+    public func groupedReimbursementSubtitle(in entries: [LedgerEntry]) -> String? {
         guard let receipt = groupedReimbursementReceipt(in: entries) else { return nil }
         let prefix = isReimbursementReceipt ? "共\(receipt.claimSourceIDs.count)笔" : "批量报销\(receipt.claimSourceIDs.count)笔"
         return prefix + (note.isEmpty ? "" : " · " + note)
     }
-    var isSingleSourceReimbursementReceipt: Bool {
+    public var isSingleSourceReimbursementReceipt: Bool {
         isReimbursementReceipt && claimSourceIDs.count == 1 && reimbursementBatchID == nil && reimbursementAllocations == nil
     }
-    func reimbursementBadge(in entries: [LedgerEntry], forSearch: Bool = false) -> String? {
+    public func reimbursementBadge(in entries: [LedgerEntry], forSearch: Bool = false) -> String? {
         guard kind == .expense, isReimbursable else { return nil }
         if reimbursementStatus == .pending { return "待报销" }
         let receipts = entries.filter { $0.isClaimIncome(for: id) }
@@ -735,7 +771,7 @@ extension LedgerEntry {
         if let reimbursementAllocations { return Set(reimbursementAllocations.keys.compactMap(UUID.init(uuidString:))) }
         return Set(sourceExpenseID.map { [$0] } ?? [])
     }
-    func isClaimIncome(for id: UUID) -> Bool { claimSourceIDs.contains(id) }
+    public func isClaimIncome(for id: UUID) -> Bool { claimSourceIDs.contains(id) }
     public func claimAmount(for id: UUID) -> Int64 { reimbursementAllocations?[id.uuidString] ?? (sourceExpenseID == id ? amountMinor : 0) }
 }
 
@@ -902,7 +938,7 @@ public enum AmountOperation: String {
     var allowsSignedAmount = false
     var externalRequestID: UUID? = nil
     var externalURLBookID: UUID? = nil
-    var templateDraftOrigin: LedgerTemplateDraftOrigin?
+    public internal(set) var templateDraftOrigin: LedgerTemplateDraftOrigin?
     @Published public var kind: EntryKind { didSet { if oldValue != kind { selectedCategoryID = nil } } }
     @Published public var amountText: String { didSet { userEditedAmountText = nil } }
     private(set) var userEditedAmountText: String?

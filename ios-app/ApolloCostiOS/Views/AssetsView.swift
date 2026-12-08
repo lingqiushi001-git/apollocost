@@ -27,6 +27,7 @@ struct AssetsView: View {
     @State private var today = Date()
     @State private var add = false
     @State private var rates = false
+    @State private var planSheet: PlanDestination?
 
     private var store: LedgerStore { controller.store }
     private var ownerOptions: LedgerAssetOwnerOptions {
@@ -47,6 +48,7 @@ struct AssetsView: View {
                 let groups = Dictionary(grouping: accounts, by: store.assetGroupKey(for:))
                 LazyVStack(alignment: .leading, spacing: 14) {
                     summary(cutoff: cutoff)
+                    PlanDueBanners { planSheet = $0 }
                     if showBorrowed || showLent {
                         HStack(spacing: 12) {
                             if showBorrowed { contractShortcut(.borrowed, cutoff: cutoff) }
@@ -78,6 +80,8 @@ struct AssetsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button { planSheet = .installments } label: { Label("消费分期", systemImage: "creditcard.and.123") }
+                        Button { planSheet = .recurring } label: { Label("周期记账", systemImage: "calendar.badge.clock") }
                         Button { path.append(.borrowed) } label: { Label("借入借出", systemImage: "arrow.left.arrow.right") }
                         Button { path.append(.groups) } label: { Label("资产分组", systemImage: "folder") }
                         Button { path.append(.archived) } label: { Label("已归档账户", systemImage: "archivebox") }
@@ -96,6 +100,7 @@ struct AssetsView: View {
         .onAppear { today = .now }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = .now }
         .sheet(isPresented: $add) { AccountCreationSheet() }
+        .sheet(item: $planSheet) { $0.destination }
         .sheet(isPresented: $rates) { CurrencySettingsView() }
     }
 

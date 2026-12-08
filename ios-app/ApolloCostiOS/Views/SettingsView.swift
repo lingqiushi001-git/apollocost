@@ -13,12 +13,15 @@ struct SettingsView: View {
 
     private enum Destination: String, Identifiable, CaseIterable {
         case budgets = "预算中心", reimbursements = "报销中心"
+        case installments = "消费分期", recurring = "周期记账"
         case rates = "汇率管理", categories = "分类管理", files = "文件导入与历史", ocr = "截图识别", search = "搜索账单"
         var id: Self { self }
         var icon: String {
             switch self {
             case .budgets: "chart.bar"
             case .reimbursements: "doc.text"
+            case .installments: "creditcard.and.123"
+            case .recurring: "calendar.badge.clock"
             case .rates: "arrow.left.arrow.right"
             case .categories: "square.grid.2x2"
             case .files: "tray.and.arrow.down"
@@ -98,6 +101,8 @@ struct SettingsView: View {
             switch route {
             case .budgets: BudgetCenterView(date: controller.month)
             case .reimbursements: ReimbursementCenterView()
+            case .installments: InstallmentsView()
+            case .recurring: RecurringView()
             case .rates: CurrencySettingsView()
             case .categories: CategoryManagerSheet()
             case .files: ImportCenterView()

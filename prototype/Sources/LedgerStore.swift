@@ -72,17 +72,17 @@ public enum LedgerScreenshotRowStatus {
     @Published public private(set) var tags: [LedgerTag] = []
     @Published public private(set) var accounts: [LedgerAccount] = []
     @Published public private(set) var entries: [LedgerEntry] = []
-    @Published private(set) var savedFilters: [LedgerFilterPreset] = []
-    @Published private(set) var savedRecordTemplates: [LedgerRecordTemplate] = []
-    @Published private(set) var recurringPlanRevision = 0
-    @Published private(set) var automaticallyExecutingRecurringBooks: Set<UUID> = []
-    @Published private(set) var recurringExecutionMessage: String?
-    @Published private(set) var templateMessage: String?
+    @Published public private(set) var savedFilters: [LedgerFilterPreset] = []
+    @Published public private(set) var savedRecordTemplates: [LedgerRecordTemplate] = []
+    @Published public private(set) var recurringPlanRevision = 0
+    @Published public private(set) var automaticallyExecutingRecurringBooks: Set<UUID> = []
+    @Published public private(set) var recurringExecutionMessage: String?
+    @Published public private(set) var templateMessage: String?
     @Published public private(set) var assetGroupOrderMessage: String?
     @Published private var assetGroupOrders = AssetGroupOrderPreferences(byBook: [:])
     private var assetGroupOrderStorageUsable = true
     private var assetGroupOrderURL: URL { fileURL.deletingPathExtension().appendingPathExtension("asset-groups.json") }
-    @Published private(set) var filterStorageMessage: String?
+    @Published public private(set) var filterStorageMessage: String?
     @Published public private(set) var showsHiddenAccountsAndBills = false
     @Published var activeSheet: LedgerSheet?
     @Published public var pendingDeleteID: UUID?
@@ -217,15 +217,15 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    var currentBookTemplates: [LedgerRecordTemplate] { savedRecordTemplates.filter { $0.bookID == activeBookID }.sorted { $0.createdAt > $1.createdAt } }
+    public var currentBookTemplates: [LedgerRecordTemplate] { savedRecordTemplates.filter { $0.bookID == activeBookID }.sorted { $0.createdAt > $1.createdAt } }
 
-    var currentInstallmentPlans: [LedgerInstallmentPlan] {
+    public var currentInstallmentPlans: [LedgerInstallmentPlan] {
         guard let activeBookID else { return [] }
         return (storedDocument.installmentPlans ?? []).filter { $0.bookID == activeBookID && $0.archivedAt == nil }
             .sorted { $0.createdAt > $1.createdAt }
     }
 
-    var archivedInstallmentPlans: [LedgerInstallmentPlan] {
+    public var archivedInstallmentPlans: [LedgerInstallmentPlan] {
         guard let activeBookID else { return [] }
         return (storedDocument.installmentPlans ?? []).filter { $0.bookID == activeBookID && $0.archivedAt != nil }
             .sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
@@ -234,7 +234,7 @@ public enum LedgerScreenshotRowStatus {
     /// Resolves a valid live owner entry to its plan context, or returns the
     /// read-only context retained after an archived plan was removed. A
     /// retained context never restores plan ownership or navigation.
-    func installmentDisplayContext(for entry: LedgerEntry) -> LedgerInstallmentRetainedContext? {
+    public func installmentDisplayContext(for entry: LedgerEntry) -> LedgerInstallmentRetainedContext? {
         let retained = entry.retainedInstallmentContext
         guard storageUsable,
               let planID = entry.installmentPlanID,
@@ -256,13 +256,13 @@ public enum LedgerScreenshotRowStatus {
 
     /// Uses the user's raw note when present; otherwise derives a display-only
     /// installment label without changing the stored note or searchable text.
-    func installmentDisplayNote(for entry: LedgerEntry) -> String {
+    public func installmentDisplayNote(for entry: LedgerEntry) -> String {
         guard entry.note.isEmpty,
               let context = installmentDisplayContext(for: entry) else { return entry.note }
         return "消费分期 · \(context.planName)"
     }
 
-    var currentRecurringPlans: [LedgerRecurringPlan] {
+    public var currentRecurringPlans: [LedgerRecurringPlan] {
         guard let activeBookID else { return [] }
         return (storedDocument.recurringPlans ?? []).filter { $0.bookID == activeBookID }
             .sorted { $0.createdAt > $1.createdAt }
@@ -300,7 +300,7 @@ public enum LedgerScreenshotRowStatus {
 
     /// True only for a live posted installment owner whose narrow metadata edit
     /// can be validated without permitting changes to its financial identity.
-    func canEditInstallmentOwnerMetadata(for entry: LedgerEntry) -> Bool {
+    public func canEditInstallmentOwnerMetadata(for entry: LedgerEntry) -> Bool {
         guard storageUsable, let activeBookID,
               entry.bookID == activeBookID,
               entry.kind == .expense,
@@ -329,6 +329,21 @@ public enum LedgerScreenshotRowStatus {
         case .interest:
             return !entry.isReimbursable && entry.reimbursementStatus == .none && entry.tagIDs.isEmpty
         }
+    }
+
+    public func updateInstallmentEntryMetadata(confirming entry: LedgerEntry, reimbursable: Bool,
+                                               excludeFromIncomeExpense: Bool, excludeFromBudget: Bool,
+                                               tagIDs: Set<UUID>) -> String? {
+        guard entryInActiveBook(for: LedgerSearchEntryIdentity(entry)) == entry else {
+            return "分期账单已变化，请重新打开后再编辑。"
+        }
+        let draft = EntryDraft(kind: entry.kind, accounts: accounts, editing: entry)
+        draft.discountAccountID = entry.discountAccountID
+        draft.isReimbursable = reimbursable
+        draft.excludeFromIncomeExpense = excludeFromIncomeExpense
+        draft.excludeFromBudget = excludeFromBudget
+        draft.tagIDs = tagIDs
+        return saveInstallmentOwnerMetadata(draft, existing: entry)
     }
 
     private func saveInstallmentOwnerMetadata(_ draft: EntryDraft, existing: LedgerEntry) -> String? {
@@ -498,7 +513,7 @@ public enum LedgerScreenshotRowStatus {
             (document.recurringPlans ?? []).contains { $0.categoryID == id }
     }
 
-    func createInstallmentPlan(_ draft: LedgerInstallmentPlanDraft, now: Date = Date()) -> String? {
+    public func createInstallmentPlan(_ draft: LedgerInstallmentPlanDraft, now: Date = Date()) -> String? {
         guard storageUsable, let activeBookID else { return "本地账本未能安全读取，当前不能创建分期计划。" }
         guard draft.firstPlannedAt.timeIntervalSinceReferenceDate.isFinite,
               now.timeIntervalSinceReferenceDate.isFinite,
@@ -576,7 +591,7 @@ public enum LedgerScreenshotRowStatus {
     /// Atomically changes flags, tags, and/or note on a wholly unposted
     /// supported plan. Economic fields and term identities come only from the
     /// captured expectedPlan; callers cannot mix a core edit into this action.
-    func updateUnpostedInstallmentMetadata(
+    public func updateUnpostedInstallmentMetadata(
         expectedPlan: LedgerInstallmentPlan,
         expectedBookID: UUID,
         metadata: LedgerInstallmentPlanMetadataDraft,
@@ -648,7 +663,7 @@ public enum LedgerScreenshotRowStatus {
 
     /// Updates only the note on a wholly unposted default plan. The caller must
     /// pass the exact plan snapshot captured when editing began.
-    func updateUnpostedInstallmentNote(
+    public func updateUnpostedInstallmentNote(
         expectedPlan: LedgerInstallmentPlan,
         expectedBookID: UUID,
         note: String,
@@ -709,11 +724,12 @@ public enum LedgerScreenshotRowStatus {
     /// Changes only the three source-supported settings on a wholly unposted
     /// 2-decimal plan. The ledger candidate is validated and atomically saved
     /// before any published in-memory state changes.
-    func updateUnpostedInstallmentSettings(
+    public func updateUnpostedInstallmentSettings(
         planID: UUID,
         roundingMode: String,
         interestBookingMode: String,
-        interestCreditOccupancyMode: String
+        interestCreditOccupancyMode: String,
+        expectedPlan: LedgerInstallmentPlan? = nil
     ) -> String? {
         guard storageUsable, let activeBookID else {
             return "本地账本未能安全读取，当前不能编辑分期设置。"
@@ -723,6 +739,7 @@ public enum LedgerScreenshotRowStatus {
         guard let oldPlan = plans.first(where: { $0.id == planID }), oldPlan.bookID == activeBookID else {
             return "分期计划不属于当前账本。"
         }
+        if let expectedPlan, oldPlan != expectedPlan { return "分期计划已变化，请重新打开后编辑。" }
         guard oldPlan.archivedAt == nil,
               oldPlan.terms.allSatisfy({ $0.closedWithoutPostingAt == nil }) else {
             return "已完成或归档的分期计划不能更改未入账设置。"
@@ -800,7 +817,7 @@ public enum LedgerScreenshotRowStatus {
     /// Atomically replaces the source-tested core fields of one unposted plan.
     /// The caller must return the full plan snapshot captured when editing began;
     /// any concurrent change or book switch invalidates the operation.
-    func replaceUnpostedInstallmentPlan(
+    public func replaceUnpostedInstallmentPlan(
         expectedPlan: LedgerInstallmentPlan,
         expectedBookID: UUID,
         draft: LedgerInstallmentPlanDraft,
@@ -907,7 +924,7 @@ public enum LedgerScreenshotRowStatus {
     /// Directly closes the still-pending tail of a plan without creating
     /// ledger entries. The caller supplies the book and the exact pending
     /// term IDs captured by the confirmation UI to reject stale actions.
-    func closePendingInstallmentTerms(
+    public func closePendingInstallmentTerms(
         planID: UUID,
         bookID: UUID,
         capturedTermIDs: [UUID],
@@ -963,7 +980,7 @@ public enum LedgerScreenshotRowStatus {
 
     /// Archives or restores a completed plan. Restoration clears only the
     /// archive timestamp and never changes the plan's execution status.
-    func setInstallmentPlanArchived(
+    public func setInstallmentPlanArchived(
         planID: UUID,
         bookID: UUID,
         archived: Bool,
@@ -1031,7 +1048,7 @@ public enum LedgerScreenshotRowStatus {
 
     /// Removes an archived plan while preserving its actual posted bills as
     /// ordinary entries with read-only, non-owning installment context.
-    func deleteArchivedInstallmentPlanKeepingBills(planID: UUID, bookID: UUID) -> String? {
+    public func deleteArchivedInstallmentPlanKeepingBills(planID: UUID, bookID: UUID) -> String? {
         guard storageUsable, let activeBookID, activeBookID == bookID else {
             return "账本已切换或本地数据不可用，不能删除此归档计划。"
         }
@@ -1080,7 +1097,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func postInstallmentTerms(planID: UUID, capturedTermIDs: [UUID], now: Date) -> String? {
+    public func postInstallmentTerms(planID: UUID, capturedTermIDs: [UUID], now: Date) -> String? {
         guard storageUsable, let activeBookID else { return "本地账本未能安全读取，当前不能入账分期。" }
         guard now.timeIntervalSinceReferenceDate.isFinite,
               (1900...2100).contains(Calendar.current.component(.year, from: now)) else {
@@ -1150,7 +1167,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func deleteInstallmentPlan(_ id: UUID) -> String? {
+    public func deleteInstallmentPlan(_ id: UUID) -> String? {
         guard storageUsable, let activeBookID else { return "本地账本未能安全读取，当前不能删除分期计划。" }
         var document = documentByReplacingActiveBook()
         let plans = document.installmentPlans ?? []
@@ -1181,7 +1198,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func createRecurringPlan(_ draft: LedgerRecurringPlanDraft, now: Date = Date(), originatingBookID: UUID? = nil) -> String? {
+    public func createRecurringPlan(_ draft: LedgerRecurringPlanDraft, now: Date = Date(), originatingBookID: UUID? = nil) -> String? {
         guard storageUsable, let activeBookID else { return "本地账本未能安全读取，当前不能创建周期计划。" }
         guard (originatingBookID ?? draft.bookID) == activeBookID else { return "当前账本已变化，请重新打开周期表单。" }
         // Keep unrelated records in their persisted order and retain their original values.
@@ -1210,7 +1227,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func updateRecurringPlan(_ draft: LedgerRecurringPlanDraft, now: Date = Date(), originatingBookID: UUID? = nil) -> String? {
+    public func updateRecurringPlan(_ draft: LedgerRecurringPlanDraft, now: Date = Date(), originatingBookID: UUID? = nil) -> String? {
         guard storageUsable, let activeBookID else { return "本地账本未能安全读取，当前不能修改周期计划。" }
         guard (originatingBookID ?? draft.bookID) == activeBookID else { return "当前账本已变化，请重新打开周期表单。" }
         var document = storedDocument
@@ -1251,7 +1268,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func setRecurringPlanPaused(_ id: UUID, paused: Bool, now: Date = Date()) -> String? {
+    public func setRecurringPlanPaused(_ id: UUID, paused: Bool, now: Date = Date()) -> String? {
         guard storageUsable, let activeBookID else { return "本地账本未能安全读取，当前不能更改周期状态。" }
         var document = storedDocument
         let plans = document.recurringPlans ?? []
@@ -1278,12 +1295,12 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func recurringExecutionRate(_ foreign: LedgerRecurringForeignAmount, bookID: UUID) -> String {
+    public func recurringExecutionRate(_ foreign: LedgerRecurringForeignAmount, bookID: UUID) -> String {
         let current = cachedCurrencyRate(foreign.currencyCode, in: bookID)
         return LedgerCurrency.isValidCustomRate(current, for: foreign.currencyCode) ? current : foreign.exchangeRate
     }
 
-    func postRecurringOccurrence(planID: UUID, capturedOccurrenceID: UUID, now: Date,
+    public func postRecurringOccurrence(planID: UUID, capturedOccurrenceID: UUID, now: Date,
                                  confirmedRate: String? = nil) -> String? {
         guard storageUsable, let activeBookID else { return "本地账本未能安全读取，当前不能执行周期账单。" }
         var document = storedDocument
@@ -1302,7 +1319,7 @@ public enum LedgerScreenshotRowStatus {
                 plans: plans,
                 context: LedgerRecurringLedger.context(in: document, activeBookID: activeBookID),
                 now: now,
-                executionExchangeRate: rate == plan.foreignAmount?.exchangeRate ? nil : rate
+                executionExchangeRate: rate
             )
             if result.wasIdempotentNoOp {
                 return "该周期已执行这笔账单，没有重复记账。"
@@ -1312,17 +1329,12 @@ public enum LedgerScreenshotRowStatus {
                 return "周期账单生成结果不完整，未保存。"
             }
             let foreign = updatedPlan.foreignAmount?.usingRate(occurrence.executionExchangeRate)
-            guard let postedPrincipal = LedgerRecurringTransfer.postingMinor(foreign?.originalMinor ?? updatedPlan.amountMinor,
-                                                                             foreign: foreign) else {
-                return "周期本金折算后超出可保存范围。"
+            guard let posting = updatedPlan.postingAmounts(at: occurrence.executionExchangeRate) else {
+                return "周期本金、手续费或优惠折算后超出可保存范围。"
             }
             let transfer = updatedPlan.transfer
             let fee = transfer?.feeMinor ?? 0
             let discount = transfer?.discountMinor ?? 0
-            guard let postedFee = LedgerRecurringTransfer.postingMinor(fee, foreign: foreign),
-                  let postedDiscount = LedgerRecurringTransfer.postingMinor(discount, foreign: foreign) else {
-                return "手续费或优惠折算后超出可保存范围。"
-            }
             let categoryName: String
             if transfer != nil {
                 categoryName = EntryKind.transfer.defaultCategory
@@ -1337,11 +1349,11 @@ public enum LedgerScreenshotRowStatus {
                 id: occurrence.entryID,
                 date: occurrence.postedAt,
                 kind: updatedPlan.kind.ledgerEntryKind,
-                amountMinor: postedPrincipal,
+                amountMinor: posting.principal,
                 accountID: updatedPlan.accountID,
                 fromAccountID: transfer?.fromAccountID,
                 toAccountID: transfer?.toAccountID,
-                feeMinor: postedFee,
+                feeMinor: posting.fee,
                 feeAccountID: transfer?.feeAccountID,
                 category: categoryName,
                 note: updatedPlan.note,
@@ -1350,7 +1362,7 @@ public enum LedgerScreenshotRowStatus {
                 currencyCode: foreign?.currencyCode ?? LedgerRecurringDomain.supportedCurrencyCode,
                 exchangeRate: foreign?.exchangeRate,
                 originalAmountMinor: foreign?.originalMinor,
-                discountMinor: postedDiscount,
+                discountMinor: posting.discount,
                 discountAccountID: transfer?.discountAccountID,
                 createdAt: occurrence.postedAt,
                 updatedAt: occurrence.postedAt
@@ -1384,7 +1396,7 @@ public enum LedgerScreenshotRowStatus {
 
     private var recurringLedgerPath: String { fileURL.resolvingSymlinksInPath().standardizedFileURL.path }
 
-    func setAutomaticRecurringExecution(_ enabled: Bool, bookID: UUID) -> String? {
+    public func setAutomaticRecurringExecution(_ enabled: Bool, bookID: UUID) -> String? {
         guard storageUsable, activeBookID == bookID, activeBook?.isArchived == false else {
             return "当前账本不可用，周期执行设置未保存。"
         }
@@ -1413,7 +1425,7 @@ public enum LedgerScreenshotRowStatus {
     }
 
     @discardableResult
-    func runDueRecurringPlans(now: Date) -> Int {
+    public func runDueRecurringPlans(now: Date) -> Int {
         guard storageUsable, preferences.lastErrorMessage == nil, let bookID = activeBookID,
               automaticallyExecutingRecurringBooks.contains(bookID), activeBook?.isArchived == false else { return 0 }
         var count = 0
@@ -1425,11 +1437,11 @@ public enum LedgerScreenshotRowStatus {
             }
             count += 1
         }
-        if count > 0 { recurringExecutionMessage = nil }
+        if recurringExecutionMessage != nil { recurringExecutionMessage = nil }
         return count
     }
 
-    func deleteRecurringPlan(_ id: UUID) -> String? {
+    public func deleteRecurringPlan(_ id: UUID) -> String? {
         guard storageUsable, let activeBookID else { return "本地账本未能安全读取，当前不能删除周期计划。" }
         var document = storedDocument
         let plans = document.recurringPlans ?? []
@@ -1582,7 +1594,7 @@ public enum LedgerScreenshotRowStatus {
         } catch { return "保存模板失败：\(error.localizedDescription)" }
     }
 
-    func saveRecordTemplate(entryID: UUID, name rawName: String) -> String? {
+    public func saveRecordTemplate(entryID: UUID, name rawName: String) -> String? {
         guard storageUsable && templateStorageUsable else { return templateMessage ?? "当前无法保存模板。" }
         guard let name = normalizedTemplateName(rawName) else { return rawName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "请输入模板名称。" : "模板名称不能超过60个字。" }
         guard let bookID = activeBookID, let source = entries.first(where: { $0.id == entryID && $0.bookID == bookID }) else { return "找不到当前账本的原始账单。" }
@@ -1601,7 +1613,7 @@ public enum LedgerScreenshotRowStatus {
         return persistRecordTemplates(updated)
     }
 
-    func saveRecordTemplate(draft: EntryDraft, name rawName: String, editingID: UUID? = nil) -> String? {
+    public func saveRecordTemplate(draft: EntryDraft, name rawName: String, editingID: UUID? = nil) -> String? {
         guard storageUsable && templateStorageUsable else { return templateMessage ?? "当前无法保存模板。" }
         guard let bookID = activeBookID else { return "请先选择账本。" }
         if let origin = draft.templateDraftOrigin, origin.bookID != bookID {
@@ -1755,7 +1767,7 @@ public enum LedgerScreenshotRowStatus {
         return persistRecordTemplates(updated)
     }
 
-    func deleteRecordTemplate(_ id: UUID, expected: LedgerRecordTemplate? = nil) -> String? {
+    public func deleteRecordTemplate(_ id: UUID, expected: LedgerRecordTemplate? = nil) -> String? {
         guard storageUsable && templateStorageUsable else { return templateMessage ?? "当前无法删除模板。" }
         guard let bookID = activeBookID,
               let template = savedRecordTemplates.first(where: { $0.id == id && $0.bookID == bookID })
@@ -1766,14 +1778,14 @@ public enum LedgerScreenshotRowStatus {
         return persistRecordTemplates(savedRecordTemplates.filter { $0.id != id })
     }
 
-    func makeDraftForNewRecordTemplate() -> EntryDraft? {
+    public func makeDraftForNewRecordTemplate() -> EntryDraft? {
         guard let bookID = activeBookID else { return nil }
         let draft = makeDraft(kind: .expense)
         draft.templateDraftOrigin = LedgerTemplateDraftOrigin(bookID: bookID, originalTemplate: nil)
         return draft
     }
 
-    func makeDraftForTemplateEditing(_ templateID: UUID) -> EntryDraft? {
+    public func makeDraftForTemplateEditing(_ templateID: UUID) -> EntryDraft? {
         guard let bookID = activeBookID,
               let template = savedRecordTemplates.first(where: { $0.id == templateID && $0.bookID == bookID }),
               templateSnapshotIsRestorable(template.entry, in: bookID, requireVisibleAccounts: false) else { return nil }
@@ -1783,7 +1795,7 @@ public enum LedgerScreenshotRowStatus {
         return draft.editingEntryID == nil ? draft : nil
     }
 
-    func makeDraftFromTemplate(_ templateID: UUID) -> EntryDraft? {
+    public func makeDraftFromTemplate(_ templateID: UUID) -> EntryDraft? {
         guard let bookID = activeBookID,
               let template = currentBookTemplates.first(where: { $0.id == templateID }),
               templateSnapshotIsRestorable(template.entry, in: bookID, requireVisibleAccounts: true) else { return nil }
@@ -1837,7 +1849,7 @@ public enum LedgerScreenshotRowStatus {
             .sorted { $0.sortOrder < $1.sortOrder }
     }
 
-    func crossBookRecordAccounts(in targetBookID: UUID, includesHidden: Bool) -> [LedgerAccount] {
+    public func crossBookRecordAccounts(in targetBookID: UUID, includesHidden: Bool) -> [LedgerAccount] {
         guard storageUsable, activeBookID != nil, activeBookID != targetBookID,
               books.contains(where: { $0.id == targetBookID && !$0.isArchived && $0.currencyCode == "CNY" }) else {
             return []
@@ -1850,7 +1862,7 @@ public enum LedgerScreenshotRowStatus {
         }.sorted { $0.sortOrder < $1.sortOrder }
     }
 
-    func reconcileRecordDraftAccounts(_ draft: EntryDraft, in bookID: UUID, includesHidden: Bool) {
+    public func reconcileRecordDraftAccounts(_ draft: EntryDraft, in bookID: UUID, includesHidden: Bool) {
         let options = bookID == activeBookID
             ? selectableAccounts(includesHidden: includesHidden)
             : crossBookRecordAccounts(in: bookID, includesHidden: includesHidden)
@@ -1934,17 +1946,17 @@ public enum LedgerScreenshotRowStatus {
         showsHiddenAccountsAndBills = shows
     }
 
-    func entryInActiveBook(for identity: LedgerSearchEntryIdentity) -> LedgerEntry? {
+    public func entryInActiveBook(for identity: LedgerSearchEntryIdentity) -> LedgerEntry? {
         guard let bookID = identity.bookID, activeBookID == bookID else { return nil }
         return identity.resolveUnique(in: entries)
     }
 
-    func activeDetailIdentity(for entry: LedgerEntry) -> LedgerSearchEntryIdentity? {
+    public func activeDetailIdentity(for entry: LedgerEntry) -> LedgerSearchEntryIdentity? {
         let identity = LedgerSearchEntryIdentity(entry)
         return entryInActiveBook(for: identity) != nil ? identity : nil
     }
 
-    func openEntryBook(for identity: LedgerSearchEntryIdentity) -> Bool {
+    public func openEntryBook(for identity: LedgerSearchEntryIdentity) -> Bool {
         guard let bookID = identity.bookID else { return false }
         if activeBookID != bookID {
             guard identity.resolveUnique(in: storedDocument.entries) != nil else { return false }
@@ -1977,7 +1989,7 @@ public enum LedgerScreenshotRowStatus {
 
     private static let committedBookSelectionPrefix = "账单已保存到"
 
-    var committedBookSelectionWarning: String? {
+    public var committedBookSelectionWarning: String? {
         guard let storageMessage, storageMessage.hasPrefix(Self.committedBookSelectionPrefix) else { return nil }
         return storageMessage
     }
@@ -2183,6 +2195,7 @@ public enum LedgerScreenshotRowStatus {
     }
 
     private func publishActiveBook(_ bookID: UUID) {
+        if activeBookID != bookID { recurringExecutionMessage = nil }
         activeBookID = bookID
         accounts = storedDocument.accounts.filter { $0.bookID == bookID || $0.sharedAcrossBooks == true }
         categories = storedDocument.categories.filter { $0.bookID == bookID }
@@ -2252,7 +2265,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func validateFilter(_ preset: LedgerFilterPreset) -> String? {
+    public func validateFilter(_ preset: LedgerFilterPreset) -> String? {
         guard preset.bookID == activeBookID else { return "筛选方案不属于当前账本。" }
         if let accountID = preset.accountID {
             guard let account = accounts.first(where: { $0.id == accountID }) else { return "筛选方案中的账户不存在。" }
@@ -2298,7 +2311,7 @@ public enum LedgerScreenshotRowStatus {
         return nil
     }
 
-    func batchUpdateAccount(entryIDs: Set<UUID>, accountID: UUID) -> String? {
+    public func batchUpdateAccount(entryIDs: Set<UUID>, accountID: UUID) -> String? {
         if let error = batchEditError(entryIDs: entryIDs) { return error }
         guard let target = accounts.first(where: {
             $0.id == accountID && ($0.bookID == activeBookID || $0.sharedAcrossBooks == true) && !$0.isArchived
@@ -2329,7 +2342,7 @@ public enum LedgerScreenshotRowStatus {
         catch { return "批量修改失败：\(error.localizedDescription)" }
     }
 
-    func confirmCurrentLedgerRevision() -> String? {
+    public func confirmCurrentLedgerRevision() -> String? {
         guard storageUsable else { return "本地数据未能安全读取，请重新打开账本后再操作。" }
         do {
             try persistence.withCurrentSnapshot {}
@@ -2339,7 +2352,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func batchUpdateCurrency(entryIDs: Set<UUID>, currencyCode: String, rate: String) -> String? {
+    public func batchUpdateCurrency(entryIDs: Set<UUID>, currencyCode: String, rate: String) -> String? {
         if let error = batchEditError(entryIDs: entryIDs) { return error }
         // The visible entries can carry derived reimbursement status. Save only the selected rows.
         var document = storedDocument
@@ -2640,7 +2653,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func batchUpdateDate(entryIDs: Set<UUID>, date: Date) -> String? {
+    public func batchUpdateDate(entryIDs: Set<UUID>, date: Date) -> String? {
         if let error = batchEditError(entryIDs: entryIDs) { return error }
         guard date.timeIntervalSinceReferenceDate.isFinite else { return "请选择有效的日期和时间。" }
         var document = storedDocument
@@ -2696,7 +2709,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func batchUpdateExclusions(entryIDs: Set<UUID>, excludeIncomeExpense: Bool?, excludeBudget: Bool?) -> String? {
+    public func batchUpdateExclusions(entryIDs: Set<UUID>, excludeIncomeExpense: Bool?, excludeBudget: Bool?) -> String? {
         if let error = batchEditError(entryIDs: entryIDs) { return error }
         guard excludeIncomeExpense != nil || excludeBudget != nil else { return "请选择要修改的统计选项。" }
         guard entries.filter({ entryIDs.contains($0.id) }).allSatisfy({ $0.kind == .expense || $0.kind == .income }) else {
@@ -2708,7 +2721,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func batchUpdateCategory(entryIDs: Set<UUID>, categoryID: UUID) -> String? {
+    public func batchUpdateCategory(entryIDs: Set<UUID>, categoryID: UUID) -> String? {
         if let error = batchEditError(entryIDs: entryIDs) { return error }
         guard let category = categories.first(where: {
             $0.id == categoryID && $0.bookID == activeBookID && !$0.isArchived
@@ -2731,7 +2744,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func batchUpdateTag(entryIDs: Set<UUID>, tagID: UUID, adding: Bool) -> String? {
+    public func batchUpdateTag(entryIDs: Set<UUID>, tagID: UUID, adding: Bool) -> String? {
         if let error = batchEditError(entryIDs: entryIDs) { return error }
         guard tags.contains(where: { $0.id == tagID && $0.isAvailable(in: activeBookID) }) else { return "请选择当前账本中的标签。" }
         return writeBatchFields(entryIDs: entryIDs) { entry in
@@ -2743,13 +2756,13 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func batchUpdateNotes(entryIDs: Set<UUID>, note: String) -> String? {
+    public func batchUpdateNotes(entryIDs: Set<UUID>, note: String) -> String? {
         if let error = batchEditError(entryIDs: entryIDs) { return error }
         let normalized = note.trimmingCharacters(in: .whitespacesAndNewlines)
         return writeBatchFields(entryIDs: entryIDs) { $0.note = normalized }
     }
 
-    func batchUpdateTags(entryIDs: Set<UUID>, tagIDs: Set<UUID>, adding: Bool) -> String? {
+    public func batchUpdateTags(entryIDs: Set<UUID>, tagIDs: Set<UUID>, adding: Bool) -> String? {
         if let error = batchEditError(entryIDs: entryIDs) { return error }
         guard !tagIDs.isEmpty, tagIDs.allSatisfy({ id in tags.contains { $0.id == id && $0.isAvailable(in: activeBookID) && $0.isArchived != true } }) else { return "请选择当前账本中未归档的标签。" }
         return writeBatchFields(entryIDs: entryIDs) { entry in
@@ -2761,7 +2774,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func batchMarkRecords(entryIDs: Set<UUID>, excludeIncomeExpense: Bool, excludeBudget: Bool, pendingReimbursement: Bool) -> String? {
+    public func batchMarkRecords(entryIDs: Set<UUID>, excludeIncomeExpense: Bool, excludeBudget: Bool, pendingReimbursement: Bool) -> String? {
         if let error = batchEditError(entryIDs: entryIDs) { return error }
         guard entries.filter({ entryIDs.contains($0.id) }).allSatisfy({ ($0.kind == .expense || $0.kind == .income) && (!pendingReimbursement || $0.kind == .expense) }) else { return "请选择可标记的收支记录；待报销仅适用于支出。" }
         if pendingReimbursement, entries.filter({ entryIDs.contains($0.id) }).contains(where: { entry in accounts.contains { $0.id == entry.accountID && $0.currencyCode != "CNY" } }) { return "外币账户的报销流程尚未开放。" }
@@ -2892,7 +2905,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func saveFilter(_ preset: LedgerFilterPreset) -> String? {
+    public func saveFilter(_ preset: LedgerFilterPreset) -> String? {
         guard storageUsable, filterStorageUsable else { return filterStorageMessage ?? "本地数据未能读取，不能保存筛选方案。" }
         if let error = validateFilter(preset) { return error }
         var normalized = preset
@@ -2911,7 +2924,7 @@ public enum LedgerScreenshotRowStatus {
         catch { return "保存筛选方案失败：\(error.localizedDescription)" }
     }
 
-    func deleteFilter(_ presetID: UUID) -> String? {
+    public func deleteFilter(_ presetID: UUID) -> String? {
         guard storageUsable, filterStorageUsable else { return filterStorageMessage ?? "本地数据未能读取，不能删除筛选方案。" }
         guard savedFilters.contains(where: { $0.id == presetID && $0.bookID == activeBookID }) else { return "找不到当前账本的筛选方案。" }
         do { try persistFilters(savedFilters.filter { $0.id != presetID }); return nil }
@@ -2945,7 +2958,7 @@ public enum LedgerScreenshotRowStatus {
 
     public var searchDocument: LedgerDocument { documentByReplacingActiveBook() }
 
-    func filterEntries(_ input: [LedgerEntry], query: String, kind: EntryKind?, accountID: UUID?, period: EntryDateFilter, categoryID: UUID? = nil, tagID: UUID? = nil, customStart: Date? = nil, customEnd: Date? = nil, amountQuery: String = "", referenceDate: Date = Date(), calendar: Calendar = .current) -> [LedgerEntry] {
+    public func filterEntries(_ input: [LedgerEntry], query: String, kind: EntryKind?, accountID: UUID?, period: EntryDateFilter, categoryID: UUID? = nil, tagID: UUID? = nil, customStart: Date? = nil, customEnd: Date? = nil, amountQuery: String = "", referenceDate: Date = Date(), calendar: Calendar = .current) -> [LedgerEntry] {
         let range: DateInterval?
         switch period {
         case .all: range = nil
@@ -2991,7 +3004,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    var sortedEntries: [LedgerEntry] {
+    public var sortedEntries: [LedgerEntry] {
         entries.sorted { $0.date > $1.date }
     }
 
@@ -3409,9 +3422,9 @@ public enum LedgerScreenshotRowStatus {
         return setBudget(amountText: Money.inputString(amount), cycle: cycle, for: date, categoryID: parentID, calendar: calendar)
     }
 
-    var savingsPlans: [LedgerSavingsPlan] { activeBook?.savingsPlans ?? [] }
+    public var savingsPlans: [LedgerSavingsPlan] { activeBook?.savingsPlans ?? [] }
 
-    func savingsAccountChoices(for bookID: UUID) -> [LedgerAccount] {
+    public func savingsAccountChoices(for bookID: UUID) -> [LedgerAccount] {
         guard storageUsable, activeBookID == bookID, activeBook?.currencyCode == "CNY" else { return [] }
         let eligibleKinds: Set<LedgerAccountKind> = [.cash, .bank, .wallet, .savings]
         return selectableAccounts().filter { account in
@@ -3421,7 +3434,7 @@ public enum LedgerScreenshotRowStatus {
     }
 
     @discardableResult
-    func createSavingsPlan(name: String, targetText: String, expectedBookID: UUID,
+    public func createSavingsPlan(name: String, targetText: String, expectedBookID: UUID,
                            associatedAccountID: UUID? = nil) throws -> UUID {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw LedgerSavingsPlan.SavingsError.missingName }
@@ -3440,7 +3453,7 @@ public enum LedgerScreenshotRowStatus {
         return plan.id
     }
 
-    func updateSavingsAccount(planID: UUID, expectedAccountID: UUID?, accountID: UUID?,
+    public func updateSavingsAccount(planID: UUID, expectedAccountID: UUID?, accountID: UUID?,
                               expectedBookID: UUID) throws {
         try updateSavingsPlans(expectedBookID: expectedBookID) { plans in
             guard let index = plans.firstIndex(where: { $0.id == planID }) else {
@@ -3461,7 +3474,7 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    func recordSavingsMovement(planID: UUID, direction: LedgerSavingsMovement.Direction,
+    public func recordSavingsMovement(planID: UUID, direction: LedgerSavingsMovement.Direction,
                                amountText: String, expectedBookID: UUID) throws {
         guard let amount = Money.parseMinorUnits(amountText), amount > 0 else {
             throw LedgerSavingsPlan.SavingsError.invalidAmount
@@ -3759,7 +3772,7 @@ public enum LedgerScreenshotRowStatus {
         return results
     }
 
-    func incomeExpenseDailyAverage(for date: Date, asOf: Date = Date(), calendar: Calendar = .current) -> (income: Int64, expense: Int64, balance: Int64, days: Int) {
+    public func incomeExpenseDailyAverage(for date: Date, asOf: Date = Date(), calendar: Calendar = .current) -> (income: Int64, expense: Int64, balance: Int64, days: Int) {
         guard let month = calendar.dateInterval(of: .month, for: date), asOf >= month.start else { return (0, 0, 0, 0) }
         let end = min(month.end, calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: asOf)) ?? month.end)
         let days = max(1, calendar.dateComponents([.day], from: month.start, to: end).day ?? 1)
@@ -3841,7 +3854,7 @@ public enum LedgerScreenshotRowStatus {
         groupByParentCategory(incomeByCategory(from: start, to: end))
     }
 
-    func sourcesForDerivedCategory(_ summaryID: String, from start: Date, to end: Date) -> [CategorySourceSummary] {
+    public func sourcesForDerivedCategory(_ summaryID: String, from start: Date, to end: Date) -> [CategorySourceSummary] {
         guard start < end else { return [] }
         let visible = overviewEntries
         if summaryID == "refund-excess" {
@@ -3872,7 +3885,7 @@ public enum LedgerScreenshotRowStatus {
         return groups.values.sorted { $0.amount == $1.amount ? $0.name < $1.name : $0.amount > $1.amount }
     }
 
-    var currentMonthIncomeMinor: Int64 {
+    public var currentMonthIncomeMinor: Int64 {
         guard let month = Calendar.current.dateInterval(of: .month, for: Date()) else { return 0 }
         return incomeExpenseStatistics(from: month.start, to: month.end).income
     }
@@ -3888,7 +3901,7 @@ public enum LedgerScreenshotRowStatus {
 
     // Workflow totals use the same active-book visibility as the home page.
     // Applied reimbursement and actual cash income are separate amounts.
-    var reimbursementOverviewTotals: (pending: Int64, reimbursed: Int64, income: Int64) {
+    public var reimbursementOverviewTotals: (pending: Int64, reimbursed: Int64, income: Int64) {
         let visible = overviewEntries
         let pendingIDs = Set(pendingReimbursementExpenses.map(\.id))
         func sum(_ amounts: [Int64]) -> Int64 {
@@ -3904,7 +3917,7 @@ public enum LedgerScreenshotRowStatus {
         )
     }
 
-    var pendingReimbursementExpenses: [LedgerEntry] {
+    public var pendingReimbursementExpenses: [LedgerEntry] {
         entries
             .filter {
                 $0.kind == .expense && $0.isReimbursable
@@ -3914,7 +3927,7 @@ public enum LedgerScreenshotRowStatus {
             .sorted { $0.date > $1.date }
     }
 
-    var reimbursementIncomeEntries: [LedgerEntry] {
+    public var reimbursementIncomeEntries: [LedgerEntry] {
         entries
             .filter { $0.kind == .income && $0.sourceExpenseID != nil }
             .sorted { $0.date > $1.date }
@@ -4282,6 +4295,7 @@ public enum LedgerScreenshotRowStatus {
         guard matches.count == 1, let sourceExpense = matches.first, sourceExpense.kind == .expense else {
             return "找不到当前账本中的原支出。"
         }
+        guard !sourceExpense.isInstallmentOwned && !sourceExpense.isRecurringOwned else { return "计划管理的流水不能直接报销。" }
         guard sourceExpense.isReimbursable,
               sourceExpense.reimbursementStatus == .pending || sourceExpense.reimbursementStatus == .partial else {
             return "这笔支出当前不在待报销状态。"
@@ -4429,7 +4443,7 @@ public enum LedgerScreenshotRowStatus {
     public func captureReimbursementSelection(expenseIDs: Set<UUID>, completed: Bool) -> ReimbursementSelection? {
         guard let bookID = activeBookID, !expenseIDs.isEmpty else { return nil }
         let sources = entries.filter { expenseIDs.contains($0.id) && $0.bookID == bookID && $0.kind == .expense && $0.isReimbursable }
-        guard sources.count == expenseIDs.count, sources.allSatisfy({
+        guard sources.allSatisfy({ !$0.isInstallmentOwned && !$0.isRecurringOwned }), sources.count == expenseIDs.count, sources.allSatisfy({
             completed ? $0.isSettledReimbursement : [.pending, .partial].contains($0.reimbursementStatus)
         }) else { return nil }
         let batches = completed ? Set(sources.compactMap(\.reimbursementBatchID)) : []
@@ -4454,7 +4468,7 @@ public enum LedgerScreenshotRowStatus {
         // Ledger dates are persisted at whole-second precision. Sort using the
         // same precision before and after a reload so allocations remain stable.
         let sources = entries.filter { expenseIDs.contains($0.id) }.sorted(by: Self.reimbursementSourceOrder)
-        guard sources.count == expenseIDs.count, sources.allSatisfy({ $0.kind == .expense && $0.isReimbursable && $0.bookID == activeBookID && [.pending, .partial].contains($0.reimbursementStatus) && remainingReimbursementMinor(for: $0.id) > 0 }) else { return "部分账单已不在待报销状态。" }
+        guard sources.allSatisfy({ !$0.isInstallmentOwned && !$0.isRecurringOwned }), sources.count == expenseIDs.count, sources.allSatisfy({ $0.kind == .expense && $0.isReimbursable && $0.bookID == activeBookID && [.pending, .partial].contains($0.reimbursementStatus) && remainingReimbursementMinor(for: $0.id) > 0 }) else { return "部分账单已不在待报销状态。" }
         guard sources.allSatisfy({ $0.currencyCode == "CNY" && $0.originalAmountMinor == nil }) else { return "请先分别处理外币账单。" }
         if let accountID, !selectableAccounts(for: accountID).contains(where: { $0.id == accountID && !$0.isArchived && $0.currencyCode == "CNY" }) { return "请选择有效的人民币报销到账账户。" }
         guard date <= Date(), sources.allSatisfy({ $0.date <= date }) else { return "报销时间必须在原支出时间至当前时间之间。" }
@@ -4773,6 +4787,18 @@ public enum LedgerScreenshotRowStatus {
 
     public func creditRepaymentSources(in bookID: UUID) -> [LedgerAccount] {
         selectableAccounts(in: bookID).filter { $0.kind != .credit && $0.kind != .loan }
+    }
+
+    /// Uses the same exclusive cutoff as the account balance and available credit.
+    public func installmentDebtProjection(for accountID: UUID, asOf cutoff: Date? = nil,
+                                          options: LedgerAssetOwnerOptions? = nil) -> LedgerInstallmentDebtProjection? {
+        guard creditAccount(accountID, options: options) != nil else { return nil }
+        let document = documentByReplacingActiveBook()
+        let plans = LedgerInstallmentLedger.plans(in: document).filter { $0.creditAccountID == accountID }
+        guard !plans.isEmpty else { return nil }
+        return try? LedgerInstallmentDomain.debtProjection(
+            for: plans, accountID: accountID, entries: LedgerInstallmentLedger.entrySnapshots(in: document), asOf: cutoff
+        )
     }
 
     public func estimatedCreditAvailableMinor(for accountID: UUID, asOf cutoff: Date? = nil,
@@ -5376,7 +5402,7 @@ public enum LedgerScreenshotRowStatus {
         documentByReplacingActiveBook().tags.filter { $0.isAvailable(in: bookID) }
     }
 
-    func recurringSelectableAccounts(in bookID: UUID, currencyCode: String? = nil) -> [LedgerAccount] {
+    public func recurringSelectableAccounts(in bookID: UUID, currencyCode: String? = nil) -> [LedgerAccount] {
         guard storageUsable, books.contains(where: { $0.id == bookID && !$0.isArchived && $0.currencyCode == "CNY" }) else {
             return []
         }
@@ -5390,7 +5416,7 @@ public enum LedgerScreenshotRowStatus {
         }.sorted { $0.sortOrder < $1.sortOrder }
     }
 
-    func recurringAccountBalance(for accountID: UUID, in bookID: UUID, currencyCode: String? = nil) -> Int64? {
+    public func recurringAccountBalance(for accountID: UUID, in bookID: UUID, currencyCode: String? = nil) -> Int64? {
         guard let account = recurringSelectableAccounts(in: bookID, currencyCode: currencyCode).first(where: { $0.id == accountID }) else { return nil }
         return assetDisplayActualBalance(account, in: documentByReplacingActiveBook(), asOf: nil)
     }
@@ -5401,7 +5427,7 @@ public enum LedgerScreenshotRowStatus {
         return "待迁移的账单或关联流水存在重复编号，无法跨账本移动。"
     }
 
-    func batchMoveRecords(entryIDs: Set<UUID>, to targetBookID: UUID) -> String? {
+    public func batchMoveRecords(entryIDs: Set<UUID>, to targetBookID: UUID) -> String? {
         guard storageUsable, let sourceBookID = activeBookID else { return "本地数据未能读取，当前不能移动账单。" }
         // Move only the selected records and their verified relationships in the persisted ledger.
         var document = storedDocument

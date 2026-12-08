@@ -148,6 +148,10 @@ struct LedgerBillRow: View {
                 if !entry.attachmentPaths.isEmpty { Image(systemName: "paperclip").font(.caption2).foregroundStyle(theme.muted) }
             }
             Text(accountAndCategory).font(.caption).foregroundStyle(theme.muted).lineLimit(dynamicType.isAccessibilitySize ? nil : 2)
+            if let plan = store.installmentDisplayContext(for: entry) {
+                Text("\(plan.planName) · 第 \(plan.sequence)/\(plan.termCount) 期")
+                    .font(.caption2).foregroundStyle(theme.muted)
+            }
             if isVoucher && !entry.note.isEmpty { Text(entry.note).font(.caption2).foregroundStyle(theme.muted) }
             if entry.isReimbursable { Text(claimStatus(entry)).font(.caption2).foregroundStyle(theme.accentText) }
             if showDate { Text(entry.date, format: .dateTime.year().month().day()).font(.caption2).foregroundStyle(theme.muted) }
@@ -186,6 +190,7 @@ struct LedgerBillDetail: View {
     let entryID: UUID
     let bookID: UUID?
     @State private var editor: LedgerRecordPresentation?
+    @State private var installmentEditor: LedgerEntry?
     @State private var deletion: DeletionConfirmation?
     @State private var error: String?
     @State private var preview: PreviewAttachment?
@@ -229,7 +234,7 @@ struct LedgerBillDetail: View {
         return LedgerSearchEntryIdentity(bookID: bookID, entryID: entryID).resolveUnique(in: controller.store.entries)
     }
     private func allowsStandardChanges(_ entry: LedgerEntry) -> Bool {
-        !entry.isRecurringOwned && entry.claimSourceIDs.isEmpty && entry.reimbursementAdjustmentReceiptID == nil
+        !entry.isInstallmentOwned && !entry.isRecurringOwned && entry.claimSourceIDs.isEmpty && entry.reimbursementAdjustmentReceiptID == nil
     }
 
     var body: some View {
@@ -242,6 +247,20 @@ struct LedgerBillDetail: View {
                                 Text(controller.store.entryTitle(entry)).font(.headline)
                                 Text(LedgerCurrency.displayEntryAmount(entry)).font(.ledgerHero(36)).foregroundStyle(theme.color(for: entry.kind))
                             }.padding(.vertical, 6)
+                            if let plan = controller.store.installmentDisplayContext(for: entry) {
+                                if let planID = entry.installmentPlanID, let owner = entry.bookID {
+                                    NavigationLink {
+                                        InstallmentDetailView(bookID: owner, planID: planID)
+                                    } label: { row("消费分期", plan.planName) }
+                                } else { row("消费分期", plan.planName) }
+                                row("期次", "第 \(plan.sequence) / \(plan.termCount) 期 · " + (plan.component == .interest ? "利息" : "本金"))
+                            } else if let planID = entry.recurringPlanID {
+                                NavigationLink {
+                                    RecurringDetailView(planID: planID)
+                                } label: {
+                                    row("周期记账", controller.store.currentRecurringPlans.first { $0.id == planID }?.name ?? "周期账单")
+                                }
+                            }
                             row("收支类型", entry.kind.title)
                             row("日期", entry.date.formatted(date: .abbreviated, time: .shortened))
                             row("账本", controller.store.activeBook?.name ?? "—")
@@ -294,7 +313,9 @@ struct LedgerBillDetail: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
-                    if let entry, entry.kind != .balanceAdjustment, entry.kind != .refund, allowsStandardChanges(entry) {
+                    if let entry, controller.store.canEditInstallmentOwnerMetadata(for: entry) {
+                        Button("账单属性") { installmentEditor = entry }
+                    } else if let entry, entry.kind != .balanceAdjustment, entry.kind != .refund, allowsStandardChanges(entry) {
                         Button("编辑") {
                             editor = LedgerRecordPresentation(draft: controller.store.makeDraft(kind: entry.kind, editing: entryID))
                         }
@@ -315,6 +336,7 @@ struct LedgerBillDetail: View {
             }
         }
         .fullScreenCover(item: $editor) { QuickRecordSheet(presentation: $0) }
+        .sheet(item: $installmentEditor) { InstallmentBillMetadataSheet(entry: $0) }
         .sheet(item: $preview) { item in
             NavigationStack {
                 LedgerPhotoPreview(storage: controller.store.imageStorage, selection: .existing(item.id))
@@ -346,6 +368,59 @@ struct LedgerPhotoPreview: View {
             guard !Task.isCancelled else { return }
             bitmap = image
             attempted = true
+        }
+    }
+}
+
+private struct InstallmentBillMetadataSheet: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.dismiss) private var dismiss
+    let entry: LedgerEntry
+    @State private var reimbursable: Bool
+    @State private var excludeTotals: Bool
+    @State private var excludeBudget: Bool
+    @State private var tags: Set<UUID>
+    @State private var error: String?
+
+    init(entry: LedgerEntry) {
+        self.entry = entry
+        _reimbursable = State(initialValue: entry.isReimbursable)
+        _excludeTotals = State(initialValue: entry.excludeFromIncomeExpense)
+        _excludeBudget = State(initialValue: entry.excludeFromBudget)
+        _tags = State(initialValue: Set(entry.tagIDs))
+    }
+
+    var body: some View {
+        NavigationStack {
+            LedgerForm {
+                Section(entry.isInstallmentInterest ? "分期利息" : "分期本金") {
+                    Toggle("不计收支", isOn: $excludeTotals)
+                    Toggle("不计预算", isOn: $excludeBudget)
+                    if !entry.isInstallmentInterest { Toggle("待报销", isOn: $reimbursable) }
+                }
+                if !entry.isInstallmentInterest, let bookID = entry.bookID {
+                    Section("标签") {
+                        ForEach(controller.store.tags(in: bookID).filter { $0.isArchived != true || tags.contains($0.id) }) { tag in
+                            Toggle(tag.name, isOn: Binding(get: { tags.contains(tag.id) }, set: { selected in
+                                if selected { tags.insert(tag.id) } else { tags.remove(tag.id) }
+                            }))
+                        }
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("账单属性").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        error = controller.store.updateInstallmentEntryMetadata(confirming: entry,
+                            reimbursable: reimbursable, excludeFromIncomeExpense: excludeTotals,
+                            excludeFromBudget: excludeBudget, tagIDs: tags)
+                        if error == nil { dismiss() }
+                    }.disabled(!controller.canWrite(bookID: entry.bookID))
+                }
+            }
         }
     }
 }

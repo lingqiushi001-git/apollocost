@@ -1,33 +1,45 @@
 import Foundation
 
-enum ReceiptDisplay: String, CaseIterable, Identifiable {
+public enum ReceiptDisplay: String, CaseIterable, Identifiable {
     case all, expense, income
-    var id: String { rawValue }
-    var menuTitle: String { switch self { case .all: return "显示全部"; case .expense: return "仅显示支出"; case .income: return "仅显示收入" } }
-    var buttonTitle: String { self == .all ? "显示收支" : menuTitle }
+    public var id: String { rawValue }
+    public var menuTitle: String { switch self { case .all: return "显示全部"; case .expense: return "仅显示支出"; case .income: return "仅显示收入" } }
+    public var buttonTitle: String { self == .all ? "显示收支" : menuTitle }
 }
 
-struct LedgerReceiptLine: Identifiable {
-    let id: String
-    let name: String
-    let kind: EntryKind
-    let amountMinor: Decimal
-    let sourceIDs: Set<UUID>
-    var count: Int { sourceIDs.count }
+public struct LedgerReceiptLine: Identifiable {
+    public let id: String
+    public let name: String
+    public let kind: EntryKind
+    public let amountMinor: Decimal
+    public let sourceIDs: Set<UUID>
+
+    public init(id: String, name: String, kind: EntryKind, amountMinor: Decimal, sourceIDs: Set<UUID>) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.amountMinor = amountMinor
+        self.sourceIDs = sourceIDs
+    }
+
+    public var count: Int { sourceIDs.count }
 }
 
-struct LedgerReceiptSummary {
-    let lines: [LedgerReceiptLine]
-    var recordCount: Int { lines.reduce(into: Set<UUID>()) { $0.formUnion($1.sourceIDs) }.count }
-    var expenseMinor: Decimal { lines.filter { $0.kind == .expense }.reduce(0) { $0 + $1.amountMinor } }
-    var incomeMinor: Decimal { lines.filter { $0.kind == .income }.reduce(0) { $0 + $1.amountMinor } }
-    var balanceMinor: Decimal { incomeMinor - expenseMinor }
+public struct LedgerReceiptSummary {
+    public let lines: [LedgerReceiptLine]
+
+    public init(lines: [LedgerReceiptLine]) { self.lines = lines }
+
+    public var recordCount: Int { lines.reduce(into: Set<UUID>()) { $0.formUnion($1.sourceIDs) }.count }
+    public var expenseMinor: Decimal { lines.filter { $0.kind == .expense }.reduce(0) { $0 + $1.amountMinor } }
+    public var incomeMinor: Decimal { lines.filter { $0.kind == .income }.reduce(0) { $0 + $1.amountMinor } }
+    public var balanceMinor: Decimal { incomeMinor - expenseMinor }
 }
 
 extension LedgerStore {
     // Only reads the active book. Refund attribution and transfer derivatives stay
     // in the existing accounting methods; no receipt action posts a new entry.
-    func receiptSummary(for date: Date, display: ReceiptDisplay = .all, categoryID: UUID? = nil) -> LedgerReceiptSummary {
+    public func receiptSummary(for date: Date, display: ReceiptDisplay = .all, categoryID: UUID? = nil) -> LedgerReceiptSummary {
         guard let day = Calendar.current.dateInterval(of: .day, for: date) else { return LedgerReceiptSummary(lines: []) }
         let visible = overviewEntries.filter { !$0.excludeFromIncomeExpense && $0.date >= day.start && $0.date < day.end }
         var selectedCategories = Set(categoryID.map { [$0] } ?? [])

@@ -79,7 +79,7 @@ struct ReimbursementCenterView: View {
                                                description: Text(query.isEmpty ? "可在支出账单中设置待报销。" : "试试其他分类、备注或金额。"))
                     } else {
                         ForEach(rows, id: \.claimIdentity) { row in
-                            if selecting, canWrite, row.bookID == openingBook {
+                            if selecting, canWrite, row.bookID == openingBook, !row.isInstallmentOwned, !row.isRecurringOwned {
                                 Button {
                                     if !selected.insert(row.id).inserted { selected.remove(row.id) }
                                 } label: {
@@ -101,7 +101,7 @@ struct ReimbursementCenterView: View {
                         Text(completed ? "已结算支出" : "待结算支出")
                         Spacer()
                         if selecting {
-                            let ids = Set(rows.filter { $0.bookID == openingBook }.map(\.id))
+                            let ids = Set(rows.filter { $0.bookID == openingBook && !$0.isInstallmentOwned && !$0.isRecurringOwned }.map(\.id))
                             Button(selected == ids ? "清除选择" : "全选本账本") { selected = selected == ids ? [] : ids }
                         }
                     }
@@ -264,7 +264,8 @@ private struct ClaimRecordView: View {
                     if [.pending, .partial].contains(row.reimbursementStatus) {
                         Section {
                             LabeledContent("剩余待报销", value: Money.display(LedgerReimbursementDisplayOptions.remaining(row, entries: rows)))
-                            if canWrite { Button("登记报销") { open([row.id], completed: false) } }
+                            if row.isInstallmentOwned || row.isRecurringOwned { Text("计划生成的账单仅供查看。").foregroundStyle(theme.muted) }
+                            else if canWrite { Button("登记报销") { open([row.id], completed: false) } }
                         }.listRowBackground(theme.card)
                     }
                     if !receipts.isEmpty {

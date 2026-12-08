@@ -1,5 +1,40 @@
 import Foundation
 
+/// Display order only. Stable identifiers never enter the statistics engine or ledger.
+public enum LedgerStatisticsSection: String, CaseIterable, Identifiable {
+    case incomeExpense, categories, billSummary, flowTrend, assetTrend, transfers, reimbursements
+    public var id: String { rawValue }
+    public static let defaultOrder = allCases.map(\.rawValue)
+
+    public var title: String {
+        switch self {
+        case .incomeExpense: return "收支统计"
+        case .categories: return "分类统计"
+        case .billSummary: return "账单汇总"
+        case .flowTrend: return "消费趋势"
+        case .assetTrend: return "资产趋势"
+        case .transfers: return "流转统计"
+        case .reimbursements: return "报销统计"
+        }
+    }
+
+    public static func normalized(_ order: [String]) -> [String] {
+        let supported = Set(defaultOrder)
+        var seen: Set<String> = []
+        return order.filter { supported.contains($0) && seen.insert($0).inserted }
+            + defaultOrder.filter { !seen.contains($0) }
+    }
+
+    public static func moving(_ order: [String], id: String, by offset: Int) -> [String] {
+        var result = normalized(order)
+        guard let index = result.firstIndex(of: id) else { return result }
+        let (destination, overflow) = index.addingReportingOverflow(offset)
+        guard !overflow, result.indices.contains(destination) else { return result }
+        result.swapAt(index, destination)
+        return result
+    }
+}
+
 /// Display-only statistics choices. The host injects scoped local preferences;
 /// this value never filters source entries or changes financial aggregation.
 public struct LedgerStatisticsDisplayOptions: Equatable, Sendable {

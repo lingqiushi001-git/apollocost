@@ -2,8 +2,8 @@ import Foundation
 
 /// Presentation choices only. Never changes source records, financial engines or account scope.
 public struct LedgerReimbursementDisplayOptions: Equatable, Sendable {
-    let showsReceipts: Bool
-    let pendingAllDates: Bool
+    public let showsReceipts: Bool
+    public let pendingAllDates: Bool
 
     public init(showsReceipts: Bool? = nil, pendingAllDates: Bool? = nil) {
         self.showsReceipts = showsReceipts ?? true
@@ -21,14 +21,14 @@ public struct LedgerReimbursementDisplayOptions: Equatable, Sendable {
         return false
     }
 
-    func searchRows(_ rows: [LedgerSearchResultRow], in entries: [LedgerEntry],
-                    presentsIncomeComponents: Bool) -> [LedgerSearchResultRow] {
+    public func searchRows(_ rows: [LedgerSearchResultRow], in entries: [LedgerEntry],
+                           presentsIncomeComponents: Bool) -> [LedgerSearchResultRow] {
         guard !showsReceipts, !presentsIncomeComponents else { return rows }
         return rows.filter { $0.refundIncomeAmount != nil || showsOrdinaryEntry($0.entry, in: entries) }
     }
 
     /// Batch actions may select only currently rendered canonical records.
-    static func batchSelectableIdentities(in visibleRows: [LedgerSearchResultRow]) -> Set<LedgerSearchEntryIdentity> {
+    public static func batchSelectableIdentities(in visibleRows: [LedgerSearchResultRow]) -> Set<LedgerSearchEntryIdentity> {
         Set(visibleRows.filter { $0.refundIncomeAmount == nil && LedgerSearchEngine.isBatchSelectable($0.entry) }.map(\.identity))
     }
 

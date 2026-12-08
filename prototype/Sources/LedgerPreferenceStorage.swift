@@ -17,6 +17,11 @@ public extension LedgerPreferenceStorage {
     func dictionary(forKey key: String) -> [String: Any]? { object(forKey: key) as? [String: Any] }
     var recentSearchQueries: [String] { stringArray(forKey: LedgerLocalPreferenceSnapshot.searchHistoryKey) ?? [] }
 
+    @discardableResult
+    @MainActor func clearSearchHistory() -> Bool {
+        removeObject(forKey: LedgerLocalPreferenceSnapshot.searchHistoryKey)
+    }
+
     @MainActor func rememberSearchQuery(_ raw: String) -> [String]? {
         let query = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, query.count <= LedgerLocalPreferenceSnapshot.maximumSearchHistoryItemCharacters

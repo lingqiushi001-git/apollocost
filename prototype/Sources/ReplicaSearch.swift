@@ -34,70 +34,7 @@ enum ReplicaRefundReceiptDisplay {
     }
 }
 
-/// Persists selectors only. Keywords remain in the existing search history.
-struct ReplicaRetainedSearchFilter: Codable {
-    static let maximumBytes = 128 * 1024
-    let version: Int
-    let originBookID: UUID
-    let time: String
-    let start: Date?
-    let end: Date?
-    let minimumMinor: Int64?
-    let maximumMinor: Int64?
-    let bookIDs: [UUID]
-    let accountIDs: [UUID]
-    let categoryIDs: [UUID]
-    let tagIDs: [UUID]
-    let matchesAllTags: Bool
-    let kinds: [String]
-    let sort: String
-
-    init(filter: LedgerSearchFilter, originBookID: UUID) {
-        version = 1; self.originBookID = originBookID
-        time = filter.time.rawValue; start = filter.start; end = filter.end
-        minimumMinor = filter.minimumMinor; maximumMinor = filter.maximumMinor
-        let ordered: (Set<UUID>) -> [UUID] = { $0.sorted { $0.uuidString < $1.uuidString } }
-        bookIDs = ordered(filter.bookIDs); accountIDs = ordered(filter.accountIDs)
-        categoryIDs = ordered(filter.categoryIDs); tagIDs = ordered(filter.tagIDs)
-        matchesAllTags = filter.matchesAllTags
-        kinds = filter.kinds.map(\.rawValue).sorted(); sort = filter.sort.rawValue
-    }
-
-    func validated(in document: LedgerDocument, originBookID: UUID, showsHidden: Bool) -> LedgerSearchFilter? {
-        guard version == 1, self.originBookID == originBookID,
-              document.books.contains(where: { $0.id == originBookID && !$0.isArchived }),
-              let time = LedgerSearchTime(rawValue: time), let sort = LedgerSearchSort(rawValue: sort),
-              kinds.allSatisfy({ EntryKind(rawValue: $0).map(EntryKind.recordableCases.contains) == true }),
-              Set(bookIDs).isSubset(of: Set(document.books.filter { !$0.isArchived }.map(\.id))),
-              Set(accountIDs).isSubset(of: Set(document.accounts.filter { !$0.isArchived && (showsHidden || !$0.isHidden) }.map(\.id))),
-              Set(categoryIDs).isSubset(of: Set(document.categories.filter { !$0.isArchived }.map(\.id))),
-              Set(tagIDs).isSubset(of: Set(document.tags.filter { $0.isArchived != true }.map(\.id))) else { return nil }
-        // Reject malformed dates before Calendar gets them, and require both custom endpoints.
-        guard [start, end].compactMap({ $0 }).allSatisfy({
-            $0.timeIntervalSince1970.isFinite && (-62_135_596_800...253_402_300_799).contains($0.timeIntervalSince1970)
-        }), time != .custom || (start != nil && end != nil) else { return nil }
-        let filter = LedgerSearchFilter(time: time, start: start, end: end,
-            minimumMinor: minimumMinor, maximumMinor: maximumMinor,
-            bookIDs: Set(bookIDs), accountIDs: Set(accountIDs), categoryIDs: Set(categoryIDs),
-            tagIDs: Set(tagIDs), matchesAllTags: matchesAllTags,
-            kinds: Set(kinds.compactMap(EntryKind.init(rawValue:))), sort: sort)
-        return filter.validationMessage == nil ? filter : nil
-    }
-
-    static func restore(_ data: Data, in document: LedgerDocument, originBookID: UUID, showsHidden: Bool) -> LedgerSearchFilter? {
-        guard data.count <= maximumBytes, let saved = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
-        return saved.validated(in: document, originBookID: originBookID, showsHidden: showsHidden)
-    }
-
-    static func encode(_ filter: LedgerSearchFilter, in document: LedgerDocument, originBookID: UUID, showsHidden: Bool) -> Data? {
-        guard filter.entryIDs == nil, filter.entryIdentities == nil else { return nil }
-        let saved = Self(filter: filter, originBookID: originBookID)
-        guard saved.validated(in: document, originBookID: originBookID, showsHidden: showsHidden) != nil else { return nil }
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        guard let data = try? encoder.encode(saved), data.count <= maximumBytes else { return nil }
-        return data
-    }
-}
+typealias ReplicaRetainedSearchFilter = LedgerRetainedSearchFilter
 
 struct ReplicaLedgerDaySection: Identifiable {
     let id: LedgerSearchEntryIdentity
@@ -360,7 +297,7 @@ struct ReplicaSearchView: View {
             VStack(alignment: .leading, spacing: 10) {
                 if !state.history.isEmpty {
                     HStack { Text("搜索历史").fontWeight(.bold); Spacer(); Button {
-                        if LedgerPreferenceContext.active.removeObject(forKey: LedgerLocalPreferenceSnapshot.searchHistoryKey) {
+                        if LedgerPreferenceContext.active.clearSearchHistory() {
                             state.history = []
                         }
                     } label: { Image(systemName: "trash").foregroundStyle(secondary) }.accessibilityLabel("清除搜索历史") }
@@ -431,9 +368,9 @@ struct ReplicaSearchView: View {
     private var summaryCards: some View {
         HStack(spacing: 4.5) {
             if let summary {
-                summaryCard(state.includeExcludedExpense ? "支出＋不计" : "支出 ⇄", amount: combined(summary.expense, state.includeExcludedExpense ? summary.excludedExpense : 0), color: appearance.expenseColor) { state.includeExcludedExpense.toggle() }
-                summaryCard(state.includeExcludedIncome ? "收入＋不计" : "收入 ⇄", amount: combined(summary.income, state.includeExcludedIncome ? summary.excludedIncome : 0), color: appearance.incomeColor) { state.includeExcludedIncome.toggle() }
-                summaryCard("结余", amount: summary.income - summary.expense, color: .yellow)
+                summaryCard(state.includeExcludedExpense ? "支出＋不计" : "支出 ⇄", amount: summary.expenseTotal(includingExcluded: state.includeExcludedExpense), color: appearance.expenseColor) { state.includeExcludedExpense.toggle() }
+                summaryCard(state.includeExcludedIncome ? "收入＋不计" : "收入 ⇄", amount: summary.incomeTotal(includingExcluded: state.includeExcludedIncome), color: appearance.incomeColor) { state.includeExcludedIncome.toggle() }
+                summaryCard("结余", amount: summary.balanceMinor, color: .yellow)
                 summaryCard("手续费", amount: summary.fee, color: .yellow)
                 summaryCard("优惠", amount: summary.discount, color: .yellow)
                 summaryCard("退款", amount: summary.refund, color: .yellow)
@@ -446,7 +383,6 @@ struct ReplicaSearchView: View {
             } else { Text("汇总金额超出支持范围").font(.system(size: 12)).foregroundStyle(.red) }
         }.padding(.horizontal, 14)
     }
-    private func combined(_ left: Int64, _ right: Int64) -> Int64? { let (sum, overflow) = left.addingReportingOverflow(right); return overflow ? nil : sum }
     private func summaryCard(_ title: String, amount: Int64?, color: Color, action: (() -> Void)? = nil) -> some View {
         Button { action?() } label: {
             VStack(alignment: .leading, spacing: 3) {

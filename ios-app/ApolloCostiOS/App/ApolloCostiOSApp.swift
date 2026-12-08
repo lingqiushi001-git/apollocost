@@ -62,6 +62,8 @@ private enum LedgerTab: String, CaseIterable {
 }
 
 private struct LedgerRootView: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.ledgerTheme) private var theme
     @AppStorage(AssetPreferences.enabledKey) private var assetsEnabled = true
     @State private var tab = LedgerTab.ledger
@@ -84,6 +86,16 @@ private struct LedgerRootView: View {
         .background(theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) { dock }
         .fullScreenCover(isPresented: $assistant) { AssistantPreview() }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                controller.store.runDueRecurringPlans(now: Date())
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }
+        .onChange(of: controller.store.activeBookID) { _, _ in
+            if scenePhase == .active { controller.store.runDueRecurringPlans(now: Date()) }
+        }
         .onChange(of: showsAssets) { _, enabled in
             if !enabled, tab == .assets { tab = .ledger }
         }

@@ -56,10 +56,43 @@ public struct LedgerStatisticsCategory: Identifiable {
     public var name: String
     public var amount: Int64
     public var entryIdentities: Set<LedgerSearchEntryIdentity>
+    public init(id: String, categoryID: UUID?, name: String, amount: Int64, entryIdentities: Set<LedgerSearchEntryIdentity>) {
+        self.id = id
+        self.categoryID = categoryID
+        self.name = name
+        self.amount = amount
+        self.entryIdentities = entryIdentities
+    }
+
     public var entryIDs: Set<UUID> { Set(entryIdentities.map(\.entryID)) }
+
+    /// Resolve the exact book-qualified rows contributing to this category, including derived components.
+    public func entries(in document: LedgerDocument, sort: LedgerSearchSort = .newest,
+                        asOf date: Date = Date(), showsHidden: Bool = false) -> [LedgerEntry] {
+        let filter = LedgerSearchFilter(entryIdentities: entryIdentities, sort: sort)
+        let rows = LedgerSearchEngine.filter(document, using: filter, asOf: date, showsHidden: showsHidden)
+        guard [.largest, .smallest].contains(sort),
+              ["transfer-fee", "transfer-discount", "refund-excess"].contains(id) else { return rows }
+        func component(_ entry: LedgerEntry) -> Int64 {
+            switch id {
+            case "transfer-fee": return entry.feeMinor
+            case "transfer-discount": return entry.discountMinor
+            default: return LedgerSearchEngine.refundIncomeAmount(entry, document: document) ?? 0
+            }
+        }
+        return rows.sorted {
+            let lhs = component($0), rhs = component($1)
+            if lhs != rhs { return sort == .largest ? lhs > rhs : lhs < rhs }
+            if $0.date != $1.date { return $0.date > $1.date }
+            if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+    }
 }
 
 public struct LedgerStatisticsSnapshot {
+    public init() {}
+
     public var sourceIdentities: [String: Set<LedgerSearchEntryIdentity>] = [:]
     public var sourceIDs: [String: Set<UUID>] { sourceIdentities.mapValues { Set($0.map(\.entryID)) } }
     public var income: Int64 = 0

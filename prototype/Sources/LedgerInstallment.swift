@@ -1,18 +1,18 @@
 import Foundation
 
-enum LedgerInstallmentAccountKind: String, Codable {
+public enum LedgerInstallmentAccountKind: String, Codable {
     case credit
     case loan
     case other
 }
 
-enum LedgerInstallmentCategoryKind: String, Codable {
+public enum LedgerInstallmentCategoryKind: String, Codable {
     case expense
     case income
     case other
 }
 
-enum LedgerInstallmentEntryKind: String, Codable {
+public enum LedgerInstallmentEntryKind: String, Codable {
     case expense
     case income
     case transfer
@@ -21,39 +21,41 @@ enum LedgerInstallmentEntryKind: String, Codable {
     case other
 }
 
-enum LedgerInstallmentEntryComponent: String, Codable, Equatable {
+public enum LedgerInstallmentEntryComponent: String, Codable, Equatable {
     case principal
     case interest
 }
 
 /// Minimal read-only display context kept when an archived plan is deleted
 /// while its real ledger bills are retained. This is not an owner marker.
-struct LedgerInstallmentRetainedContext: Codable, Equatable {
-    var planName: String
-    var sequence: Int
-    var termCount: Int
-    var component: LedgerInstallmentEntryComponent
+public struct LedgerInstallmentRetainedContext: Codable, Equatable {
+    public internal(set) var planName: String
+    public internal(set) var sequence: Int
+    public internal(set) var termCount: Int
+    public internal(set) var component: LedgerInstallmentEntryComponent
 }
 
 /// When the contract amount starts appearing in the account's displayed debt.
 /// Nil on persisted plans preserves the pre-GI period-recognition behavior.
-enum LedgerInstallmentDebtMode: String, Codable, Equatable {
+public enum LedgerInstallmentDebtMode: String, Codable, Equatable {
     case period
     case upfront
 }
 
-struct LedgerInstallmentDebtProjection: Equatable {
+public struct LedgerInstallmentDebtProjection: Equatable {
     /// Positive amount to subtract from the actual signed balance for display.
-    var virtualDebtMinor: Int64
+    public internal(set) var virtualDebtMinor: Int64
     /// Principal that still reserves credit after source-confirmed restoration.
-    var reservedPrincipalMinor: Int64
+    public internal(set) var reservedPrincipalMinor: Int64
     /// Pending interest that occupies credit under its occupancy setting.
-    var reservedInterestMinor: Int64
+    public internal(set) var reservedInterestMinor: Int64
+    /// Applied credit restoration remaining after posted principal.
+    public internal(set) var remainingRestorationMinor: Int64 = 0
 }
 
 /// Persisted allocation policies. The original default raw value is retained
 /// verbatim so existing plans keep their exact meaning when decoded.
-enum LedgerInstallmentRoundingPolicy: String, CaseIterable, Codable {
+public enum LedgerInstallmentRoundingPolicy: String, CaseIterable, Codable {
     case halfUpRemainderFirst = "half-up-2dp-remainder-first"
     case halfUpRemainderLast = "half-up-2dp-remainder-last"
     case ceilRemainderFirst = "ceil-2dp-remainder-first"
@@ -80,33 +82,33 @@ enum LedgerInstallmentRoundingPolicy: String, CaseIterable, Codable {
     fileprivate enum RemainderDestination { case first, last }
 }
 
-struct LedgerInstallmentTerm: Codable, Identifiable, Equatable {
-    var id: UUID
-    var sequence: Int
-    var plannedAt: Date
-    var principalMinor: Int64
-    var interestMinor: Int64
+public struct LedgerInstallmentTerm: Codable, Identifiable, Equatable {
+    public internal(set) var id: UUID
+    public internal(set) var sequence: Int
+    public internal(set) var plannedAt: Date
+    public internal(set) var principalMinor: Int64
+    public internal(set) var interestMinor: Int64
     /// Exact 1/1000-yuan installment amount. Nil preserves pre-schema-20 JSON.
-    var principalMilles: Int64?
-    var interestMilles: Int64?
-    var postedPrincipalEntryID: UUID?
-    var postedInterestEntryID: UUID?
+    public internal(set) var principalMilles: Int64?
+    public internal(set) var interestMilles: Int64?
+    public internal(set) var postedPrincipalEntryID: UUID?
+    public internal(set) var postedInterestEntryID: UUID?
     /// True only for a source-confirmed period before the configured start term.
     /// Nil preserves pre-schema-21 term JSON and is not an actual ledger entry.
-    var isHistoricalBeforeStart: Bool?
+    public internal(set) var isHistoricalBeforeStart: Bool?
     /// The period was explicitly completed without creating a ledger entry.
     /// Nil preserves pre-schema-23 JSON and is distinct from historical progress.
-    var closedWithoutPostingAt: Date?
+    public internal(set) var closedWithoutPostingAt: Date?
 
-    var hasActualOwnerEntries: Bool {
+    public var hasActualOwnerEntries: Bool {
         postedPrincipalEntryID != nil && (interestMinor == 0 ? postedInterestEntryID == nil : postedInterestEntryID != nil)
     }
 
-    var isPosted: Bool {
+    public var isPosted: Bool {
         isHistoricalBeforeStart == true || closedWithoutPostingAt != nil || hasActualOwnerEntries
     }
 
-    init(
+    public init(
         id: UUID = UUID(),
         sequence: Int,
         plannedAt: Date,
@@ -133,52 +135,60 @@ struct LedgerInstallmentTerm: Codable, Identifiable, Equatable {
     }
 }
 
-struct LedgerInstallmentPlan: Codable, Identifiable, Equatable {
-    var id: UUID
-    var bookID: UUID
-    var name: String
-    var creditAccountID: UUID
-    var categoryID: UUID
-    var principalMinor: Int64
-    var interestMinor: Int64
+public struct LedgerInstallmentPlan: Codable, Identifiable, Equatable {
+    public internal(set) var id: UUID
+    public internal(set) var bookID: UUID
+    public internal(set) var name: String
+    public internal(set) var creditAccountID: UUID
+    public internal(set) var categoryID: UUID
+    public internal(set) var principalMinor: Int64
+    public internal(set) var interestMinor: Int64
     /// Exact contract totals in 1/1000 yuan. Nil preserves legacy plan JSON.
-    var principalMilles: Int64?
-    var interestMilles: Int64?
-    var roundingMode: String
-    var interestBookingMode: String
-    var interestCreditOccupancyMode: String
+    public internal(set) var principalMilles: Int64?
+    public internal(set) var interestMilles: Int64?
+    public internal(set) var roundingMode: String
+    public internal(set) var interestBookingMode: String
+    public internal(set) var interestCreditOccupancyMode: String
     /// Nil means period recognition to preserve pre-schema-22 plan JSON.
-    var principalDebtMode: LedgerInstallmentDebtMode?
+    public internal(set) var principalDebtMode: LedgerInstallmentDebtMode?
     /// Nil means period recognition to preserve pre-schema-22 plan JSON.
-    var interestDebtMode: LedgerInstallmentDebtMode?
+    public internal(set) var interestDebtMode: LedgerInstallmentDebtMode?
     /// Nil means zero. GI currently enables restoration only in the period /
     /// period / period configuration validated by the source fixture.
-    var creditRestorationMinor: Int64?
+    public internal(set) var creditRestorationMinor: Int64?
     /// Nil preserves the legacy 2-decimal allocation and JSON representation.
-    var precisionDigits: Int?
+    public internal(set) var precisionDigits: Int?
     /// Source-confirmed for 0-decimal interest only. Nil means the default
     /// integer-interest rounding behavior at 0 decimals.
-    var integerInterestRounding: Bool?
+    public internal(set) var integerInterestRounding: Bool?
     /// Nil preserves the historical default of beginning at period 1.
-    var startTerm: Int?
+    public internal(set) var startTerm: Int?
     /// A completed plan may be archived without changing its history or entries.
     /// Nil preserves pre-schema-23 JSON.
-    var archivedAt: Date?
+    public internal(set) var archivedAt: Date?
     /// GL metadata is opt-in; nil preserves older plan JSON and means false.
-    var isReimbursable: Bool?
-    var excludeFromIncomeExpense: Bool?
-    var excludeFromBudget: Bool?
+    public internal(set) var isReimbursable: Bool?
+    public internal(set) var excludeFromIncomeExpense: Bool?
+    public internal(set) var excludeFromBudget: Bool?
     /// Optional ordinary tag references copied to principal entries.
-    var tagIDs: [UUID]?
+    public internal(set) var tagIDs: [UUID]?
     /// Distinguishes a note explicitly cleared in the plan editor from a note
     /// that has never been set. Nil preserves pre-schema-25 JSON.
-    var noteIsExplicitlyEmpty: Bool?
-    var note: String
-    var terms: [LedgerInstallmentTerm]
-    var timeZoneIdentifier: String
-    var createdAt: Date
+    public internal(set) var noteIsExplicitlyEmpty: Bool?
+    public internal(set) var note: String
+    public internal(set) var terms: [LedgerInstallmentTerm]
+    public internal(set) var timeZoneIdentifier: String
+    public internal(set) var createdAt: Date
 
-    init(
+    public func hasDueTerm(at date: Date, calendar: Calendar = .current) -> Bool {
+        guard archivedAt == nil, let next = terms.first(where: { !$0.isPosted }) else { return false }
+        guard let zone = TimeZone(identifier: timeZoneIdentifier) else { return false }
+        var scheduleCalendar = calendar
+        scheduleCalendar.timeZone = zone
+        return scheduleCalendar.compare(next.plannedAt, to: date, toGranularity: .day) != .orderedDescending
+    }
+
+    public init(
         id: UUID = UUID(),
         bookID: UUID,
         name: String,
@@ -239,38 +249,38 @@ struct LedgerInstallmentPlan: Codable, Identifiable, Equatable {
     }
 }
 
-struct LedgerInstallmentPlanDraft: Equatable {
-    var id: UUID
-    var bookID: UUID
-    var name: String
-    var creditAccountID: UUID
-    var categoryID: UUID
-    var principalMinor: Int64
+public struct LedgerInstallmentPlanDraft: Equatable {
+    public var id: UUID
+    public var bookID: UUID
+    public var name: String
+    public var creditAccountID: UUID
+    public var categoryID: UUID
+    public var principalMinor: Int64
     /// Optional exact contract totals for a 3-decimal allocation request.
     /// The UI may omit these; domain derives them from minor × 10.
-    var principalMilles: Int64?
-    var termCount: Int
-    var interestMinor: Int64
-    var interestMilles: Int64?
-    var roundingMode: String
-    var interestBookingMode: String
-    var interestCreditOccupancyMode: String
-    var precisionDigits: Int
-    var integerInterestRounding: Bool?
-    var principalDebtMode: LedgerInstallmentDebtMode?
-    var interestDebtMode: LedgerInstallmentDebtMode?
-    var creditRestorationMinor: Int64?
-    var isReimbursable: Bool?
-    var excludeFromIncomeExpense: Bool?
-    var excludeFromBudget: Bool?
-    var tagIDs: [UUID]?
-    var noteIsExplicitlyEmpty: Bool?
-    var debtMode: String
-    var startTerm: Int
-    var firstPlannedAt: Date
-    var note: String
+    public var principalMilles: Int64?
+    public var termCount: Int
+    public var interestMinor: Int64
+    public var interestMilles: Int64?
+    public var roundingMode: String
+    public var interestBookingMode: String
+    public var interestCreditOccupancyMode: String
+    public var precisionDigits: Int
+    public var integerInterestRounding: Bool?
+    public var principalDebtMode: LedgerInstallmentDebtMode?
+    public var interestDebtMode: LedgerInstallmentDebtMode?
+    public var creditRestorationMinor: Int64?
+    public var isReimbursable: Bool?
+    public var excludeFromIncomeExpense: Bool?
+    public var excludeFromBudget: Bool?
+    public var tagIDs: [UUID]?
+    public var noteIsExplicitlyEmpty: Bool?
+    public var debtMode: String
+    public var startTerm: Int
+    public var firstPlannedAt: Date
+    public var note: String
 
-    init(
+    public init(
         id: UUID = UUID(),
         bookID: UUID,
         name: String,
@@ -331,74 +341,91 @@ struct LedgerInstallmentPlanDraft: Equatable {
 
 /// User-editable metadata only. A nil note means “leave the current note as-is”;
 /// an empty string means the user explicitly cleared it.
-struct LedgerInstallmentPlanMetadataDraft: Equatable {
-    var isReimbursable: Bool
-    var excludeFromIncomeExpense: Bool
-    var excludeFromBudget: Bool
-    var tagIDs: [UUID]
-    var note: String?
+public struct LedgerInstallmentPlanMetadataDraft: Equatable {
+    public var isReimbursable: Bool
+    public var excludeFromIncomeExpense: Bool
+    public var excludeFromBudget: Bool
+    public var tagIDs: [UUID]
+    public var note: String?
+
+    public init(isReimbursable: Bool, excludeFromIncomeExpense: Bool, excludeFromBudget: Bool,
+                tagIDs: [UUID], note: String?) {
+        self.isReimbursable = isReimbursable
+        self.excludeFromIncomeExpense = excludeFromIncomeExpense
+        self.excludeFromBudget = excludeFromBudget
+        self.tagIDs = tagIDs
+        self.note = note
+    }
 }
 
 /// Explicit, immutable view of only the account fields installment rules use.
 /// Store callers must construct this from the selected ledger; this domain layer
 /// never reads files, preferences, or application-global state.
-struct LedgerInstallmentAccountSnapshot: Equatable {
-    var id: UUID
-    var bookID: UUID
-    var isSharedAcrossBooks: Bool = false
-    var kind: LedgerInstallmentAccountKind
-    var typeIdentifier: String
-    var currencyCode: String
-    var creditLimitMinor: Int64?
-    var balanceMinor: Int64
-    var isArchived: Bool
-    var isHidden: Bool
-    var selectableForRecords: Bool
+public struct LedgerInstallmentAccountSnapshot: Equatable {
+    public internal(set) var id: UUID
+    public internal(set) var bookID: UUID
+    public internal(set) var isSharedAcrossBooks: Bool = false
+    public internal(set) var kind: LedgerInstallmentAccountKind
+    public internal(set) var typeIdentifier: String
+    public internal(set) var currencyCode: String
+    public internal(set) var creditLimitMinor: Int64?
+    public internal(set) var balanceMinor: Int64
+    public internal(set) var isArchived: Bool
+    public internal(set) var isHidden: Bool
+    public internal(set) var selectableForRecords: Bool
+
+    public func isEligible(in activeBookID: UUID) -> Bool {
+        bookID == activeBookID && !isSharedAcrossBooks && kind == .credit
+            && typeIdentifier == LedgerInstallmentDomain.supportedCreditTypeIdentifier
+            && currencyCode == "CNY" && creditLimitMinor.map { $0 >= 0 } == true
+            && !isArchived && !isHidden && selectableForRecords
+    }
 }
 
-struct LedgerInstallmentCategorySnapshot: Equatable {
-    var id: UUID
-    var bookID: UUID
-    var kind: LedgerInstallmentCategoryKind
-    var isArchived: Bool
+public struct LedgerInstallmentCategorySnapshot: Equatable {
+    public internal(set) var isOrdinaryEntryCategory: Bool = true
+    public internal(set) var id: UUID
+    public internal(set) var bookID: UUID
+    public internal(set) var kind: LedgerInstallmentCategoryKind
+    public internal(set) var isArchived: Bool
 }
 
 /// A deliberately small projection of a ledger entry. It is sufficient to
 /// create the observed ordinary expense and to validate plan ownership without
 /// coupling the pure domain file to LedgerStore or UI types.
-struct LedgerInstallmentEntrySnapshot: Equatable {
-    var id: UUID
-    var bookID: UUID
-    var kind: LedgerInstallmentEntryKind
-    var amountMinor: Int64
-    var accountID: UUID?
-    var categoryID: UUID?
-    var installmentPlanID: UUID?
-    var installmentTermID: UUID?
-    var installmentComponent: LedgerInstallmentEntryComponent?
-    var retainedInstallmentContext: LedgerInstallmentRetainedContext?
-    var currencyCode: String
-    var note: String
-    var date: Date
-    var sourceExpenseID: UUID?
-    var claimSourceIDs: Set<UUID>
-    var reimbursementAdjustmentReceiptID: UUID?
-    var attachmentPaths: [String]
-    var hasLocation: Bool
-    var isReimbursable: Bool
-    var tagIDs: [UUID]
-    var feeMinor: Int64
-    var discountMinor: Int64
-    var isSplitPayment: Bool
-    var excludeFromIncomeExpense: Bool
-    var excludeFromBudget: Bool
+public struct LedgerInstallmentEntrySnapshot: Equatable {
+    public internal(set) var id: UUID
+    public internal(set) var bookID: UUID
+    public internal(set) var kind: LedgerInstallmentEntryKind
+    public internal(set) var amountMinor: Int64
+    public internal(set) var accountID: UUID?
+    public internal(set) var categoryID: UUID?
+    public internal(set) var installmentPlanID: UUID?
+    public internal(set) var installmentTermID: UUID?
+    public internal(set) var installmentComponent: LedgerInstallmentEntryComponent?
+    public internal(set) var retainedInstallmentContext: LedgerInstallmentRetainedContext?
+    public internal(set) var currencyCode: String
+    public internal(set) var note: String
+    public internal(set) var date: Date
+    public internal(set) var sourceExpenseID: UUID?
+    public internal(set) var claimSourceIDs: Set<UUID>
+    public internal(set) var reimbursementAdjustmentReceiptID: UUID?
+    public internal(set) var attachmentPaths: [String]
+    public internal(set) var hasLocation: Bool
+    public internal(set) var isReimbursable: Bool
+    public internal(set) var tagIDs: [UUID]
+    public internal(set) var feeMinor: Int64
+    public internal(set) var discountMinor: Int64
+    public internal(set) var isSplitPayment: Bool
+    public internal(set) var excludeFromIncomeExpense: Bool
+    public internal(set) var excludeFromBudget: Bool
 
-    var isInstallmentInterest: Bool {
+    public var isInstallmentInterest: Bool {
         kind == .expense && (installmentComponent == .interest || retainedInstallmentContext?.component == .interest)
     }
-    var installmentDisplayTitle: String? { isInstallmentInterest ? "分期利息" : nil }
+    public var installmentDisplayTitle: String? { isInstallmentInterest ? "分期利息" : nil }
 
-    init(
+    public init(
         id: UUID = UUID(),
         bookID: UUID,
         kind: LedgerInstallmentEntryKind,
@@ -453,7 +480,7 @@ struct LedgerInstallmentEntrySnapshot: Equatable {
     }
 }
 
-enum LedgerInstallmentDomainError: Error, Equatable, CustomStringConvertible {
+public enum LedgerInstallmentDomainError: Error, Equatable, CustomStringConvertible {
     case invalid(String)
     case reference(String)
     case duplicateIdentifier(String)
@@ -461,7 +488,7 @@ enum LedgerInstallmentDomainError: Error, Equatable, CustomStringConvertible {
     case staleTerms
     case unsupportedLinkedEntry(UUID)
 
-    var description: String {
+    public var description: String {
         switch self {
         case .invalid(let message): return message
         case .reference(let message): return message
@@ -521,38 +548,50 @@ struct LedgerInstallmentPlanLifecycleResult: Equatable {
 /// Exact account-independent plan totals for source-confirmed 3-decimal plans.
 /// Values are integer milles (1/1000 yuan); posted/pending status comes from
 /// the plan's owner markers, while owner ledger entries remain integer minor.
-struct LedgerInstallmentExactSummary: Equatable {
-    var totalPrincipalMilles: Int64
-    var totalInterestMilles: Int64
-    var postedPrincipalMilles: Int64
-    var postedInterestMilles: Int64
-    var pendingPrincipalMilles: Int64
-    var pendingInterestMilles: Int64
+public struct LedgerInstallmentExactSummary: Equatable {
+    public internal(set) var totalPrincipalMilles: Int64
+    public internal(set) var totalInterestMilles: Int64
+    public internal(set) var postedPrincipalMilles: Int64
+    public internal(set) var postedInterestMilles: Int64
+    public internal(set) var pendingPrincipalMilles: Int64
+    public internal(set) var pendingInterestMilles: Int64
 }
 
-enum LedgerInstallmentDomain {
+/// A displayed contract amount retains its unit through aggregation and formatting.
+public enum LedgerInstallmentDisplayAmount: Equatable {
+    case minor(Int64)
+    case milles(Int64)
+}
+
+public struct LedgerInstallmentPreviewAmount: Equatable {
+    public let principal: LedgerInstallmentDisplayAmount
+    public let interest: LedgerInstallmentDisplayAmount
+    public let combinedMinor: Int64
+}
+
+public enum LedgerInstallmentDomain {
     private struct ComponentAllocations {
         var minor: [Int64]
         var milles: [Int64]?
     }
 
     /// Product safety bound, not a behavior observed in the source app.
-    static let maximumTermCount = 60
-    static let supportedDebtMode = "分期计入"
-    static let supportedRoundingMode = LedgerInstallmentRoundingPolicy.halfUpRemainderFirst.rawValue
-    static let supportedRoundingModes = LedgerInstallmentRoundingPolicy.allCases.map(\.rawValue)
-    static let supportedInterestBookingMode = "period"
-    static let supportedInterestCreditOccupancyMode = "period"
-    static let supportedInterestBookingModes: Set<String> = ["period", "first"]
-    static let supportedInterestCreditOccupancyModes: Set<String> = ["period", "upfront"]
-    static let supportedCreditTypeIdentifier = "信用卡"
+    public static let maximumTermCount = 60
+    public static let supportedDebtMode = "分期计入"
+    public static let supportedRoundingMode = LedgerInstallmentRoundingPolicy.halfUpRemainderFirst.rawValue
+    public static let supportedRoundingModes = LedgerInstallmentRoundingPolicy.allCases.map(\.rawValue)
+    public static let supportedInterestBookingMode = "period"
+    public static let supportedInterestCreditOccupancyMode = "period"
+    public static let supportedInterestBookingModes: Set<String> = ["period", "first"]
+    public static let supportedInterestCreditOccupancyModes: Set<String> = ["period", "upfront"]
+    public static let supportedCreditTypeIdentifier = "信用卡"
 
     /// Old plans omit precisionDigits and retain their original 2-decimal meaning.
-    static func effectivePrecisionDigits(for plan: LedgerInstallmentPlan) -> Int {
+    public static func effectivePrecisionDigits(for plan: LedgerInstallmentPlan) -> Int {
         plan.precisionDigits ?? 2
     }
 
-    static func effectiveStartTerm(for plan: LedgerInstallmentPlan) -> Int {
+    public static func effectiveStartTerm(for plan: LedgerInstallmentPlan) -> Int {
         plan.startTerm ?? 1
     }
 
@@ -608,12 +647,12 @@ enum LedgerInstallmentDomain {
     /// Only nondefault GI fields opt a plan into the new restricted contract.
     /// Legacy plans with nil fields retain their original precision, start-term,
     /// booking, occupancy, and balance behavior.
-    static func hasNonDefaultDebtSettings(_ plan: LedgerInstallmentPlan) -> Bool {
+    public static func hasNonDefaultDebtSettings(_ plan: LedgerInstallmentPlan) -> Bool {
         plan.principalDebtMode == .upfront || plan.interestDebtMode == .upfront
             || (plan.creditRestorationMinor ?? 0) > 0
     }
 
-    static func hasNonDefaultDebtSettings(_ draft: LedgerInstallmentPlanDraft) -> Bool {
+    public static func hasNonDefaultDebtSettings(_ draft: LedgerInstallmentPlanDraft) -> Bool {
         draft.principalDebtMode == .upfront || draft.interestDebtMode == .upfront
             || (draft.creditRestorationMinor ?? 0) > 0
     }
@@ -659,7 +698,7 @@ enum LedgerInstallmentDomain {
 
     /// Formats a signed integer milles amount without binary floating point.
     /// Output has at least two and at most three fractional digits.
-    static func formatMilles(_ milles: Int64) -> String {
+    public static func formatMilles(_ milles: Int64) -> String {
         let magnitude = milles.magnitude
         let whole = magnitude / 1_000
         let fraction = magnitude % 1_000
@@ -672,7 +711,7 @@ enum LedgerInstallmentDomain {
     }
 
     /// Projects nonnegative milles to cents using integer half-up rounding.
-    static func roundedMinor(fromMilles milles: Int64) throws -> Int64 {
+    public static func roundedMinor(fromMilles milles: Int64) throws -> Int64 {
         guard milles >= 0 else {
             throw LedgerInstallmentDomainError.invalid("分期厘值不能为负数。")
         }
@@ -687,7 +726,7 @@ enum LedgerInstallmentDomain {
     /// Read-only form preview. It deliberately validates only the allocation
     /// inputs and reuses the exact arithmetic used by makePlan/validateGraph;
     /// it does not inspect or mutate ledger, account, date, or persistence state.
-    static func previewAllocations(
+    public static func previewAllocations(
         from draft: LedgerInstallmentPlanDraft
     ) throws -> [(principalMinor: Int64, interestMinor: Int64)] {
         guard let roundingPolicy = LedgerInstallmentRoundingPolicy(rawValue: draft.roundingMode) else {
@@ -739,7 +778,7 @@ enum LedgerInstallmentDomain {
     /// The minor projection is intentionally separate; summing it is not the
     /// source preview total (e.g. 3.454 + 0.334 projects to ¥3.78, while the
     /// source preview shows the exact combined ¥3.788 as ¥3.79).
-    static func previewExactAllocations(
+    public static func previewExactAllocations(
         from draft: LedgerInstallmentPlanDraft
     ) throws -> [(principalMilles: Int64, interestMilles: Int64)] {
         guard draft.precisionDigits == 3 else {
@@ -763,6 +802,10 @@ enum LedgerInstallmentDomain {
                                      occupancyMode: draft.interestCreditOccupancyMode,
                                      interestMinor: draft.interestMinor,
                                      integerInterestRounding: draft.integerInterestRounding)
+        try validateDebtSettings(principalDebtMode: draft.principalDebtMode, interestDebtMode: draft.interestDebtMode,
+                                 creditRestorationMinor: draft.creditRestorationMinor, principalMinor: draft.principalMinor,
+                                 precisionDigits: draft.precisionDigits, startTerm: draft.startTerm,
+                                 bookingMode: draft.interestBookingMode, occupancyMode: draft.interestCreditOccupancyMode)
         let principal = try componentAllocations(totalMinor: draft.principalMinor,
                                                  termCount: draft.termCount,
                                                  requirePositive: true,
@@ -783,7 +826,54 @@ enum LedgerInstallmentDomain {
         }
     }
 
-    static func exactSummary(for plan: LedgerInstallmentPlan) throws -> LedgerInstallmentExactSummary {
+    /// The preview rounds the combined exact term once. Posting and repayment use
+    /// the independently projected owner amounts, which can differ by one cent.
+    public static func previewAmounts(from draft: LedgerInstallmentPlanDraft) throws -> [LedgerInstallmentPreviewAmount] {
+        if draft.precisionDigits == 3 {
+            return try previewExactAllocations(from: draft).map { allocation in
+                let sum = try checkedAdd(allocation.principalMilles, allocation.interestMilles)
+                return LedgerInstallmentPreviewAmount(principal: .milles(allocation.principalMilles),
+                    interest: .milles(allocation.interestMilles), combinedMinor: try roundedMinor(fromMilles: sum))
+            }
+        }
+        return try previewAllocations(from: draft).map { allocation in
+            LedgerInstallmentPreviewAmount(principal: .minor(allocation.principalMinor), interest: .minor(allocation.interestMinor),
+                combinedMinor: try checkedAdd(allocation.principalMinor, allocation.interestMinor))
+        }
+    }
+
+    public static func postingAmountMinor(for terms: [LedgerInstallmentTerm]) throws -> Int64 {
+        try terms.reduce(Int64(0)) { total, term in
+            try checkedAdd(total, checkedAdd(term.principalMinor, term.interestMinor))
+        }
+    }
+
+    public static func exactContractTotalMilles(for terms: [LedgerInstallmentTerm]) throws -> Int64 {
+        try terms.reduce(Int64(0)) { total, term in
+            guard let principal = term.principalMilles, let interest = term.interestMilles else {
+                throw LedgerInstallmentDomainError.invalid("期数缺少精确厘值。")
+            }
+            return try checkedAdd(total, checkedAdd(principal, interest))
+        }
+    }
+
+    public static func contractAmount(for terms: [LedgerInstallmentTerm], component: LedgerInstallmentEntryComponent,
+                                      precisionDigits: Int) throws -> LedgerInstallmentDisplayAmount {
+        if precisionDigits == 3 {
+            let sum = try terms.reduce(Int64(0)) { total, term in
+                guard let exact = component == .interest ? term.interestMilles : term.principalMilles else {
+                    throw LedgerInstallmentDomainError.invalid("期数缺少精确厘值。")
+                }
+                return try checkedAdd(total, exact)
+            }
+            return .milles(sum)
+        }
+        return .minor(try terms.reduce(Int64(0)) { total, term in
+            try checkedAdd(total, component == .interest ? term.interestMinor : term.principalMinor)
+        })
+    }
+
+    public static func exactSummary(for plan: LedgerInstallmentPlan) throws -> LedgerInstallmentExactSummary {
         guard effectivePrecisionDigits(for: plan) == 3 else {
             throw LedgerInstallmentDomainError.invalid("精确厘值汇总仅适用于 3 位分期。")
         }
@@ -832,7 +922,7 @@ enum LedgerInstallmentDomain {
                                              pendingInterestMilles: pendingInterest)
     }
 
-    static func makePlan(
+    public static func makePlan(
         from draft: LedgerInstallmentPlanDraft,
         activeBookID: UUID,
         bookIDs: Set<UUID>,
@@ -908,14 +998,11 @@ enum LedgerInstallmentDomain {
             integerInterestRounding: draft.integerInterestRounding
         )
         guard let account = uniqueByID(accounts, id: draft.creditAccountID),
-              account.bookID == activeBookID, !account.isSharedAcrossBooks, account.kind == .credit,
-              account.typeIdentifier == supportedCreditTypeIdentifier,
-              account.currencyCode == "CNY", account.creditLimitMinor.map({ $0 >= 0 }) == true,
-              !account.isArchived, !account.isHidden, account.selectableForRecords else {
+              account.isEligible(in: activeBookID) else {
             throw LedgerInstallmentDomainError.reference("请选择当前账本中可用的人民币信用卡。")
         }
         guard let category = uniqueByID(categories, id: draft.categoryID),
-              category.bookID == activeBookID, category.kind == .expense, !category.isArchived else {
+              category.bookID == activeBookID, category.kind == .expense, category.isOrdinaryEntryCategory, !category.isArchived else {
             throw LedgerInstallmentDomainError.reference("请选择当前账本中有效的支出分类。")
         }
 
@@ -1126,7 +1213,7 @@ enum LedgerInstallmentDomain {
         return updatedPlans
     }
 
-    static func canReplaceUnpostedCore(_ plan: LedgerInstallmentPlan) -> Bool {
+    public static func canReplaceUnpostedCore(_ plan: LedgerInstallmentPlan) -> Bool {
         guard plan.archivedAt == nil,
               plan.terms.allSatisfy({
                   $0.postedPrincipalEntryID == nil && $0.postedInterestEntryID == nil
@@ -1148,7 +1235,7 @@ enum LedgerInstallmentDomain {
 
     /// The complete metadata sheet is restricted to default plans that have
     /// no generated, historical, closed, or archived periods.
-    static func canUpdateUnpostedMetadata(_ plan: LedgerInstallmentPlan) -> Bool {
+    public static func canUpdateUnpostedMetadata(_ plan: LedgerInstallmentPlan) -> Bool {
         supportsGLMetadataConfiguration(plan)
             && plan.archivedAt == nil
             && plan.terms.allSatisfy {
@@ -1159,7 +1246,7 @@ enum LedgerInstallmentDomain {
 
     /// The GL note-only wrapper remains limited to plans with existing GL
     /// metadata, or a previously explicit blank-note state.
-    static func canUpdateUnpostedNote(_ plan: LedgerInstallmentPlan) -> Bool {
+    public static func canUpdateUnpostedNote(_ plan: LedgerInstallmentPlan) -> Bool {
         (hasGLMetadata(plan) || plan.noteIsExplicitlyEmpty == true)
             && canUpdateUnpostedMetadata(plan)
     }
@@ -1630,7 +1717,7 @@ enum LedgerInstallmentDomain {
     /// Computes GI display debt and credit reservations without creating or
     /// changing ledger entries. `asOf` is an exclusive cutoff, matching the
     /// Store's balance projection (`entry.date < cutoff`).
-    static func virtualDebtMinor(
+    public static func virtualDebtMinor(
         for plans: [LedgerInstallmentPlan],
         accountID: UUID,
         entries: [LedgerInstallmentEntrySnapshot],
@@ -1690,7 +1777,7 @@ enum LedgerInstallmentDomain {
         return result
     }
 
-    static func debtProjection(
+    public static func debtProjection(
         for plans: [LedgerInstallmentPlan],
         accountID: UUID,
         entries: [LedgerInstallmentEntrySnapshot],
@@ -1791,7 +1878,8 @@ enum LedgerInstallmentDomain {
         return LedgerInstallmentDebtProjection(
             virtualDebtMinor: virtualDebt,
             reservedPrincipalMinor: reservedPrincipal,
-            reservedInterestMinor: reservedInterest
+            reservedInterestMinor: reservedInterest,
+            remainingRestorationMinor: restorationDeduction
         )
     }
 
@@ -1901,7 +1989,7 @@ enum LedgerInstallmentDomain {
 
     /// Required reservation when creating a new, entirely pending plan.
     /// Callers should compare this with the account's currently available credit.
-    static func requiredCreditReservationMinor(for plan: LedgerInstallmentPlan) throws -> Int64 {
+    public static func requiredCreditReservationMinor(for plan: LedgerInstallmentPlan) throws -> Int64 {
         try validateInterestModes(booking: plan.interestBookingMode, occupancy: plan.interestCreditOccupancyMode)
         guard plan.principalMinor > 0, plan.interestMinor >= 0 else {
             throw LedgerInstallmentDomainError.invalid("新分期计划的本金或利息金额无效。")
@@ -1959,7 +2047,7 @@ enum LedgerInstallmentDomain {
         return total
     }
 
-    static func availableCreditMinor(
+    public static func availableCreditMinor(
         for account: LedgerInstallmentAccountSnapshot,
         plans: [LedgerInstallmentPlan]
     ) throws -> Int64 {
@@ -1986,7 +2074,7 @@ enum LedgerInstallmentDomain {
 
     /// Entry-aware overload for GI and as-of projections. The supplied account
     /// snapshot must contain only real ledger balance at the same cutoff.
-    static func availableCreditMinor(
+    public static func availableCreditMinor(
         for account: LedgerInstallmentAccountSnapshot,
         plans: [LedgerInstallmentPlan],
         entries: [LedgerInstallmentEntrySnapshot],

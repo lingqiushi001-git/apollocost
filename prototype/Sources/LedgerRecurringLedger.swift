@@ -1,7 +1,38 @@
 import Foundation
 
+extension LedgerRecurringTransfer {
+    public static func postingMinor(_ nominal: Int64, foreign: LedgerRecurringForeignAmount?) -> Int64? {
+        guard let foreign, nominal != 0 else { return nominal }
+        guard let amount = LedgerCurrency.convert(nominal, rate: foreign.exchangeRate), amount > 0 else { return nil }
+        return amount
+    }
+}
+
+extension LedgerRecurringPlan {
+    public func postingAmounts(at executionRate: String?) -> LedgerRecurringPostingAmounts? {
+        let foreign = foreignAmount?.usingRate(executionRate)
+        guard let principal = LedgerRecurringTransfer.postingMinor(foreign?.originalMinor ?? amountMinor, foreign: foreign),
+              let fee = LedgerRecurringTransfer.postingMinor(transfer?.feeMinor ?? 0, foreign: foreign),
+              let discount = LedgerRecurringTransfer.postingMinor(transfer?.discountMinor ?? 0, foreign: foreign) else { return nil }
+        return LedgerRecurringPostingAmounts(principal: principal, fee: fee, discount: discount)
+    }
+}
+
+extension LedgerRecurringContext {
+    public init(
+        activeBookID: UUID,
+        bookIDs: Set<UUID>,
+        accounts: [LedgerRecurringAccountSnapshot],
+        categories: [LedgerRecurringCategorySnapshot],
+        tags: [LedgerRecurringTagSnapshot] = []
+    ) {
+        self.init(activeBookID: activeBookID, bookIDs: bookIDs, accounts: accounts, categories: categories,
+                  tags: tags, validateCurrency: LedgerRecurringLedger.validateCurrency)
+    }
+}
+
 extension LedgerRecurringEntryKind {
-    var ledgerEntryKind: EntryKind {
+    public var ledgerEntryKind: EntryKind {
         switch self {
         case .expense: return .expense
         case .income: return .income
@@ -10,7 +41,7 @@ extension LedgerRecurringEntryKind {
     }
 }
 
-enum LedgerRecurringPersistenceAction: Equatable {
+public enum LedgerRecurringPersistenceAction: Equatable {
     case preserve
     case create(UUID)
     case update(UUID, destinationBookID: UUID? = nil)
@@ -23,12 +54,12 @@ enum LedgerRecurringPersistenceAction: Equatable {
 /// Adapts persisted ledger objects to the isolated recurring domain and guards
 /// every persistence transition. Ordinary saves may preserve plans, but only a
 /// named recurring action may change them or their owned-entry markers.
-enum LedgerRecurringLedger {
-    static func plans(in document: LedgerDocument) -> [LedgerRecurringPlan] {
+public enum LedgerRecurringLedger {
+    public static func plans(in document: LedgerDocument) -> [LedgerRecurringPlan] {
         document.recurringPlans ?? []
     }
 
-    static func requiredSchemaVersion(for plan: LedgerRecurringPlan) -> Int {
+    public static func requiredSchemaVersion(for plan: LedgerRecurringPlan) -> Int {
         if plan.kind == .transfer && plan.foreignAmount != nil { return LedgerRecurringDomain.foreignTransferSchemaVersion }
         if plan.transfer?.hasExternalEndpoint == true { return LedgerRecurringDomain.externalTransferSchemaVersion }
         if plan.kind == .transfer || plan.transfer != nil { return LedgerRecurringDomain.transferSchemaVersion }
@@ -41,7 +72,7 @@ enum LedgerRecurringLedger {
         return plan.rule != nil || plan.isUnlimited != nil ? 15 : 14
     }
 
-    static func context(in document: LedgerDocument, activeBookID: UUID? = nil) -> LedgerRecurringContext {
+    public static func context(in document: LedgerDocument, activeBookID: UUID? = nil) -> LedgerRecurringContext {
         let availableBooks = document.books.filter { !$0.isArchived }
         let supportedBooks = availableBooks.filter { $0.currencyCode == LedgerRecurringDomain.supportedCurrencyCode }
         let selectedBookID = activeBookID ?? supportedBooks.first?.id ?? availableBooks.first?.id ?? document.books.first?.id ?? UUID()
@@ -99,7 +130,24 @@ enum LedgerRecurringLedger {
         )
     }
 
-    static func validate(_ document: LedgerDocument) throws {
+    fileprivate static func validateCurrency(_ plan: LedgerRecurringPlan) throws {
+        for occurrence in plan.occurrences {
+            if let rate = occurrence.executionExchangeRate {
+                guard let foreign = plan.foreignAmount,
+                      LedgerCurrency.isValidCustomRate(rate, for: foreign.currencyCode),
+                      let amount = LedgerCurrency.convert(foreign.originalMinor, rate: rate), amount > 0 else {
+                    throw LedgerRecurringDomainError.invalid("周期执行汇率或入账金额无效。")
+                }
+            }
+        }
+        guard let transfer = plan.transfer else { return }
+        guard LedgerRecurringTransfer.postingMinor(transfer.feeMinor, foreign: plan.foreignAmount) != nil,
+              LedgerRecurringTransfer.postingMinor(transfer.discountMinor, foreign: plan.foreignAmount) != nil else {
+            throw LedgerRecurringDomainError.invalid("手续费或优惠折算后超出可保存范围。")
+        }
+    }
+
+    public static func validate(_ document: LedgerDocument) throws {
         let planValues = plans(in: document)
         let hasMarkers = document.entries.contains(where: \.isRecurringOwned)
         let hasPlans = !planValues.isEmpty
@@ -179,12 +227,12 @@ enum LedgerRecurringLedger {
         }
     }
 
-    static func validationMessage(_ document: LedgerDocument) -> String? {
+    public static func validationMessage(_ document: LedgerDocument) -> String? {
         do { try validate(document); return nil }
         catch { return error.localizedDescription }
     }
 
-    static func validateTransition(
+    public static func validateTransition(
         from previous: LedgerDocument,
         to candidate: LedgerDocument,
         action: LedgerRecurringPersistenceAction
@@ -239,7 +287,6 @@ enum LedgerRecurringLedger {
             expected.endDate = new.endDate
             expected.intervalDays = new.intervalDays
             expected.totalOccurrences = new.totalOccurrences
-            expected.timeZoneIdentifier = new.timeZoneIdentifier
             expected.rule = new.rule
             expected.isUnlimited = new.isUnlimited
             expected.isReimbursable = new.isReimbursable

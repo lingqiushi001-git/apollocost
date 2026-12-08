@@ -63,17 +63,8 @@ struct ReplicaCategoryStatisticsView: View {
     }
     private var total: LedgerStatisticsCategory? { category(in: period) }
     private var entries: [LedgerEntry] {
-        var filter = isRefundIncome ? LedgerSearchFilter() : route.scope
-        filter.time = .all;filter.start = nil;filter.end = nil
-        filter.entryIdentities = total?.entryIdentities ?? [];filter.sort = state.sort
-        let result = LedgerSearchEngine.filter(document, using: filter, asOf: ReplicaPreviewClock.now, showsHidden: store.showsHiddenAccountsAndBills)
-        guard isDerived, state.sort == .largest || state.sort == .smallest else { return result }
-        return result.sorted {
-            if derivedAmount($0) != derivedAmount($1) { return state.sort == .largest ? derivedAmount($0) > derivedAmount($1) : derivedAmount($0) < derivedAmount($1) }
-            if $0.date != $1.date { return $0.date > $1.date }
-            if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
-            return $0.id.uuidString < $1.id.uuidString
-        }
+        total?.entries(in: document, sort: state.sort, asOf: ReplicaPreviewClock.now,
+                       showsHidden: store.showsHiddenAccountsAndBills) ?? []
     }
     private var intervals: [DateInterval] { LedgerStatisticsPeriod.buckets(in: period, cycle: route.cycle) }
     private var divisor: Int {

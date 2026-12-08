@@ -3,7 +3,7 @@ import Foundation
 /// Isolated search-string policy. Retained raw strings are limited to ordinary
 /// CNY records. Lookup also supports canonical principals of posted transfers.
 extension LedgerPriceSearchPolicy {
-    enum Provenance: Equatable, Sendable {
+    public enum Provenance: Equatable, Sendable {
         /// The host supplies a captured/retained price string, not UI formatting.
         case trustedRaw
         /// Historical records have no recoverable original lexical form.
@@ -12,27 +12,27 @@ extension LedgerPriceSearchPolicy {
         case canonicalRejectedRaw
     }
 
-    struct ResolvedPrice: Equatable, Sendable {
-        let text: String
-        let provenance: Provenance
+    public struct ResolvedPrice: Equatable, Sendable {
+        public let text: String
+        public let provenance: Provenance
     }
 
-    struct Query: Equatable, Sendable {
-        let normalized: String
-        let exactCandidates: [String]
+    public struct Query: Equatable, Sendable {
+        public let normalized: String
+        public let exactCandidates: [String]
     }
 
     /// Match exactly the branch strings proven at source 0x10045e04c/0x10045e068.
     /// This is one amount alternative; the host retains its text OR and all
     /// independent book/account/date/minimum/maximum predicates.
-    static func matches(_ price: ResolvedPrice, query: Query, fuzzy: Bool) -> Bool {
+    public static func matches(_ price: ResolvedPrice, query: Query, fuzzy: Bool) -> Bool {
         fuzzy ? price.text.contains(query.normalized) : query.exactCandidates.contains(price.text)
     }
 
     /// Source Scanner.scanFloat + isAtEnd gates the exact candidate array only
     /// (0x10004e458/0x10045c074), not the fuzzy normalization branch. Its Float
     /// is only an acceptance flag; never use it as a price value.
-    static func query(_ raw: String, locale: Locale = .current) -> Query? {
+    public static func query(_ raw: String, locale: Locale = .current) -> Query? {
         guard !raw.isEmpty, raw.utf8.count <= maximumTextLength else { return nil }
         let formatter = NumberFormatter()
         formatter.locale = locale
@@ -52,7 +52,7 @@ extension LedgerPriceSearchPolicy {
 
     /// Source limit6 adds a decimal point when absent, then one zero per round.
     /// It produces seven equal-value lexical forms, never 12 -> 120.
-    static func exactVariants(_ normalized: String) -> [String] {
+    public static func exactVariants(_ normalized: String) -> [String] {
         guard !normalized.isEmpty, normalized.utf8.count <= maximumTextLength else { return [] }
         var value = normalized.hasSuffix(".") ? String(normalized.dropLast()) : normalized
         guard !value.isEmpty else { return [] }
@@ -65,7 +65,7 @@ extension LedgerPriceSearchPolicy {
     /// A raw price is already the stored/net source price, not gross editor text.
     /// It must bind exactly to the known minor amount. Nil never gets upgraded
     /// to trustedRaw: fallback remains visibly typed as local compatibility.
-    static func resolve(context: Context, trustedRawPriceText: String?) -> ResolvedPrice? {
+    public static func resolve(context: Context, trustedRawPriceText: String?) -> ResolvedPrice? {
         guard let priceMinor = priceMinor(context) else { return nil }
         if let raw = trustedRawPriceText, parseMinor(raw) == priceMinor {
             return ResolvedPrice(text: raw, provenance: .trustedRaw)
@@ -73,7 +73,7 @@ extension LedgerPriceSearchPolicy {
         return ResolvedPrice(text: canonical(priceMinor), provenance: trustedRawPriceText == nil ? .canonicalMissingRaw : .canonicalRejectedRaw)
     }
 
-    static func resolveTransferPrincipal(_ minor: Int64) -> ResolvedPrice? {
+    public static func resolveTransferPrincipal(_ minor: Int64) -> ResolvedPrice? {
         guard minor >= 0 else { return nil }
         return ResolvedPrice(text: canonical(minor), provenance: .canonicalMissingRaw)
     }
@@ -81,7 +81,7 @@ extension LedgerPriceSearchPolicy {
     /// Prospective adapter for a host's actually captured input only. This does
     /// not observe a UI setter, infer capture provenance, or persist anything.
     /// Financial acceptance must precede this metadata-only operation.
-    static func captureInput(context: Context, rawAmountText: String) -> ResolvedPrice? {
+    public static func captureInput(context: Context, rawAmountText: String) -> ResolvedPrice? {
         guard let expected = priceMinor(context), let gross = sourceInput(rawAmountText),
               parseMinor(gross) == context.amountMinor else { return nil }
         let price: String
@@ -96,7 +96,7 @@ extension LedgerPriceSearchPolicy {
     /// Proven source ordinary writer cleanup: comma/ASCII plus/minus removed;
     /// lone dot becomes zero, ending dot removed, leading dot receives zero.
     /// This preserves lexical zeros; it is never a financial input validator.
-    static func sourceInput(_ raw: String) -> String? {
+    public static func sourceInput(_ raw: String) -> String? {
         guard !raw.isEmpty, raw.utf8.count <= maximumTextLength else { return nil }
         var value = raw.replacingOccurrences(of: ",", with: "")
             .replacingOccurrences(of: "+", with: "").replacingOccurrences(of: "-", with: "")
@@ -112,7 +112,7 @@ extension LedgerPriceSearchPolicy {
     /// otherwise NSDecimalNumber subtraction -> stringValue, with no formatter.
     /// Invalid/negative/unsupported precision is rejected here rather than
     /// emulating the source's NaN fallback outside this adapter's contract.
-    static func subtractDecimalStrings(_ lhs: String, _ rhs: String) -> String? {
+    public static func subtractDecimalStrings(_ lhs: String, _ rhs: String) -> String? {
         guard lhs.utf8.count <= maximumTextLength, rhs.utf8.count <= maximumTextLength else { return nil }
         var left = lhs.replacingOccurrences(of: ",", with: "")
         let right = rhs.replacingOccurrences(of: ",", with: "")
@@ -143,18 +143,18 @@ extension LedgerPriceSearchPolicy {
 }
 
 extension LedgerPriceSearchRepresentation {
-    static func capture(_ input: String, context: LedgerPriceSearchPolicy.Context) -> Self? {
+    public static func capture(_ input: String, context: LedgerPriceSearchPolicy.Context) -> Self? {
         guard let price = LedgerPriceSearchPolicy.captureInput(context: context, rawAmountText: input) else { return nil }
         return Self(formatVersion: 1, text: price.text, context: context)
     }
 }
 
 extension LedgerEntry {
-    var searchPriceContext: LedgerPriceSearchPolicy.Context? {
+    public var searchPriceContext: LedgerPriceSearchPolicy.Context? {
         isReimbursable ? nil : retainedSearchPriceContext
     }
 
-    var resolvedSearchPrice: LedgerPriceSearchPolicy.ResolvedPrice? {
+    public var resolvedSearchPrice: LedgerPriceSearchPolicy.ResolvedPrice? {
         if kind == .transfer, relatedLoanAccountID == nil, isRecurringOwned || originalAmountMinor != nil {
             return LedgerPriceSearchPolicy.resolveTransferPrincipal(originalAmountMinor ?? amountMinor)
         }

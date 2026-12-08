@@ -14,6 +14,7 @@ struct AccountDetailView: View {
     @State private var unbilled = false
     @State private var expanded: Set<Date> = []
     @State private var action: AccountAction?
+    @State private var showsInstallments = false
     @State private var archiveDialog = false
     @State private var restoreDialog = false
     @State private var error: String?
@@ -60,6 +61,7 @@ struct AccountDetailView: View {
             Button("恢复，继续不计入资产") { restore(include: false) }
             Button("取消", role: .cancel) {}
         }
+        .sheet(isPresented: $showsInstallments) { InstallmentsView(initialAccountID: accountID) }
         .sheet(item: $action) { selected in
             if let account, let bookAtOpening {
                 AccountActionSheet(action: selected, account: account, bookID: bookAtOpening,
@@ -92,10 +94,27 @@ struct AccountDetailView: View {
                 LabeledContent("总信用额度", value: display(account.creditLimitMinor, code: account.currencyCode))
                 LabeledContent("可用额度", value: display(store.estimatedCreditAvailableMinor(for: accountID, asOf: cutoff, options: owners),
                                                         code: account.currencyCode))
+                if let amounts = store.installmentDebtProjection(for: accountID, asOf: cutoff, options: owners) {
+                    DisclosureGroup("分期额度明细") {
+                        creditAmount("本金占额（扣除恢复后）", amounts.reservedPrincipalMinor)
+                        creditAmount("利息占额", amounts.reservedInterestMinor)
+                        creditAmount("剩余专项恢复额度", amounts.remainingRestorationMinor)
+                        creditAmount("尚未入账的提前计欠", amounts.virtualDebtMinor)
+                    }
+                }
+                if canManage, account.bookID == bookAtOpening {
+                    Button("查看消费分期") { showsInstallments = true }
+                }
                 if let due = CreditBillingCalendar().nextDueDate(account: account, asOf: Date()) {
                     LabeledContent("下次还款日", value: due.formatted(.dateTime.year().month().day()))
                 }
             }
+        }
+    }
+
+    private func creditAmount(_ label: String, _ minor: Int64) -> some View {
+        LabeledContent(label) {
+            Text(display(minor, code: "CNY")).font(.ledgerHero(17)).monospacedDigit()
         }
     }
 

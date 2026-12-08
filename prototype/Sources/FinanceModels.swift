@@ -210,7 +210,7 @@ public struct LedgerBook: Codable, Identifiable, Equatable {
     public var budgetCarrySettings: [LedgerBudgetCarrySettings]?
     public var tagGroups: [String]?
     public var tagsEnabled: Bool?
-    var savingsPlans: [LedgerSavingsPlan]?
+    public var savingsPlans: [LedgerSavingsPlan]?
     var recordAccountOrder: [UUID]?
     var managedAssetGroupOrder: [String]?
 
@@ -364,12 +364,12 @@ public struct LedgerDocument: Codable, Equatable {
     public var tags: [LedgerTag]
     public var entries: [LedgerEntry]
     public var assetGroups: [LedgerAssetGroup]? = nil
-    var installmentPlans: [LedgerInstallmentPlan]? = nil
-    var recurringPlans: [LedgerRecurringPlan]? = nil
+    public var installmentPlans: [LedgerInstallmentPlan]? = nil
+    public var recurringPlans: [LedgerRecurringPlan]? = nil
     var screenshotImportReceipts: [LedgerScreenshotImportReceipt]? = nil
     public var importHistory: [LedgerImportHistory]? = nil
 
-    init(
+    public init(
         schemaVersion: Int = Self.baseSchemaVersion,
         books: [LedgerBook],
         accounts: [LedgerAccount],
@@ -540,13 +540,13 @@ public struct LedgerDocument: Codable, Equatable {
     }
 }
 
-struct LedgerSavingsMovement: Codable, Identifiable, Equatable {
-    enum Direction: String, Codable {
+public struct LedgerSavingsMovement: Codable, Identifiable, Equatable {
+    public enum Direction: String, Codable {
         case deposit, withdrawal
 
-        var title: String { self == .deposit ? "存入" : "取出" }
+        public var title: String { self == .deposit ? "存入" : "取出" }
 
-        func applying(_ amount: Int64, to balance: Int64) -> Int64? {
+        public func applying(_ amount: Int64, to balance: Int64) -> Int64? {
             guard amount > 0, balance >= 0 else { return nil }
             switch self {
             case .deposit:
@@ -558,10 +558,17 @@ struct LedgerSavingsMovement: Codable, Identifiable, Equatable {
         }
     }
 
-    let id: UUID
-    let direction: Direction
-    let amountMinor: Int64
-    let date: Date
+    public let id: UUID
+    public let direction: Direction
+    public let amountMinor: Int64
+    public let date: Date
+
+    public init(id: UUID = UUID(), direction: Direction, amountMinor: Int64, date: Date) {
+        self.id = id
+        self.direction = direction
+        self.amountMinor = amountMinor
+        self.date = date
+    }
 }
 
 enum LedgerImportHistoryAction {
@@ -700,19 +707,29 @@ public struct LedgerScreenshotRowIdentity {
     }
 }
 
-struct LedgerSavingsPlan: Codable, Identifiable, Equatable {
-    static let schemaVersion = 28
-    static let associatedAccountSchemaVersion = 30
+public struct LedgerSavingsPlan: Codable, Identifiable, Equatable {
+    public static let schemaVersion = 28
+    public static let associatedAccountSchemaVersion = 30
 
-    let id: UUID
-    let name: String
-    let targetMinor: Int64
-    let createdAt: Date
-    var movements: [LedgerSavingsMovement] = []
+    public let id: UUID
+    public let name: String
+    public let targetMinor: Int64
+    public let createdAt: Date
+    public var movements: [LedgerSavingsMovement] = []
     // Reference only. Account changes leave historical savings movements intact.
-    var associatedAccountID: UUID? = nil
+    public var associatedAccountID: UUID? = nil
 
-    var balanceMinor: Int64? {
+    public init(id: UUID = UUID(), name: String, targetMinor: Int64, createdAt: Date,
+                movements: [LedgerSavingsMovement] = [], associatedAccountID: UUID? = nil) {
+        self.id = id
+        self.name = name
+        self.targetMinor = targetMinor
+        self.createdAt = createdAt
+        self.movements = movements
+        self.associatedAccountID = associatedAccountID
+    }
+
+    public var balanceMinor: Int64? {
         var balance: Int64 = 0
         for movement in movements {
             guard let next = movement.direction.applying(movement.amountMinor, to: balance) else { return nil }
@@ -721,7 +738,7 @@ struct LedgerSavingsPlan: Codable, Identifiable, Equatable {
         return balance
     }
 
-    static func validate(_ document: LedgerDocument) throws {
+    public static func validate(_ document: LedgerDocument) throws {
         var planIDs = Set<UUID>()
         var movementIDs = Set<UUID>()
         for book in document.books {
@@ -739,12 +756,12 @@ struct LedgerSavingsPlan: Codable, Identifiable, Equatable {
         }
     }
 
-    enum SavingsError: LocalizedError {
+    public enum SavingsError: LocalizedError {
         case unavailable, scopeChanged, unsupportedCurrency, missingName, duplicateName
         case invalidAmount, missingPlan, insufficientFunds, overflow, invalidPlan, saveFailed(String)
         case unavailableAccount, associationChanged
 
-        var errorDescription: String? {
+        public var errorDescription: String? {
             switch self {
             case .unavailable: return "本地账本暂时不可写入。"
             case .scopeChanged: return "当前账本已切换，请重新打开存钱计划。"

@@ -1,17 +1,17 @@
 import Foundation
 
-enum LedgerRecurringCategoryKind: String, Codable {
+public enum LedgerRecurringCategoryKind: String, Codable {
     case expense
     case income
     case other
 }
 
-enum LedgerRecurringEntryKind: String, Codable, CaseIterable {
+public enum LedgerRecurringEntryKind: String, Codable, CaseIterable {
     case expense
     case income
     case transfer
 
-    var categoryKind: LedgerRecurringCategoryKind {
+    public var categoryKind: LedgerRecurringCategoryKind {
         switch self {
         case .expense: return .expense
         case .income: return .income
@@ -20,13 +20,13 @@ enum LedgerRecurringEntryKind: String, Codable, CaseIterable {
     }
 }
 
-enum LedgerRecurringRule: Codable, Equatable {
+public enum LedgerRecurringRule: Codable, Equatable {
     case daily(everyDays: Int)
     case weekly(everyWeeks: Int, isoWeekdays: [Int])
     case monthly(everyMonths: Int, monthDays: [Int], includesLastDay: Bool)
 }
 
-enum LedgerRecurringAccountKind: String, Codable {
+public enum LedgerRecurringAccountKind: String, Codable {
     case cash
     case bank
     case otherAsset
@@ -34,20 +34,20 @@ enum LedgerRecurringAccountKind: String, Codable {
     case loan
     case other
 
-    var isSupportedOrdinaryAccount: Bool {
+    public var isSupportedOrdinaryAccount: Bool {
         self == .cash || self == .bank || self == .otherAsset
     }
 }
 
-struct LedgerRecurringOccurrence: Codable, Identifiable, Equatable {
-    var id: UUID
-    var sequence: Int
-    var scheduledAt: Date
-    var postedAt: Date
-    var entryID: UUID
-    var executionExchangeRate: String? = nil
+public struct LedgerRecurringOccurrence: Codable, Identifiable, Equatable {
+    public var id: UUID
+    public var sequence: Int
+    public var scheduledAt: Date
+    public var postedAt: Date
+    public var entryID: UUID
+    public var executionExchangeRate: String? = nil
 
-    init(id: UUID = UUID(), sequence: Int, scheduledAt: Date, postedAt: Date, entryID: UUID = UUID()) {
+    public init(id: UUID = UUID(), sequence: Int, scheduledAt: Date, postedAt: Date, entryID: UUID = UUID()) {
         self.id = id
         self.sequence = sequence
         self.scheduledAt = scheduledAt
@@ -56,76 +56,86 @@ struct LedgerRecurringOccurrence: Codable, Identifiable, Equatable {
     }
 }
 
-struct LedgerRecurringForeignAmount: Codable, Equatable {
-    let currencyCode: String
-    let originalMinor: Int64
-    let exchangeRate: String
+public struct LedgerRecurringForeignAmount: Codable, Equatable {
+    public let currencyCode: String
+    public let originalMinor: Int64
+    public let exchangeRate: String
 
-    func usingRate(_ rate: String?) -> Self {
+    public init(currencyCode: String, originalMinor: Int64, exchangeRate: String) {
+        self.currencyCode = currencyCode
+        self.originalMinor = originalMinor
+        self.exchangeRate = exchangeRate
+    }
+
+    public func usingRate(_ rate: String?) -> Self {
         .init(currencyCode: currencyCode, originalMinor: originalMinor, exchangeRate: rate ?? exchangeRate)
     }
 }
 
-struct LedgerRecurringTransfer: Codable, Equatable {
-    var fromAccountID: UUID?
-    var toAccountID: UUID?
-    var feeMinor: Int64 = 0
-    var feeAccountID: UUID? = nil
-    var discountMinor: Int64 = 0
-    var discountAccountID: UUID? = nil
+public struct LedgerRecurringTransfer: Codable, Equatable {
+    public var fromAccountID: UUID?
+    public var toAccountID: UUID?
+    public var feeMinor: Int64 = 0
+    public var feeAccountID: UUID? = nil
+    public var discountMinor: Int64 = 0
+    public var discountAccountID: UUID? = nil
 
-    static func postingMinor(_ nominal: Int64, foreign: LedgerRecurringForeignAmount?) -> Int64? {
-        guard let foreign, nominal != 0 else { return nominal }
-        guard let amount = LedgerCurrency.convert(nominal, rate: foreign.exchangeRate), amount > 0 else { return nil }
-        return amount
+    public init(fromAccountID: UUID?, toAccountID: UUID?, feeMinor: Int64 = 0, feeAccountID: UUID? = nil,
+                discountMinor: Int64 = 0, discountAccountID: UUID? = nil) {
+        self.fromAccountID = fromAccountID
+        self.toAccountID = toAccountID
+        self.feeMinor = feeMinor
+        self.feeAccountID = feeAccountID
+        self.discountMinor = discountMinor
+        self.discountAccountID = discountAccountID
     }
 
-    var hasExternalEndpoint: Bool { fromAccountID == nil || toAccountID == nil }
+    public var hasExternalEndpoint: Bool { fromAccountID == nil || toAccountID == nil }
 
-    func usesAccount(_ id: UUID) -> Bool {
+    public func usesAccount(_ id: UUID) -> Bool {
         fromAccountID == id || toAccountID == id || feeAccountID == id || discountAccountID == id
     }
 }
 
-struct LedgerRecurringPlan: Codable, Identifiable, Equatable {
-    var id: UUID
-    var bookID: UUID
-    var name: String
-    var kind: LedgerRecurringEntryKind
-    var accountID: UUID?
-    var categoryID: UUID?
-    var amountMinor: Int64
-    var note: String
-    var startAt: Date
-    var endDate: Date?
-    var intervalDays: Int
-    var totalOccurrences: Int
-    var isPaused: Bool
-    var timeZoneIdentifier: String
-    var createdAt: Date
-    var updatedAt: Date
-    var nextDueAt: Date?
-    var pendingOccurrenceID: UUID?
-    var occurrences: [LedgerRecurringOccurrence]
-    var rule: LedgerRecurringRule? = nil
-    var isUnlimited: Bool? = nil
-    var isReimbursable: Bool? = nil
-    var excludeFromIncomeExpense: Bool? = nil
-    var excludeFromBudget: Bool? = nil
-    var tagIDs: [UUID]? = nil
-    var foreignAmount: LedgerRecurringForeignAmount? = nil
-    var transfer: LedgerRecurringTransfer? = nil
+public struct LedgerRecurringPlan: Codable, Identifiable, Equatable {
+    public var id: UUID
+    public var bookID: UUID
+    public var name: String
+    public var kind: LedgerRecurringEntryKind
+    public var accountID: UUID?
+    public var categoryID: UUID?
+    public var amountMinor: Int64
+    public var note: String
+    public var startAt: Date
+    public var endDate: Date?
+    public var intervalDays: Int
+    public var totalOccurrences: Int
+    public var isPaused: Bool
+    public var timeZoneIdentifier: String
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var nextDueAt: Date?
+    public var pendingOccurrenceID: UUID?
+    public var occurrences: [LedgerRecurringOccurrence]
+    public var rule: LedgerRecurringRule? = nil
+    public var isUnlimited: Bool? = nil
+    public var isReimbursable: Bool? = nil
+    public var excludeFromIncomeExpense: Bool? = nil
+    public var excludeFromBudget: Bool? = nil
+    public var tagIDs: [UUID]? = nil
+    public var foreignAmount: LedgerRecurringForeignAmount? = nil
+    public var transfer: LedgerRecurringTransfer? = nil
 
-    var completedCount: Int { occurrences.count }
-    var effectiveRule: LedgerRecurringRule { rule ?? .daily(everyDays: intervalDays) }
-    var executionLimit: Int? { isUnlimited == true ? nil : totalOccurrences }
-    var remainingLimit: Int? { executionLimit.map { max(0, $0 - completedCount) } }
+    public var completedCount: Int { occurrences.count }
+    public var effectiveRule: LedgerRecurringRule { rule ?? .daily(everyDays: intervalDays) }
+    public var executionLimit: Int? { isUnlimited == true ? nil : totalOccurrences }
+    public var remainingLimit: Int? { executionLimit.map { max(0, $0 - completedCount) } }
     /// Finite compatibility value for existing consumers. Unlimited plans
     /// must use `remainingLimit` to distinguish “unlimited” from zero.
-    var remainingCount: Int { remainingLimit ?? 0 }
-    var isFinished: Bool { nextDueAt == nil || remainingLimit == 0 }
+    public var remainingCount: Int { remainingLimit ?? 0 }
+    public var isFinished: Bool { nextDueAt == nil || remainingLimit == 0 }
 
-    init(
+    public init(
         id: UUID,
         bookID: UUID,
         name: String,
@@ -184,30 +194,36 @@ struct LedgerRecurringPlan: Codable, Identifiable, Equatable {
     }
 }
 
-struct LedgerRecurringPlanDraft: Equatable {
-    var id: UUID
-    var bookID: UUID
-    var name: String
-    var kind: LedgerRecurringEntryKind
-    var accountID: UUID?
-    var categoryID: UUID?
-    var amountMinor: Int64
-    var note: String
-    var startAt: Date
-    var endDate: Date?
-    var intervalDays: Int
-    var totalOccurrences: Int
-    var timeZoneIdentifier: String
-    var rule: LedgerRecurringRule? = nil
-    var isUnlimited: Bool? = nil
-    var isReimbursable: Bool? = nil
-    var excludeFromIncomeExpense: Bool? = nil
-    var excludeFromBudget: Bool? = nil
-    var tagIDs: [UUID]? = nil
-    var foreignAmount: LedgerRecurringForeignAmount? = nil
-    var transfer: LedgerRecurringTransfer? = nil
+public struct LedgerRecurringPostingAmounts {
+    public let principal: Int64
+    public let fee: Int64
+    public let discount: Int64
+}
 
-    init(
+public struct LedgerRecurringPlanDraft: Equatable {
+    public var id: UUID
+    public var bookID: UUID
+    public var name: String
+    public var kind: LedgerRecurringEntryKind
+    public var accountID: UUID?
+    public var categoryID: UUID?
+    public var amountMinor: Int64
+    public var note: String
+    public var startAt: Date
+    public var endDate: Date?
+    public var intervalDays: Int
+    public var totalOccurrences: Int
+    public var timeZoneIdentifier: String
+    public var rule: LedgerRecurringRule? = nil
+    public var isUnlimited: Bool? = nil
+    public var isReimbursable: Bool? = nil
+    public var excludeFromIncomeExpense: Bool? = nil
+    public var excludeFromBudget: Bool? = nil
+    public var tagIDs: [UUID]? = nil
+    public var foreignAmount: LedgerRecurringForeignAmount? = nil
+    public var transfer: LedgerRecurringTransfer? = nil
+
+    public init(
         id: UUID = UUID(),
         bookID: UUID,
         name: String,
@@ -256,42 +272,91 @@ struct LedgerRecurringPlanDraft: Equatable {
 
 /// The domain receives only the account properties needed to validate a plan.
 /// It never reads an application store, ledger file, preference, or UI object.
-struct LedgerRecurringAccountSnapshot: Equatable {
-    var id: UUID
-    var bookID: UUID
-    var kind: LedgerRecurringAccountKind
-    var currencyCode: String
-    var isSharedAcrossBooks: Bool
-    var isAvailableForRecords: Bool
-}
+public struct LedgerRecurringAccountSnapshot: Equatable {
+    public var id: UUID
+    public var bookID: UUID
+    public var kind: LedgerRecurringAccountKind
+    public var currencyCode: String
+    public var isSharedAcrossBooks: Bool
+    public var isAvailableForRecords: Bool
 
-struct LedgerRecurringCategorySnapshot: Equatable {
-    var id: UUID
-    var bookID: UUID
-    var kind: LedgerRecurringCategoryKind
-    var isArchived: Bool
-}
-
-struct LedgerRecurringTagSnapshot: Equatable {
-    var id: UUID
-    var bookID: UUID
-    var isArchived: Bool
-    var sharedAcrossBooks: Bool
-
-    func isAvailable(in bookID: UUID) -> Bool {
-        self.bookID == bookID || sharedAcrossBooks
+    public init(
+        id: UUID,
+        bookID: UUID,
+        kind: LedgerRecurringAccountKind,
+        currencyCode: String,
+        isSharedAcrossBooks: Bool,
+        isAvailableForRecords: Bool
+    ) {
+        self.id = id
+        self.bookID = bookID
+        self.kind = kind
+        self.currencyCode = currencyCode
+        self.isSharedAcrossBooks = isSharedAcrossBooks
+        self.isAvailableForRecords = isAvailableForRecords
     }
 }
 
-struct LedgerRecurringContext {
-    var activeBookID: UUID
-    var bookIDs: Set<UUID>
-    var accounts: [LedgerRecurringAccountSnapshot]
-    var categories: [LedgerRecurringCategorySnapshot]
-    var tags: [LedgerRecurringTagSnapshot] = []
+public struct LedgerRecurringCategorySnapshot: Equatable {
+    public var id: UUID
+    public var bookID: UUID
+    public var kind: LedgerRecurringCategoryKind
+    public var isArchived: Bool
+
+    public init(
+        id: UUID,
+        bookID: UUID,
+        kind: LedgerRecurringCategoryKind,
+        isArchived: Bool
+    ) {
+        self.id = id
+        self.bookID = bookID
+        self.kind = kind
+        self.isArchived = isArchived
+    }
 }
 
-enum LedgerRecurringDomainError: Error, Equatable, CustomStringConvertible, LocalizedError {
+public struct LedgerRecurringTagSnapshot: Equatable {
+    public var id: UUID
+    public var bookID: UUID
+    public var isArchived: Bool
+    public var sharedAcrossBooks: Bool
+
+    public func isAvailable(in bookID: UUID) -> Bool {
+        self.bookID == bookID || sharedAcrossBooks
+    }
+
+    public init(
+        id: UUID,
+        bookID: UUID,
+        isArchived: Bool,
+        sharedAcrossBooks: Bool
+    ) {
+        self.id = id
+        self.bookID = bookID
+        self.isArchived = isArchived
+        self.sharedAcrossBooks = sharedAcrossBooks
+    }
+}
+
+public struct LedgerRecurringContext {
+    public var activeBookID: UUID
+    public var bookIDs: Set<UUID>
+    public var accounts: [LedgerRecurringAccountSnapshot]
+    public var categories: [LedgerRecurringCategorySnapshot]
+    public var tags: [LedgerRecurringTagSnapshot] = []
+
+    // The standalone schedule engine accepts only domestic plans. The ledger
+    // adapter supplies the shared currency checks when constructing a context.
+    var validateCurrency: (LedgerRecurringPlan) throws -> Void = { plan in
+        guard plan.foreignAmount == nil,
+              plan.occurrences.allSatisfy({ $0.executionExchangeRate == nil }) else {
+            throw LedgerRecurringDomainError.invalid("当前周期上下文不支持外币。")
+        }
+    }
+}
+
+public enum LedgerRecurringDomainError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case invalid(String)
     case reference(String)
     case duplicateIdentifier(String)
@@ -302,7 +367,7 @@ enum LedgerRecurringDomainError: Error, Equatable, CustomStringConvertible, Loca
     case editedAfterExecution
     case dateCalculation
 
-    var description: String {
+    public var description: String {
         switch self {
         case .invalid(let message): return message
         case .reference(let message): return message
@@ -316,34 +381,34 @@ enum LedgerRecurringDomainError: Error, Equatable, CustomStringConvertible, Loca
         }
     }
 
-    var errorDescription: String? { description }
+    public var errorDescription: String? { description }
 }
 
-struct LedgerRecurringPostResult: Equatable {
-    var plans: [LedgerRecurringPlan]
-    var occurrence: LedgerRecurringOccurrence?
-    var wasIdempotentNoOp: Bool
+public struct LedgerRecurringPostResult: Equatable {
+    public var plans: [LedgerRecurringPlan]
+    public var occurrence: LedgerRecurringOccurrence?
+    public var wasIdempotentNoOp: Bool
 }
 
-enum LedgerRecurringDomain {
+public enum LedgerRecurringDomain {
     /// Product safety bound for finite plans; unlimited plans do not use it.
-    static let maximumOccurrenceCount = 10_000
+    public static let maximumOccurrenceCount = 10_000
     /// Product bound for intervals, not an iCost limit.
-    static let maximumRuleInterval = 365
-    static let supportedCurrencyCode = "CNY"
-    static let supportedIntervalDays = 1
-    static let minimumCalendarYear = 1900
-    static let maximumCalendarYear = 2100
-    static let maximumNameLength = 60
-    static let metadataSchemaVersion = 26
-    static let incomeSchemaVersion = 31
-    static let foreignAmountSchemaVersion = 32
-    static let transferSchemaVersion = 33
-    static let externalTransferSchemaVersion = 34
-    static let foreignTransferSchemaVersion = 35
+    public static let maximumRuleInterval = 365
+    public static let supportedCurrencyCode = "CNY"
+    public static let supportedIntervalDays = 1
+    public static let minimumCalendarYear = 1900
+    public static let maximumCalendarYear = 2100
+    public static let maximumNameLength = 60
+    public static let metadataSchemaVersion = 26
+    public static let incomeSchemaVersion = 31
+    public static let foreignAmountSchemaVersion = 32
+    public static let transferSchemaVersion = 33
+    public static let externalTransferSchemaVersion = 34
+    public static let foreignTransferSchemaVersion = 35
     private static let maximumCalendarSearchDays = (maximumCalendarYear - minimumCalendarYear + 1) * 366
 
-    static func calendar(timeZoneIdentifier: String) throws -> Calendar {
+    public static func calendar(timeZoneIdentifier: String) throws -> Calendar {
         guard let timeZone = TimeZone(identifier: timeZoneIdentifier) else {
             throw LedgerRecurringDomainError.invalid("周期时区标识无效。")
         }
@@ -353,7 +418,7 @@ enum LedgerRecurringDomain {
         return value
     }
 
-    static func makePlan(
+    public static func makePlan(
         from draft: LedgerRecurringPlanDraft,
         context: LedgerRecurringContext,
         existingPlans: [LedgerRecurringPlan],
@@ -458,7 +523,7 @@ enum LedgerRecurringDomain {
         }
     }
 
-    static func validateGraph(_ plans: [LedgerRecurringPlan], context: LedgerRecurringContext) throws {
+    public static func validateGraph(_ plans: [LedgerRecurringPlan], context: LedgerRecurringContext) throws {
         try requireUnique(plans.map(\.id), label: "周期计划")
         try requireUnique(context.accounts.map(\.id), label: "账户")
         try requireUnique(context.categories.map(\.id), label: "分类")
@@ -491,6 +556,7 @@ enum LedgerRecurringDomain {
                   plan.executionLimit.map({ plan.occurrences.count <= $0 }) ?? true else {
                 throw LedgerRecurringDomainError.invalid("周期名称、金额、类型、规则或执行次数无效。")
             }
+            try context.validateCurrency(plan)
             try validatePostingReferences(plan, context: context)
             try validatePersistedTagIDs(plan.tagIDs, bookID: plan.bookID, context: context)
             try validateMetadataValues(plan)
@@ -539,13 +605,6 @@ enum LedgerRecurringDomain {
                       occurrence.postedAt <= plan.updatedAt else {
                     throw LedgerRecurringDomainError.reference("周期执行记录顺序、日期或时间不匹配。")
                 }
-                if let rate = occurrence.executionExchangeRate {
-                    guard let foreign = plan.foreignAmount,
-                          LedgerCurrency.isValidCustomRate(rate, for: foreign.currencyCode),
-                          let amount = LedgerCurrency.convert(foreign.originalMinor, rate: rate), amount > 0 else {
-                        throw LedgerRecurringDomainError.invalid("周期执行汇率或入账金额无效。")
-                    }
-                }
                 previousPostedAt = occurrence.postedAt
                 if let endDate = expectedEndDate,
                    !isSameOrEarlierDay(occurrence.scheduledAt, than: endDate, calendar: scheduleCalendar) {
@@ -578,7 +637,7 @@ enum LedgerRecurringDomain {
         }
     }
 
-    static func editUnexecutedPlan(
+    public static func editUnexecutedPlan(
         planID: UUID,
         name: String,
         amountMinor: Int64,
@@ -609,7 +668,7 @@ enum LedgerRecurringDomain {
                                          context: context, now: now)
     }
 
-    static func replaceUnexecutedPlan(
+    public static func replaceUnexecutedPlan(
         planID: UUID,
         draft: LedgerRecurringPlanDraft,
         plans: [LedgerRecurringPlan],
@@ -624,6 +683,9 @@ enum LedgerRecurringDomain {
         }
         let previous = plans[index]
         guard previous.occurrences.isEmpty else { throw LedgerRecurringDomainError.editedAfterExecution }
+        guard draft.timeZoneIdentifier == previous.timeZoneIdentifier else {
+            throw LedgerRecurringDomainError.invalid("周期时区已在创建时锁定。")
+        }
         let destination = destinationBookID ?? previous.bookID
         guard draft.id == previous.id, draft.bookID == destination else {
             throw LedgerRecurringDomainError.reference("周期计划编号或所选关联账本已变化。")
@@ -675,7 +737,7 @@ enum LedgerRecurringDomain {
         return updated
     }
 
-    static func pause(
+    public static func pause(
         planID: UUID,
         plans: [LedgerRecurringPlan],
         context: LedgerRecurringContext,
@@ -684,7 +746,7 @@ enum LedgerRecurringDomain {
         try changePauseState(planID: planID, paused: true, plans: plans, context: context, now: now)
     }
 
-    static func resume(
+    public static func resume(
         planID: UUID,
         plans: [LedgerRecurringPlan],
         context: LedgerRecurringContext,
@@ -693,14 +755,21 @@ enum LedgerRecurringDomain {
         try changePauseState(planID: planID, paused: false, plans: plans, context: context, now: now)
     }
 
-    static func isDueForAutomaticExecution(_ plan: LedgerRecurringPlan, now: Date) -> Bool {
+    public static func isOverdueForManualExecution(_ plan: LedgerRecurringPlan, now: Date) -> Bool {
+        guard !plan.isPaused, !plan.isFinished, plan.pendingOccurrenceID != nil, let due = plan.nextDueAt,
+              now.timeIntervalSinceReferenceDate.isFinite, now >= plan.updatedAt,
+              let scheduleCalendar = try? calendar(timeZoneIdentifier: plan.timeZoneIdentifier) else { return false }
+        return due < scheduleCalendar.startOfDay(for: now)
+    }
+
+    public static func isDueForAutomaticExecution(_ plan: LedgerRecurringPlan, now: Date) -> Bool {
         guard !plan.isPaused, !plan.isFinished, let due = plan.nextDueAt, plan.pendingOccurrenceID != nil,
               now.timeIntervalSinceReferenceDate.isFinite, now >= due, now >= plan.updatedAt,
               let scheduleCalendar = try? calendar(timeZoneIdentifier: plan.timeZoneIdentifier) else { return false }
         return scheduleCalendar.startOfDay(for: now) == due
     }
 
-    static func postNext(
+    public static func postNext(
         planID: UUID,
         capturedOccurrenceID: UUID,
         plans: [LedgerRecurringPlan],
@@ -1066,10 +1135,6 @@ enum LedgerRecurringDomain {
                   (transfer.discountMinor > 0) == (transfer.discountAccountID != nil) else {
                 throw LedgerRecurringDomainError.invalid("手续费或优惠金额与归属不一致，或优惠大于转账金额。")
             }
-            guard LedgerRecurringTransfer.postingMinor(transfer.feeMinor, foreign: plan.foreignAmount) != nil,
-                  LedgerRecurringTransfer.postingMinor(transfer.discountMinor, foreign: plan.foreignAmount) != nil else {
-                throw LedgerRecurringDomainError.invalid("手续费或优惠折算后超出可保存范围。")
-            }
             let accountIDs = [transfer.fromAccountID, transfer.toAccountID, transfer.feeAccountID, transfer.discountAccountID].compactMap { $0 }
             guard accountIDs.allSatisfy({ id in
                 guard let account = uniqueAccount(id, in: context.accounts) else { return false }
@@ -1118,7 +1183,7 @@ enum LedgerRecurringDomain {
         return matches.count == 1 ? matches[0] : nil
     }
 
-    static func accountAccepts(_ accountCode: String, currencyCode: String?) -> Bool {
+    public static func accountAccepts(_ accountCode: String, currencyCode: String?) -> Bool {
         accountCode == supportedCurrencyCode || accountCode == currencyCode
     }
 

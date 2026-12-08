@@ -1,14 +1,14 @@
 import Foundation
 
 extension LedgerInstallmentDomainError: LocalizedError {
-    var errorDescription: String? { description }
+    public var errorDescription: String? { description }
 }
 
 /// Adapts persisted ledger models to the isolated installment domain rules.
 /// This is the single graph-validation boundary used by load, save, backup,
 /// restore, and Store transactions.
-enum LedgerInstallmentLedger {
-    static func requiredSchemaVersion(for plan: LedgerInstallmentPlan) -> Int {
+public enum LedgerInstallmentLedger {
+    public static func requiredSchemaVersion(for plan: LedgerInstallmentPlan) -> Int {
         if plan.noteIsExplicitlyEmpty == true { return 25 }
         if LedgerInstallmentDomain.hasGLMetadata(plan) { return 24 }
         if plan.archivedAt != nil || plan.terms.contains(where: { $0.closedWithoutPostingAt != nil }) { return 23 }
@@ -29,7 +29,7 @@ enum LedgerInstallmentLedger {
     /// schema 23 readers reject non-default metadata while the row is still
     /// linked to a live plan. A detached retained-context row remains readable
     /// at schema 23 and must not force the newer version.
-    static func requiredSchemaVersion(for document: LedgerDocument) -> Int {
+    public static func requiredSchemaVersion(for document: LedgerDocument) -> Int {
         let planVersion = plans(in: document).map(requiredSchemaVersion(for:)).max() ?? 1
         let hasRetainedContext = document.entries.contains { $0.retainedInstallmentContext != nil }
         let hasNonDefaultLiveOwnerMetadata = document.entries.contains { entry in
@@ -41,11 +41,11 @@ enum LedgerInstallmentLedger {
                                     hasNonDefaultLiveOwnerMetadata ? 24 : 1))
     }
 
-    static func plans(in document: LedgerDocument) -> [LedgerInstallmentPlan] {
+    public static func plans(in document: LedgerDocument) -> [LedgerInstallmentPlan] {
         document.installmentPlans ?? []
     }
 
-    static func entrySnapshots(in document: LedgerDocument) -> [LedgerInstallmentEntrySnapshot] {
+    public static func entrySnapshots(in document: LedgerDocument) -> [LedgerInstallmentEntrySnapshot] {
         document.entries.map { entry in
             let kind: LedgerInstallmentEntryKind
             switch entry.kind {
@@ -85,7 +85,7 @@ enum LedgerInstallmentLedger {
         }
     }
 
-    static func accountSnapshots(
+    public static func accountSnapshots(
         in document: LedgerDocument,
         balances: [UUID: Int64] = [:]
     ) -> [LedgerInstallmentAccountSnapshot] {
@@ -113,9 +113,10 @@ enum LedgerInstallmentLedger {
         }
     }
 
-    static func categorySnapshots(in document: LedgerDocument) -> [LedgerInstallmentCategorySnapshot] {
+    public static func categorySnapshots(in document: LedgerDocument) -> [LedgerInstallmentCategorySnapshot] {
         document.categories.map { category in
             LedgerInstallmentCategorySnapshot(
+                isOrdinaryEntryCategory: category.isOrdinaryEntryCategory,
                 id: category.id,
                 bookID: category.bookID,
                 kind: category.kind == .expense ? .expense : (category.kind == .income ? .income : .other),
@@ -124,7 +125,7 @@ enum LedgerInstallmentLedger {
         }
     }
 
-    static func validate(_ document: LedgerDocument, calendar: Calendar = .current) throws {
+    public static func validate(_ document: LedgerDocument, calendar: Calendar = .current) throws {
         let plans = plans(in: document)
         let hasEntryMarkers = document.entries.contains {
             $0.installmentPlanID != nil || $0.installmentTermID != nil || $0.installmentComponent != nil
@@ -188,7 +189,7 @@ enum LedgerInstallmentLedger {
         }
     }
 
-    static func validationMessage(_ document: LedgerDocument, calendar: Calendar = .current) -> String? {
+    public static func validationMessage(_ document: LedgerDocument, calendar: Calendar = .current) -> String? {
         do { try validate(document, calendar: calendar); return nil }
         catch { return error.localizedDescription }
     }

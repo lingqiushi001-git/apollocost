@@ -79,17 +79,82 @@ public struct LedgerSearchFilter: Equatable {
     }
 }
 
-struct LedgerSearchRetentionSession {
-    enum SaveAction: Equatable { case unchanged, write, conflict }
+/// Persists selectors only. Keywords remain in the existing search history.
+public struct LedgerRetainedSearchFilter: Codable {
+    static let maximumBytes = 128 * 1024
+    let version: Int
+    let originBookID: UUID
+    let time: String
+    let start: Date?
+    let end: Date?
+    let minimumMinor: Int64?
+    let maximumMinor: Int64?
+    let bookIDs: [UUID]
+    let accountIDs: [UUID]
+    let categoryIDs: [UUID]
+    let tagIDs: [UUID]
+    let matchesAllTags: Bool
+    let kinds: [String]
+    let sort: String
+
+    init(filter: LedgerSearchFilter, originBookID: UUID) {
+        version = 1; self.originBookID = originBookID
+        time = filter.time.rawValue; start = filter.start; end = filter.end
+        minimumMinor = filter.minimumMinor; maximumMinor = filter.maximumMinor
+        let ordered: (Set<UUID>) -> [UUID] = { $0.sorted { $0.uuidString < $1.uuidString } }
+        bookIDs = ordered(filter.bookIDs); accountIDs = ordered(filter.accountIDs)
+        categoryIDs = ordered(filter.categoryIDs); tagIDs = ordered(filter.tagIDs)
+        matchesAllTags = filter.matchesAllTags
+        kinds = filter.kinds.map(\.rawValue).sorted(); sort = filter.sort.rawValue
+    }
+
+    func validated(in document: LedgerDocument, originBookID: UUID, showsHidden: Bool) -> LedgerSearchFilter? {
+        guard version == 1, self.originBookID == originBookID,
+              document.books.contains(where: { $0.id == originBookID && !$0.isArchived }),
+              let time = LedgerSearchTime(rawValue: time), let sort = LedgerSearchSort(rawValue: sort),
+              kinds.allSatisfy({ EntryKind(rawValue: $0).map(EntryKind.recordableCases.contains) == true }),
+              Set(bookIDs).isSubset(of: Set(document.books.filter { !$0.isArchived }.map(\.id))),
+              Set(accountIDs).isSubset(of: Set(document.accounts.filter { !$0.isArchived && (showsHidden || !$0.isHidden) }.map(\.id))),
+              Set(categoryIDs).isSubset(of: Set(document.categories.filter { !$0.isArchived }.map(\.id))),
+              Set(tagIDs).isSubset(of: Set(document.tags.filter { $0.isArchived != true }.map(\.id))) else { return nil }
+        // Reject malformed dates before Calendar gets them, and require both custom endpoints.
+        guard [start, end].compactMap({ $0 }).allSatisfy({
+            $0.timeIntervalSince1970.isFinite && (-62_135_596_800...253_402_300_799).contains($0.timeIntervalSince1970)
+        }), time != .custom || (start != nil && end != nil) else { return nil }
+        let filter = LedgerSearchFilter(time: time, start: start, end: end,
+            minimumMinor: minimumMinor, maximumMinor: maximumMinor,
+            bookIDs: Set(bookIDs), accountIDs: Set(accountIDs), categoryIDs: Set(categoryIDs),
+            tagIDs: Set(tagIDs), matchesAllTags: matchesAllTags,
+            kinds: Set(kinds.compactMap(EntryKind.init(rawValue:))), sort: sort)
+        return filter.validationMessage == nil ? filter : nil
+    }
+
+    public static func restore(_ data: Data, in document: LedgerDocument, originBookID: UUID, showsHidden: Bool) -> LedgerSearchFilter? {
+        guard data.count <= maximumBytes, let saved = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+        return saved.validated(in: document, originBookID: originBookID, showsHidden: showsHidden)
+    }
+
+    public static func encode(_ filter: LedgerSearchFilter, in document: LedgerDocument, originBookID: UUID, showsHidden: Bool) -> Data? {
+        guard filter.entryIDs == nil, filter.entryIdentities == nil else { return nil }
+        let saved = Self(filter: filter, originBookID: originBookID)
+        guard saved.validated(in: document, originBookID: originBookID, showsHidden: showsHidden) != nil else { return nil }
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(saved), data.count <= maximumBytes else { return nil }
+        return data
+    }
+}
+
+public struct LedgerSearchRetentionSession {
+    public enum SaveAction: Equatable { case unchanged, write, conflict }
 
     private var resolvedData: Data?
     private var pending: (encoded: Data, previousData: Data?)?
 
-    init(initial data: Data? = nil) {
+    public init(initial data: Data? = nil) {
         resolvedData = data
     }
 
-    mutating func prepareSave(_ encoded: Data, stored: Data?) -> SaveAction {
+    public mutating func prepareSave(_ encoded: Data, stored: Data?) -> SaveAction {
         if encoded == resolvedData || encoded == stored {
             resolve(encoded)
             return .unchanged
@@ -101,13 +166,15 @@ struct LedgerSearchRetentionSession {
         return .write
     }
 
-    mutating func resolve(_ encoded: Data) {
+    public mutating func resolve(_ encoded: Data) {
         resolvedData = encoded
         pending = nil
     }
 }
 
 public struct LedgerSearchSummary {
+    public init() {}
+
     public var expense: Int64 = 0
     public var income: Int64 = 0
     public var excludedExpense: Int64 = 0
@@ -121,11 +188,33 @@ public struct LedgerSearchSummary {
     public var pendingReimbursement: Int64 = 0
     public var reimbursed: Int64 = 0
     public var reimbursementIncome: Int64 = 0
+
+    public func expenseTotal(includingExcluded: Bool) -> Int64? {
+        guard includingExcluded else { return expense }
+        let (total, overflow) = expense.addingReportingOverflow(excludedExpense)
+        return overflow ? nil : total
+    }
+
+    public func incomeTotal(includingExcluded: Bool) -> Int64? {
+        guard includingExcluded else { return income }
+        let (total, overflow) = income.addingReportingOverflow(excludedIncome)
+        return overflow ? nil : total
+    }
+
+    public var balanceMinor: Int64? {
+        let (balance, overflow) = income.subtractingReportingOverflow(expense)
+        return overflow ? nil : balance
+    }
 }
 
 public struct LedgerSearchResultRow: Identifiable {
     public let entry: LedgerEntry
     public let refundIncomeAmount: Int64?
+    public init(entry: LedgerEntry, refundIncomeAmount: Int64? = nil) {
+        self.entry = entry
+        self.refundIncomeAmount = refundIncomeAmount
+    }
+
     public var identity: LedgerSearchEntryIdentity { LedgerSearchEntryIdentity(entry) }
     public var id: String {
         [identity.bookID?.uuidString ?? "", identity.entryID.uuidString,
@@ -138,7 +227,7 @@ public struct LedgerSearchBatchSelection {
     private let records: [UUID: LedgerEntry]
     private let includesRelated: Bool
 
-    var count: Int { identities.count }
+    public var count: Int { identities.count }
 
     public init?(identities: Set<LedgerSearchEntryIdentity>, activeBookID: UUID?, entries: [LedgerEntry], includesRelated: Bool) {
         guard let ids = LedgerSearchEngine.batchWriteIDs(identities, activeBookID: activeBookID), !ids.isEmpty else { return nil }
