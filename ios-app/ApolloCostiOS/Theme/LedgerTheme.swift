@@ -1,6 +1,21 @@
 import ApolloCostCore
 import SwiftUI
 
+enum LedgerAppearanceMode: String, CaseIterable, Identifiable {
+    case system = "跟随系统"
+    case light = "浅色模式"
+    case dark = "深色模式"
+
+    var id: Self { self }
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
 enum LedgerPalette: String, CaseIterable, Identifiable {
     case celadon, cobalt, warmtea, graphite
     var id: Self { self }
@@ -37,6 +52,8 @@ struct LedgerTheme {
     let palette: LedgerPalette
     let dark: Bool
     let mode: LedgerColorMode
+    var appearance = LedgerAppearanceOptions()
+    var numberFonts = LedgerNumberFontOptions()
 
     private struct Surface {
         let background, card, soft, accent, accentText, accentForeground, hairline: UInt32
@@ -98,6 +115,10 @@ struct LedgerTheme {
         case .balanceAdjustment: muted
         }
     }
+
+    func billAmountColor(for kind: EntryKind) -> Color {
+        appearance.colorsBillAmounts ? color(for: kind) : text
+    }
 }
 
 private enum LedgerThemeKey: EnvironmentKey {
@@ -112,7 +133,25 @@ extension EnvironmentValues {
 }
 
 extension Font {
-    static func ledgerHero(_ size: CGFloat) -> Font { .custom("ICDIN-Bold", size: size, relativeTo: .title) }
+    // Font factories have no SwiftUI environment. The presentation modifier keeps
+    // this app's legacy callers in sync with the selected ledger preference.
+    static func ledgerHero(_ size: CGFloat) -> Font {
+        LedgerNumberFontOptions(selectedID: UserDefaults.standard.string(forKey: LedgerPresentationPreferences.fontKey))
+            .titleFont(dinSize: size)
+    }
+}
+
+private struct LedgerHero: ViewModifier {
+    @Environment(\.ledgerNumberFonts) private var fonts
+    @ScaledMetric(relativeTo: .body) private var offsetScale: CGFloat = 1
+    let size: CGFloat
+    let currency: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .font(currency ? fonts.currencyFont(dinSize: size) : fonts.titleFont(dinSize: size))
+            .baselineOffset((currency ? fonts.currencyOffset(dinSize: size) : fonts.titleOffset(dinSize: size)) * offsetScale)
+    }
 }
 
 private struct LedgerCard: ViewModifier {
@@ -126,6 +165,74 @@ private struct LedgerCard: ViewModifier {
 
 extension View {
     func ledgerCard(radius: CGFloat = 18) -> some View { modifier(LedgerCard(radius: radius)) }
+
+    func ledgerHero(_ size: CGFloat, currency: Bool = false) -> some View {
+        modifier(LedgerHero(size: size, currency: currency))
+    }
+
+    /// Apply at the root where the ledger store is available.
+    func ledgerPresentationPreferences(store: LedgerStore) -> some View {
+        modifier(LedgerPresentationPreferences(store: store))
+    }
+}
+
+private struct LedgerPresentationPreferences: ViewModifier {
+    static let fontKey = "ios.recordNumberFontID"
+
+    @ObservedObject var store: LedgerStore
+    @Environment(\.colorScheme) private var systemScheme
+    @AppStorage("ios.palette") private var palette = LedgerPalette.celadon
+    @AppStorage("ios.dark") private var legacyDark = false
+    @AppStorage("ios.semantic") private var legacyMode = LedgerColorMode.redExpense
+    @AppStorage(LedgerPresentationPreferences.fontKey) private var mirroredFontID = "ICDIN-Bold"
+    @State private var iconAppearance = LedgerSystemIconAppearance()
+
+    func body(content: Content) -> some View {
+        let values = store.recordPreferencesSnapshot
+        let scheme = values.appearance.flatMap(LedgerAppearanceMode.init(rawValue:))?.colorScheme
+        let effectiveScheme = values.appearance == nil && legacyDark ? .dark : scheme
+        let dark = (effectiveScheme ?? systemScheme) == .dark
+        let mode = values.incomeExpenseColorMode.flatMap(LedgerColorMode.init(rawValue:)) ?? legacyMode
+        let appearance = LedgerAppearanceOptions(incomeExpenseColorMode: mode.rawValue,
+                                                 colorsBillAmounts: values.colorsBillAmounts ?? true,
+                                                 categoryStatisticsIconColorMode: values.categoryStatisticsIconColorMode ?? 0)
+        let fonts = LedgerNumberFontOptions(selectedID: values.recordNumberFontID)
+        let language = LedgerInterfaceLanguage(preference: values.interfaceLanguage)
+            .resolved(preferredLanguages: Locale.preferredLanguages)
+        let theme = LedgerTheme(palette: palette, dark: dark, mode: mode, appearance: appearance,
+                                numberFonts: .init(selectedID: mirroredFontID))
+        content
+            .preferredColorScheme(effectiveScheme)
+            .environment(\.ledgerTheme, theme)
+            .environment(\.ledgerAppearance, appearance)
+            .environment(\.ledgerNumberFonts, fonts)
+            .environment(\.ledgerSystemIcons, iconAppearance)
+            .environment(\.ledgerMoneyDisplay, values.moneyDisplay)
+            .environment(\.locale, Locale(identifier: language.rawValue))
+            .foregroundStyle(theme.text)
+            .tint(theme.accentText)
+            .onChange(of: fonts.selectedID, initial: true) { _, current in
+                if mirroredFontID != current { mirroredFontID = current }
+            }
+            .onChange(of: values, initial: true) { _, current in
+                AssetSettingsView.syncLegacyDefaults(current)
+                iconAppearance = LedgerSystemIconAppearance(storage: store.preferences, style: current.systemIconStyle)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .ledgerLocalPreferenceStorageChanged,
+                                                              object: store.preferences).receive(on: RunLoop.main)) { _ in
+                let current = store.recordPreferencesSnapshot
+                let updated = LedgerSystemIconAppearance(storage: store.preferences, style: current.systemIconStyle)
+                if iconAppearance != updated { iconAppearance = updated }
+            }
+    }
+}
+
+extension LedgerLocalPreferenceSnapshot.RecordValues {
+    var moneyDisplay: LedgerMoneyDisplayOptions {
+        .init(minimumFractionDigits: minimumMoneyFractionDigits ?? 2,
+              usesGroupingSeparator: groupsMoneyDigits ?? true,
+              showsDirectionSigns: showsMoneyDirections ?? true)
+    }
 }
 
 /// Apply the selected neutral surface to the rows, including rows produced by a Section.

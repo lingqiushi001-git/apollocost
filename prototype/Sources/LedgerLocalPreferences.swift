@@ -32,7 +32,7 @@ public enum LedgerSystemIconSpec {
 
         public var title: String { self == .line ? "线性" : "浅底彩色" }
     }
-    static let maximumImageBytes = 8 * 1024 * 1024
+    public static let maximumImageBytes = 8 * 1024 * 1024
     static let maximumImagesTotalBytes = 16 * 1024 * 1024
     static let maximumImageSide = 4_096
 
@@ -56,11 +56,11 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
     static let maximumSearchHistoryItemCharacters = 512
     static let maximumEncodedBytes = 24 * 1024 * 1024
 
-    static let visibleOptionTitles: Set<String> = ["账户", "标签", "手续费", "优惠", "报销", "图片"]
+    public static let visibleOptionTitles: Set<String> = ["账户", "标签", "手续费", "优惠", "报销", "图片"]
     static let deletePositions: Set<String> = ["键盘右下", "键盘左下", "键盘右上"]
     public static let recordPreferencesKey = "ApolloCost.recordPreferences.v1"
-    static let systemIconColorsKey = "ApolloCost.systemIconColors.v1"
-    static let systemIconImagesKey = "ApolloCost.systemIconImages.v1"
+    public static let systemIconColorsKey = "ApolloCost.systemIconColors.v1"
+    public static let systemIconImagesKey = "ApolloCost.systemIconImages.v1"
     public static let activeBookIDKey = "ApolloCost.activeBookID"
     static let automaticRecurringExecutionKey = "ApolloCost.automaticRecurringExecution.v1"
     static let showsHiddenAccountsAndBillsKey = "ApolloCost.showsHiddenAccountsAndBills"
@@ -653,14 +653,14 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-enum LedgerInterfaceLanguage: String, CaseIterable {
+public enum LedgerInterfaceLanguage: String, CaseIterable {
     case system, simplifiedChinese = "zh-Hans", english = "en"
 
-    init(preference: String?) {
+    public init(preference: String?) {
         self = preference.flatMap(Self.init(rawValue:)) ?? .system
     }
 
-    var title: String {
+    public var title: String {
         switch self {
         case .system: return "跟随系统"
         case .simplifiedChinese: return "简体中文"
@@ -668,20 +668,20 @@ enum LedgerInterfaceLanguage: String, CaseIterable {
         }
     }
 
-    func resolved(preferredLanguages: [String]) -> Self {
+    public func resolved(preferredLanguages: [String]) -> Self {
         guard self == .system else { return self }
         let firstCode = preferredLanguages.first?.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first
         return firstCode == "en" ? .english : .simplifiedChinese
     }
 }
 
-enum LedgerForegroundReminder {
-    static func dayKey(at date: Date, calendar: Calendar = .current) -> Int {
+public enum LedgerForegroundReminder {
+    public static func dayKey(at date: Date, calendar: Calendar = .current) -> Int {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return (parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
     }
 
-    static func isDue(minute: Int?, dismissedDay: Int?, skipAfterEntry: Bool,
+    public static func isDue(minute: Int?, dismissedDay: Int?, skipAfterEntry: Bool,
                       entryDates: [Date], now: Date, calendar: Calendar = .current) -> Bool {
         guard let minute, (0..<1440).contains(minute), dismissedDay != dayKey(at: now, calendar: calendar),
               let due = calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: now),

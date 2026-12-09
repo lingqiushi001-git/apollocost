@@ -42,7 +42,7 @@ enum LedgerBackupGroupOrderError: LocalizedError, Equatable {
 }
 
 public enum LedgerBackupGroupOrderCodec {
-    static let maximumBytes = 256 * 1024
+    public static let maximumBytes = 256 * 1024
 
     /// Matches the existing Store's isValid predicate. Byte limits are applied
     /// to the actual input/output in decode/encode, not a hypothetical re-encoding.

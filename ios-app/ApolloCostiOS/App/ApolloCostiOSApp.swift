@@ -1,25 +1,24 @@
 import ApolloCostCore
 import SwiftUI
+import UIKit
 
 @main
 struct ApolloCostiOSApp: App {
     var body: some Scene {
-        WindowGroup { LedgerLaunchView().environment(\.locale, Locale(identifier: "zh_CN")) }
+        WindowGroup { LedgerLaunchView() }
     }
 }
 
 private struct LedgerLaunchView: View {
+    @StateObject private var externalURLs = ExternalEntryURLCoordinator()
     @State private var controller: AppLedgerController?
     @State private var errorText: String?
-    @AppStorage("ios.palette") private var palette = LedgerPalette.celadon
-    @AppStorage("ios.dark") private var dark = false
-    @AppStorage("ios.semantic") private var mode = LedgerColorMode.redExpense
+    @State private var linkMessage: String?
 
     var body: some View {
-        let theme = LedgerTheme(palette: palette, dark: dark, mode: mode)
         Group {
             if let controller {
-                LedgerRootView().environmentObject(controller)
+                LedgerSessionView(controller: controller, externalURLs: externalURLs, linkMessage: $linkMessage)
             } else if let errorText {
                 ContentUnavailableView {
                     Label("无法打开本地账本", systemImage: "externaldrive.badge.exclamationmark")
@@ -32,10 +31,13 @@ private struct LedgerLaunchView: View {
                 ProgressView("正在打开账本").task { openLedger() }
             }
         }
-        .environment(\.ledgerTheme, theme)
-        .preferredColorScheme(dark ? .dark : .light)
-        .foregroundStyle(theme.text)
-        .tint(theme.accentText)
+        .onOpenURL { url in
+            if controller?.isViewingRestoredCopy == true {
+                linkMessage = AppLedgerController.restoredCopyLinkMessage
+                return
+            }
+            externalURLs.receive(url, expectedScheme: "apollocost")
+        }
     }
 
     private func openLedger() {
@@ -49,15 +51,15 @@ private struct LedgerLaunchView: View {
     }
 }
 
-private enum LedgerTab: String, CaseIterable {
-    case ledger = "账本", stats = "统计", assets = "资产", settings = "我的"
-    var icon: String {
-        switch self {
-        case .ledger: "book.closed"
-        case .stats: "chart.bar.xaxis"
-        case .assets: "wallet.bifold"
-        case .settings: "person.crop.circle"
-        }
+private struct LedgerSessionView: View {
+    @ObservedObject var controller: AppLedgerController
+    let externalURLs: ExternalEntryURLCoordinator
+    @Binding var linkMessage: String?
+
+    var body: some View {
+        LedgerRootView(externalURLs: externalURLs, linkMessage: $linkMessage)
+            .environmentObject(controller)
+            .ledgerPresentationPreferences(store: controller.store)
     }
 }
 
@@ -65,58 +67,224 @@ private struct LedgerRootView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.ledgerTheme) private var theme
-    @AppStorage(AssetPreferences.enabledKey) private var assetsEnabled = true
-    @State private var tab = LedgerTab.ledger
+    @Environment(\.locale) private var locale
+    @AppStorage(AssetPreferences.enabledKey) private var legacyAssetsEnabled = true
+    @ObservedObject var externalURLs: ExternalEntryURLCoordinator
+    @Binding var linkMessage: String?
+    @State private var selection: LedgerMainNavigationRole = .book
+    @State private var showsSettings = false
+    @State private var showsSavings = false
     @State private var assistant = false
+    @State private var recorder: LedgerRecordPresentation?
+    @State private var recorderIsPresented = false
+    @State private var receivedLinkOnActivation = false
+    @State private var hasCompletedLaunch = false
+    @State private var needsActivation = true
+    @State private var ownerID = UUID()
 
-    private var showsAssets: Bool {
-        LedgerAssetsUIPolicy.showsAssetsNavigation(assetsEnabled: assetsEnabled)
+    private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { controller.store.recordPreferencesSnapshot }
+    private var assetsEnabled: Bool { preferences.assetsEnabled ?? legacyAssetsEnabled }
+    private var orderedRoles: [LedgerMainNavigationRole] {
+        LedgerMainNavigationOrder.visible(preferences.mainNavigationOrder, assetsEnabled: assetsEnabled,
+            savingsEnabled: preferences.savingsEnabled == true,
+            recordEntryInNavigation: preferences.recordEntryInNavigation == true)
     }
 
     var body: some View {
         Group {
-            switch tab {
-            case .ledger: LedgerHomeView()
-            case .stats: StatsView()
-            case .assets: AssetsView()
-            case .settings: SettingsView(onReturnToLedger: { tab = .ledger })
+            if controller.isViewingRestoredCopy {
+                RestoredLedgerPreview()
+            } else if showsSettings {
+                SettingsView(onReturnToLedger: showLedger)
+            } else {
+                switch selection {
+                case .trend: StatsView()
+                case .asset: AssetsView()
+                default: LedgerHomeView(onRecord: openOrdinaryDraft)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.background.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 6) {
+                if controller.isViewingRestoredCopy { restoredCopyBanner }
+                if let linkMessage {
+                    HStack(alignment: .top) {
+                        Label(linkMessage, systemImage: "info.circle")
+                            .font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityAddTraits(.updatesFrequently)
+                        Button("关闭", systemImage: "xmark") { self.linkMessage = nil }.labelStyle(.iconOnly)
+                    }
+                    .padding(12).background(theme.card, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 16)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !controller.isViewingRestoredCopy { dock }
+        }
+        .sheet(isPresented: $showsSavings) { SavingsView() }
         .fullScreenCover(isPresented: $assistant) { AssistantPreview() }
+        .fullScreenCover(item: $recorder, onDismiss: {
+            externalURLs.finishPending(ownerID: ownerID)
+            recorderIsPresented = false
+        }) { QuickRecordSheet(presentation: $0) }
+        .onChange(of: externalURLs.delivery?.id, initial: true) { _, _ in
+            if scenePhase == .active { consumeExternalURLs() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                needsActivation = true
+                receivedLinkOnActivation = false
+            }
+        }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
+            consumeExternalURLs()
+            // Launch URL delivery and UIKit activation may arrive in either order.
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            if needsActivation {
+                needsActivation = false
+                let firstLaunch = !hasCompletedLaunch
+                hasCompletedLaunch = true
+                if !receivedLinkOnActivation, preferences.launchIntoEntry == true,
+                   firstLaunch || preferences.quickEntryMode == .foreground {
+                    openOrdinaryDraft()
+                }
+            }
+        }
+        .task(id: controller.ledgerURL) {
+            guard !controller.isViewingRestoredCopy else {
+                if externalURLs.delivery != nil { consumeExternalURLs() }
+                return
+            }
             while !Task.isCancelled {
-                controller.store.runDueRecurringPlans(now: Date())
+                runRecurringIfActive()
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
             }
         }
-        .onChange(of: controller.store.activeBookID) { _, _ in
-            if scenePhase == .active { controller.store.runDueRecurringPlans(now: Date()) }
-        }
-        .onChange(of: showsAssets) { _, enabled in
-            if !enabled, tab == .assets { tab = .ledger }
+        .onChange(of: scenePhase) { _, _ in runRecurringIfActive() }
+        .onChange(of: controller.store.activeBookID) { _, _ in runRecurringIfActive() }
+        .onChange(of: assetsEnabled) { _, enabled in
+            if !enabled, selection == .asset { selection = .book }
         }
     }
 
+    private func runRecurringIfActive() {
+        guard scenePhase == .active, !controller.isViewingRestoredCopy else { return }
+        controller.store.runDueRecurringPlans(now: Date())
+    }
+
+    private var canPresentDraft: Bool {
+        guard !recorderIsPresented, !assistant, !showsSavings else { return false }
+        // Secondary editors, templates and detail covers all present over this window.
+        return !UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .contains { !$0.isHidden && $0.rootViewController?.presentedViewController != nil }
+    }
+
+    private func openOrdinaryDraft() {
+        guard canPresentDraft, externalURLs.delivery == nil,
+              controller.canWrite(bookID: controller.store.activeBookID) else { return }
+        recorderIsPresented = true
+        recorder = .init(draft: controller.store.makeDraft(kind: .expense),
+            assetSession: .init(assetsEnabledAtOpening: assetsEnabled, isOrdinaryNew: true))
+    }
+
+    private func consumeExternalURLs() {
+        while let next = externalURLs.delivery,
+              let delivery = externalURLs.claim(next.id, ownerID: ownerID) {
+            receivedLinkOnActivation = true
+            defer { externalURLs.finishDelivery(delivery.id, ownerID: ownerID) }
+            do {
+                guard !controller.isViewingRestoredCopy else {
+                    linkMessage = AppLedgerController.restoredCopyLinkMessage
+                    continue
+                }
+                let request = try LedgerExternalEntryRequest.parse(delivery.url.absoluteString,
+                    expectedScheme: delivery.expectedScheme)
+                switch externalURLs.pendingDisposition(for: request) {
+                case .identical: continue
+                case .sameIDDifferentPayload:
+                    linkMessage = "同一请求编号的内容不同。当前草稿已保留。"
+                    continue
+                case .anotherRequest:
+                    linkMessage = "当前已有外链草稿。请先保存或关闭草稿，再打开新链接。"
+                    continue
+                case .available: break
+                }
+                guard canPresentDraft else {
+                    linkMessage = "当前已有页面或草稿打开。请先关闭，再重新打开记账链接。"
+                    continue
+                }
+                let draft = try controller.prepareExternalDraft(request)
+                guard externalURLs.beginPending(request, ownerID: ownerID) else { continue }
+                controller.markExternalDraftOpened(request)
+                linkMessage = nil
+                recorderIsPresented = true
+                recorder = .init(draft: draft, usesOrdinaryPreferences: false, isExternalConfirmation: true)
+            } catch {
+                linkMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func showLedger() {
+        selection = .book
+        showsSettings = false
+    }
+
+    private var restoredCopyBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(localized("正在查看恢复副本", "Viewing a restored copy"), systemImage: "lock.shield").font(.headline)
+            Text(localized("只读安全模式 / 周期自动执行已关闭", "Read-only safe mode · Recurring automation is off"))
+                .font(.footnote)
+            Button(localized("返回主账本", "Return to primary ledger")) {
+                do {
+                    try controller.returnToPrimaryLedger()
+                    showLedger()
+                    linkMessage = nil
+                } catch {
+                    linkMessage = error.localizedDescription
+                }
+            }.buttonStyle(.bordered)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12).background(theme.soft, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 16).padding(.vertical, 4)
+    }
+
     private var dock: some View {
-        HStack(spacing: 10) {
+        let primary = orderedRoles.prefix(3)
+        let overflow = orderedRoles.dropFirst(3)
+        let settingsTitle = localized("我的", "Settings")
+        return HStack(spacing: 10) {
             HStack(spacing: 0) {
-                ForEach(LedgerTab.allCases.filter { $0 != .assets || showsAssets }, id: \.self) { item in
-                    Button {
-                        tab = item
-                    } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: item.icon).font(.system(size: 19, weight: .medium))
-                            Text(item.rawValue).font(.caption2.weight(.semibold))
+                ForEach(primary) { role in
+                    let selected = !showsSettings && selection == role
+                    Button { activate(role) } label: {
+                        dockLabel(title(role), icon: icon(role), selected: selected)
+                    }.accessibilityAddTraits(selected ? .isSelected : [])
+                }
+                if overflow.isEmpty {
+                    Button { showsSettings = true } label: {
+                        dockLabel(settingsTitle, icon: "person.crop.circle", selected: showsSettings)
+                    }.accessibilityAddTraits(showsSettings ? .isSelected : [])
+                } else {
+                    let selected = !showsSettings && overflow.contains(selection)
+                    Menu {
+                        ForEach(overflow) { role in
+                            Button(title(role), systemImage: icon(role)) { activate(role) }
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .foregroundStyle(item == tab ? theme.accentText : theme.muted)
-                        .background(item == tab ? theme.accent.opacity(theme.dark ? 0.20 : 0.13) : .clear, in: Capsule())
-                        .contentShape(Capsule())
-                    }.accessibilityAddTraits(item == tab ? .isSelected : [])
+                        Button(settingsTitle, systemImage: "person.crop.circle") { showsSettings = true }
+                    } label: {
+                        dockLabel(showsSettings ? settingsTitle : selected ? title(selection) : localized("更多", "More"),
+                                  icon: showsSettings ? "person.crop.circle" : selected ? icon(selection) : "ellipsis",
+                                  selected: showsSettings || selected)
+                    }
+                    .accessibilityAddTraits(showsSettings || selected ? .isSelected : [])
                 }
             }.padding(4).frame(height: 60)
                 .background(.ultraThinMaterial, in: Capsule())
@@ -129,8 +297,95 @@ private struct LedgerRootView: View {
                     .background(.ultraThinMaterial, in: Circle())
                     .overlay(Circle().strokeBorder(.white.opacity(theme.dark ? 0.14 : 0.8)))
                     .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
-            }.accessibilityLabel("AI 财务助手")
+            }.accessibilityLabel(localized("AI 财务助手", "AI financial assistant"))
         }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 5)
+    }
+
+    private func dockLabel(_ title: String, icon: String, selected: Bool) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 19, weight: .medium))
+            Text(title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(selected ? theme.accentText : theme.muted)
+        .background(selected ? theme.accent.opacity(theme.dark ? 0.20 : 0.13) : .clear, in: Capsule())
+        .contentShape(Capsule())
+    }
+
+    private func activate(_ role: LedgerMainNavigationRole) {
+        switch role {
+        case .add: openOrdinaryDraft()
+        case .saving: showsSavings = true
+        default:
+            selection = role
+            showsSettings = false
+        }
+    }
+
+    private func title(_ role: LedgerMainNavigationRole) -> String {
+        switch role {
+        case .book: localized("账本", "Ledger")
+        case .trend: localized("统计", "Statistics")
+        case .asset: localized("资产", "Assets")
+        case .saving: localized("存钱", "Savings")
+        case .add: localized("记一笔", "Record")
+        }
+    }
+
+    private func icon(_ role: LedgerMainNavigationRole) -> String {
+        switch role {
+        case .book: "book.closed"
+        case .trend: "chart.bar.xaxis"
+        case .asset: "wallet.bifold"
+        case .saving: "yensign.circle"
+        case .add: "plus.circle"
+        }
+    }
+
+    private func localized(_ chinese: String, _ english: String) -> String {
+        ledgerLocalized(locale, chinese, english)
+    }
+}
+
+private struct RestoredLedgerPreview: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.ledgerTheme) private var theme
+    @State private var bookID: UUID?
+
+    var body: some View {
+        let document = controller.store.searchDocument
+        let selectedBookID = bookID ?? controller.store.activeBookID
+        let books = document.books
+        let accounts = document.accounts.filter { $0.bookID == selectedBookID }
+        let entries = document.entries.filter { $0.bookID == selectedBookID }.sorted { $0.date > $1.date }
+        LedgerForm {
+            if !books.isEmpty {
+                Picker("账本", selection: Binding(get: { selectedBookID }, set: { bookID = $0 })) {
+                    ForEach(books) { Text($0.name).tag(Optional($0.id)) }
+                }
+            }
+            if !accounts.isEmpty {
+                Section("账户") {
+                    ForEach(accounts) { Label($0.name, systemImage: "wallet.bifold") }
+                }
+            }
+            Section("流水") {
+                if entries.isEmpty { Text("此账本暂无流水").foregroundStyle(theme.muted) }
+                ForEach(entries) { entry in
+                    LabeledContent {
+                        Text(Money.inputString(entry.amountMinor)).monospacedDigit()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(entry.category.isEmpty ? entry.kind.title : entry.category)
+                            if !entry.note.isEmpty { Text(entry.note) }
+                            Text(entry.date.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption).foregroundStyle(theme.muted)
+                        }
+                    }
+                }
+            }
+        }
+        .onChange(of: controller.ledgerURL) { _, _ in bookID = nil }
     }
 }
 

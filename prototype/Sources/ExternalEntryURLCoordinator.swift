@@ -1,21 +1,21 @@
 import Foundation
 import Combine
 
-struct ExternalEntryURLDelivery: Identifiable, Equatable {
-    let id: UUID
-    let url: URL
-    let expectedScheme: String
+public struct ExternalEntryURLDelivery: Identifiable, Equatable {
+    public let id: UUID
+    public let url: URL
+    public let expectedScheme: String
 }
 
-@MainActor final class ExternalEntryURLCoordinator: ObservableObject {
-    enum PendingRequestDisposition: Equatable {
+@MainActor public final class ExternalEntryURLCoordinator: ObservableObject {
+    public enum PendingRequestDisposition: Equatable {
         case available
         case identical
         case sameIDDifferentPayload
         case anotherRequest
     }
 
-    @Published private(set) var delivery: ExternalEntryURLDelivery?
+    @Published public private(set) var delivery: ExternalEntryURLDelivery?
     @Published private(set) var pendingRequest: LedgerExternalEntryRequest?
     @Published private(set) var localSheetOwners: Set<UUID> = []
     private var deliveryOwnerID: UUID?
@@ -25,7 +25,9 @@ struct ExternalEntryURLDelivery: Identifiable, Equatable {
     private var lastReceivedAt = Date.distantPast
     var queuedDeliveryCount: Int { queuedDeliveries.count }
 
-    func receive(_ url: URL, expectedScheme: String) {
+    public init() {}
+
+    public func receive(_ url: URL, expectedScheme: String) {
         let raw = url.absoluteString
         let now = Date()
         // SwiftUI may deliver one open event to more than one WindowGroup window.
@@ -43,28 +45,28 @@ struct ExternalEntryURLDelivery: Identifiable, Equatable {
         }
     }
 
-    func claim(_ deliveryID: UUID, ownerID: UUID) -> ExternalEntryURLDelivery? {
+    public func claim(_ deliveryID: UUID, ownerID: UUID) -> ExternalEntryURLDelivery? {
         guard let delivery, delivery.id == deliveryID else { return nil }
         if let deliveryOwnerID, deliveryOwnerID != ownerID { return nil }
         deliveryOwnerID = ownerID
         return delivery
     }
 
-    func finishDelivery(_ deliveryID: UUID, ownerID: UUID) {
+    public func finishDelivery(_ deliveryID: UUID, ownerID: UUID) {
         guard delivery?.id == deliveryID, deliveryOwnerID == ownerID else { return }
         deliveryOwnerID = nil
         delivery = queuedDeliveries.isEmpty ? nil : queuedDeliveries.removeFirst()
     }
 
     @discardableResult
-    func beginPending(_ request: LedgerExternalEntryRequest, ownerID: UUID) -> Bool {
+    public func beginPending(_ request: LedgerExternalEntryRequest, ownerID: UUID) -> Bool {
         guard pendingRequest == nil else { return false }
         pendingRequest = request
         pendingOwnerID = ownerID
         return true
     }
 
-    func pendingDisposition(for request: LedgerExternalEntryRequest) -> PendingRequestDisposition {
+    public func pendingDisposition(for request: LedgerExternalEntryRequest) -> PendingRequestDisposition {
         guard let pendingRequest else { return .available }
         if pendingRequest == request { return .identical }
         if let requestID = request.requestID, requestID == pendingRequest.requestID {
@@ -73,7 +75,7 @@ struct ExternalEntryURLDelivery: Identifiable, Equatable {
         return .anotherRequest
     }
 
-    func finishPending(ownerID: UUID) {
+    public func finishPending(ownerID: UUID) {
         guard pendingOwnerID == ownerID else { return }
         pendingRequest = nil
         pendingOwnerID = nil

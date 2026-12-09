@@ -1,10 +1,10 @@
 import Foundation
 
 /// Source identifiers for type114, not route indexes.
-enum LedgerMainNavigationRole: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+public enum LedgerMainNavigationRole: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
     case book, trend, asset, saving, add
-    var id: String { rawValue }
-    var title: String {
+    public var id: String { rawValue }
+    public var title: String {
         switch self {
         case .book: return "账本"
         case .trend: return "统计"
@@ -24,10 +24,10 @@ enum LedgerMainNavigationRole: String, Codable, CaseIterable, Identifiable, Hash
     }
 }
 
-enum LedgerMainNavigationOrder {
+public enum LedgerMainNavigationOrder {
     /// Explicit local compatibility order. Source's absent type114 is an empty
     /// string with an unstable comparator; it does not establish this default.
-    static let localCompatibilityOrder: [LedgerMainNavigationRole] = [.book, .trend, .asset, .saving, .add]
+    public static let localCompatibilityOrder: [LedgerMainNavigationRole] = [.book, .trend, .asset, .saving, .add]
 
     static func acceptsStoredValue(_ stored: [String]?) -> Bool {
         guard let stored else { return true }
@@ -37,7 +37,7 @@ enum LedgerMainNavigationOrder {
     }
 
     /// Read-only defensive normalization; never writes or removes hidden roles.
-    static func normalized(_ stored: [String]?) -> [LedgerMainNavigationRole] {
+    public static func normalized(_ stored: [String]?) -> [LedgerMainNavigationRole] {
         var seen: Set<LedgerMainNavigationRole> = []
         let known = (stored ?? []).compactMap(LedgerMainNavigationRole.init(rawValue:))
             .filter { seen.insert($0).inserted }
@@ -53,7 +53,7 @@ enum LedgerMainNavigationOrder {
         return roles
     }
 
-    static func visible(_ stored: [String]?, assetsEnabled: Bool, savingsEnabled: Bool = false,
+    public static func visible(_ stored: [String]?, assetsEnabled: Bool, savingsEnabled: Bool = false,
                         recordEntryInNavigation: Bool = false) -> [LedgerMainNavigationRole] {
         let allowed = Set(implementedRoles(assetsEnabled: assetsEnabled, savingsEnabled: savingsEnabled,
                                           recordEntryInNavigation: recordEntryInNavigation))
@@ -81,9 +81,9 @@ enum LedgerMainNavigationOrder {
         }
     }
 
-    enum CommitResult: Equatable {
+    public enum CommitResult: Equatable {
         case saved, unchanged, stale, failed, scopeChanged, invalid
-        var errorMessage: String? {
+        public var errorMessage: String? {
             switch self {
             case .saved, .unchanged: return nil
             case .stale: return "排序已在其他窗口更新，请重试本次移动。"
@@ -97,7 +97,7 @@ enum LedgerMainNavigationOrder {
     /// Persistence is supplied by the existing RecordPreferences host. Read the
     /// latest value before comparing; a failed write must leave that host rolled
     /// back. No route/selection, ledger, or global default is changed here.
-    static func commit(expected: [LedgerMainNavigationRole], proposed: [LedgerMainNavigationRole],
+    public static func commit(expected: [LedgerMainNavigationRole], proposed: [LedgerMainNavigationRole],
                        sameScope: Bool, readCurrent: () -> [String]?, write: ([String]) -> Bool) -> CommitResult {
         guard sameScope else { return .scopeChanged }
         guard proposed.count == localCompatibilityOrder.count,

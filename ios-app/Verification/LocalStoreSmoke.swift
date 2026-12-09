@@ -65,6 +65,7 @@ struct LocalStoreSmoke {
         try phase3PublicAPIs(file: root.appendingPathComponent("phase3/ledger.json"))
         try phase3BatchWrite(file: root.appendingPathComponent("phase3-batch/ledger.json"))
         try phase3SearchSummary()
+        try phase4(file: root.appendingPathComponent("phase4/ledger.json"))
 
         let incomplete = root.appendingPathComponent("declared-copy/ledger.json")
         try manager.createDirectory(at: incomplete.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -465,6 +466,240 @@ struct LocalStoreSmoke {
         try check(extreme.income == Int64.max && extreme.incomeTotal(includingExcluded: true) == nil &&
                   LedgerMoneyDisplayOptions().amount(Int64.min).hasSuffix("758.08"), "大额汇总溢出处理或格式不符")
         print("通过：搜索 12 项精确汇总、退款双行、含不计项、金额匹配与 Int64 格式边界")
+    }
+
+    @MainActor static func phase4(file: URL) throws {
+        let app = try AppLedgerController(ledgerURL: file)
+        let store = app.store
+        let manager = FileManager.default
+        let bookID = try required(store.activeBookID, "Phase 4 缺少账本")
+        let cash = try required(store.accounts.first { $0.kind == .cash && $0.currencyCode == "CNY" }, "缺少人民币账户")
+        let foreign = try required(store.accounts.first { $0.currencyCode != "CNY" }, "缺少外币账户")
+        let category = try required(store.ordinaryEntryCategories.first { $0.kind == .expense && $0.parentID != nil },
+                                    "缺少二级支出分类")
+        try phase4ExternalEntry(app: app, bookID: bookID, cash: cash, foreign: foreign, category: category)
+
+        var largeAmount = store.searchDocument
+        let entryIndex = try required(largeAmount.entries.firstIndex { $0.note == "Phase 4" }, "缺少大金额样本")
+        let accountIndex = try required(largeAmount.accounts.firstIndex { $0.id == cash.id }, "缺少大金额账户样本")
+        largeAmount.entries[entryIndex].amountMinor = 1_234_567_890_123_456
+        largeAmount.accounts[accountIndex].openingBalanceMinor = -1_234_567_890_123_456
+        try success(store.replaceLocalLedger(with: largeAmount))
+
+        let png = try required(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jKxoAAAAASUVORK5CYII="), "PNG 夹具无效")
+        let image = file.deletingLastPathComponent().appendingPathComponent("synthetic.png")
+        try png.write(to: image)
+        let attachmentDraft = store.makeDraft(kind: .expense, defaultAccountID: cash.id)
+        attachmentDraft.selectCategory(category)
+        attachmentDraft.amountText = "1.23"
+        attachmentDraft.note = "附件 <样本> & 备份"
+        attachmentDraft.imageSelection = [.file(image)]
+        try success(QuickRecordCommit.save(attachmentDraft, in: store, again: false))
+        let attachmentEntry = try required(store.entries.first { $0.note == attachmentDraft.note }, "缺少附件流水")
+        let attachmentPath = try required(attachmentEntry.attachmentPaths.first, "附件没有落盘")
+
+        let excel = try app.exportExcelWorkbook()
+        defer { try? manager.removeItem(at: excel) }
+        try verifyPhase4Excel(at: excel)
+
+        let filter = LedgerFilterPreset(bookID: bookID, name: "Phase 4 筛选", accountID: cash.id)
+        try success(store.saveFilter(filter))
+        try success(store.saveRecordTemplate(entryID: attachmentEntry.id, name: "Phase 4 模板"))
+        try success(store.saveAssetGroup(name: "Phase 4 分组"))
+        let groupOrder = Array(store.assetGroupKeys.reversed())
+        try success(store.reorderAssetGroups(groupOrder))
+        try phase4Preferences(file: file, store: store, png: png)
+        try success(store.setAutomaticRecurringExecution(true, bookID: bookID))
+        let prefs = try required(store.preferences as? LedgerFilePreferences, "缺少文件偏好")
+        let primaryPreferences = try prefs.snapshot()
+        try check(primaryPreferences.automaticRecurringExecution?.bookIDs == [bookID], "主账本周期自动执行未开启")
+        let primaryBytes = try Data(contentsOf: file)
+        let primaryEntries = try AppLedgerController(ledgerURL: file).store.searchDocument.entries
+        let backup = try app.exportBackupPackage()
+        defer { try? manager.removeItem(at: backup) }
+        let review = try app.previewBackupPackage(at: backup)
+        try check(review.canRestore && review.summary.backupSchemaVersion == 3 &&
+                  review.summary.includesPreferences && review.summary.includesGroupOrder &&
+                  review.summary.attachmentCount == 1 &&
+                  review.summary.entryCount == primaryEntries.count, "v3 预检未返回完整账本、偏好或附件")
+        try app.restoreBackupToIsolatedCopy(review)
+        let restoredDirectory = app.ledgerURL.deletingLastPathComponent()
+        defer { try? manager.removeItem(at: restoredDirectory) }
+        try check(app.isViewingRestoredCopy && !app.canWrite(bookID: bookID) &&
+                  app.store.automaticallyExecutingRecurringBooks.isEmpty, "恢复副本未隔离或周期自动执行仍开启")
+        let restoredPrefs = try required(app.store.preferences as? LedgerFilePreferences, "副本缺少文件偏好")
+        let restoredPreferences = try restoredPrefs.snapshot()
+        var expected = primaryPreferences
+        expected.automaticRecurringExecution = nil
+        try check(restoredPreferences == expected, "恢复未准确保留本地偏好或未清除自动执行字段")
+        try check(app.store.searchDocument.entries == primaryEntries, "独立副本流水不一致")
+        try check(app.store.savedFilters == [filter] && app.store.currentBookTemplates.map(\.name) == ["Phase 4 模板"] &&
+                  app.store.assetGroupKeys == groupOrder, "独立副本丢失筛选、模板或资产分组顺序")
+        try check(try Data(contentsOf: restoredDirectory.appendingPathComponent(attachmentPath)) ==
+                  Data(contentsOf: file.deletingLastPathComponent().appendingPathComponent(attachmentPath)),
+                  "恢复附件内容不一致")
+        let blank = try LedgerExternalEntryRequest.parse("apollocost://quick_record")
+        try rejects("恢复副本允许外链草稿") { _ = try app.prepareExternalDraft(blank) }
+        try app.returnToPrimaryLedger()
+        let primaryDraft = try app.prepareExternalDraft(blank)
+        try check(primaryDraft.amountText.isEmpty && !app.isViewingRestoredCopy && app.ledgerURL == file &&
+                  app.store.automaticallyExecutingRecurringBooks == [bookID] &&
+                  (try Data(contentsOf: file)) == primaryBytes, "返回主账本后原账务或周期设置发生改变")
+        print("通过 Phase 4：Excel 3 表 25/8/4 列、完整 XML/ZIP 与长数字文本，v3 预检/附件/筛选/模板/分组/偏好/隔离恢复，外链草稿/防重放，8 字体/23 图标/5 导航/4 日期/3 语言重开读回")
+    }
+
+    @MainActor static func phase4ExternalEntry(app: AppLedgerController, bookID: UUID, cash: LedgerAccount,
+                                             foreign: LedgerAccount, category: LedgerCategory) throws {
+        let scheme = "apollocost"
+        let base = "\(scheme)://quick_record"
+        let coordinator = ExternalEntryURLCoordinator()
+        let owner = UUID()
+        let requestID = UUID()
+        let otherID = UUID()
+        let query = "?v=1&request_id=\(requestID)&kind=expense&amount=12.34"
+        let raw = base + query + "&book_id=\(bookID)&account_id=\(cash.id)&category_id=\(category.id)&note=Phase%204"
+        let url = try required(URL(string: raw), "外链 URL 构造失败")
+        let blankURL = try required(URL(string: base), "空白 URL 构造失败")
+        coordinator.receive(url, expectedScheme: scheme)
+        coordinator.receive(url, expectedScheme: scheme)
+        coordinator.receive(blankURL, expectedScheme: scheme)
+        let queued = try required(coordinator.delivery, "冷启动请求未保留")
+        let delivery = try required(coordinator.claim(queued.id, ownerID: owner), "冷启动请求无法取出")
+        try check(coordinator.claim(delivery.id, ownerID: UUID()) == nil, "同一投递被两次领取")
+        let request = try LedgerExternalEntryRequest.parse(delivery.url.absoluteString, expectedScheme: delivery.expectedScheme)
+        let before = try Data(contentsOf: app.ledgerURL)
+        let count = app.store.entries.count
+        let draft = try app.prepareExternalDraft(request)
+        try check(draft.amountText == "12.34" && draft.note == "Phase 4" && draft.accountID == cash.id &&
+                  draft.selectedCategoryID == category.id && draft.targetBookID == bookID &&
+                  app.store.entries.count == count && (try Data(contentsOf: app.ledgerURL)) == before,
+                  "外链预填不符或打开草稿时已有文件写入")
+        try check(coordinator.beginPending(request, ownerID: owner) &&
+                  coordinator.pendingDisposition(for: request) == .identical, "同一草稿未去重")
+        app.markExternalDraftOpened(request)
+        let changed = try LedgerExternalEntryRequest.parse(raw + "&currency=CNY")
+        try check(changed == request, "显式 CNY 与默认 CNY 解析不一致")
+        let conflict = try LedgerExternalEntryRequest.parse(raw.replacingOccurrences(of: "12.34", with: "12.35"))
+        let other = try LedgerExternalEntryRequest.parse(raw.replacingOccurrences(of: requestID.uuidString, with: otherID.uuidString))
+        try check(coordinator.pendingDisposition(for: conflict) == .sameIDDifferentPayload &&
+                  coordinator.pendingDisposition(for: other) == .anotherRequest &&
+                  !coordinator.beginPending(other, ownerID: owner), "待确认草稿被并发请求覆盖")
+        coordinator.finishDelivery(delivery.id, ownerID: owner)
+        let next = try required(coordinator.delivery, "下一条冷启动投递丢失")
+        try check(next.url == blankURL, "冷启动投递乱序或重复")
+        try check(coordinator.claim(next.id, ownerID: owner) == next, "下一条投递无法领取")
+        coordinator.finishDelivery(next.id, ownerID: owner)
+        try check(coordinator.delivery == nil, "去重后队列仍有残留")
+        try rejects("同一 request_id 仍可重放") { _ = try app.prepareExternalDraft(conflict) }
+
+        for invalid in [base + query + "&currency=USD", base + "?amount=1", base + query + "&amount=0",
+                        base + query + "&unknown=1", base + query + "#fragment", base + "/other",
+                        base + "?v=1&request_id=\(UUID())&kind=transfer&amount=1"] {
+            try rejects("非法 URL 未拦截：\(invalid)") { _ = try LedgerExternalEntryRequest.parse(invalid) }
+        }
+        for parameters in ["&book_id=\(UUID())", "&account_id=\(foreign.id)", "&category_id=\(UUID())"] {
+            let unusable = try LedgerExternalEntryRequest.parse(base + "?v=1&request_id=\(UUID())&amount=1" + parameters)
+            try rejects("无效账本、账户或分类引用未拦截") { _ = try app.prepareExternalDraft(unusable) }
+        }
+
+        try success(QuickRecordCommit.save(draft, in: app.store, again: false))
+        coordinator.finishPending(ownerID: owner)
+        try check(app.store.entries.count == count + 1 && app.store.externalEntry(for: requestID)?.amountMinor == 1_234,
+                  "明确确认后的金额或请求编号未入账")
+        let savedBytes = try Data(contentsOf: app.ledgerURL)
+        _ = try app.prepareExternalDraft(other)
+        try check(coordinator.beginPending(other, ownerID: owner), "第二个草稿无法打开")
+        app.markExternalDraftOpened(other)
+        coordinator.finishPending(ownerID: owner)
+        try rejects("取消草稿后同一 request_id 仍可重放") { _ = try app.prepareExternalDraft(other) }
+        try check(try Data(contentsOf: app.ledgerURL) == savedBytes, "取消外链草稿修改了账本")
+        let reopened = try AppLedgerController(ledgerURL: app.ledgerURL)
+        try rejects("重开后已入账的 request_id 可重放") { _ = try reopened.prepareExternalDraft(request) }
+    }
+
+    static func verifyPhase4Excel(at url: URL) throws {
+        let archive = try Data(contentsOf: url)
+        func xml(_ part: String) throws -> XMLDocument {
+            let data = try LedgerZipArchive.readEntry(named: part, from: archive, maxBytes: 1_000_000)
+            return try XMLDocument(data: data, options: [])
+        }
+
+        for path in ["[Content_Types].xml", "_rels/.rels", "xl/_rels/workbook.xml.rels"] {
+            let document = try xml(path)
+            try check(document.rootElement() != nil, "无效的工作簿关系或内容类型")
+        }
+        let workbook = try xml("xl/workbook.xml")
+        let names = try workbook.nodes(forXPath: "//*[local-name()='sheet']/@name").compactMap(\.stringValue)
+        try check(names == ["流水", "账户", "账本"], "Excel 三表名称或顺序不符")
+        for (offset, count) in [25, 8, 4].enumerated() {
+            let sheet = try xml("xl/worksheets/sheet\(offset + 1).xml")
+            let rows = try sheet.nodes(forXPath: "//*[local-name()='row']")
+            try check(rows.count > 1 && rows.allSatisfy { $0.childCount == count }, "工作表 \(offset + 1) 列数不符")
+            if offset < 2 {
+                let preciseText = (offset == 0 ? "" : "-") + "12345678901234.56"
+                let cells = try sheet.nodes(forXPath: "//*[local-name()='c'][@t='inlineStr']")
+                try check(cells.contains { $0.stringValue == preciseText }, "Excel 长数字未以精确的文本单元格导出")
+            }
+            if offset == 0 {
+                let text = try sheet.nodes(forXPath: "//*[local-name()='t']").compactMap(\.stringValue)
+                try check(text.contains("附件 <样本> & 备份"), "XML 备注转义或读回错误")
+            }
+        }
+    }
+
+    @MainActor static func phase4Preferences(file: URL, store: LedgerStore, png: Data) throws {
+        try check(LedgerNumberFontSpec.all.count == 8, "数字字体类型不是 8 种")
+        for font in LedgerNumberFontSpec.all {
+            try success(store.updateRecordPreferences { $0.recordNumberFontID = font.id })
+            let reopened = try AppLedgerController(ledgerURL: file)
+            try check(reopened.store.recordPreferencesSnapshot.recordNumberFontID == font.id, "字体重开丢失：\(font.id)")
+        }
+        let icons = SystemIconPreferences(defaults: store.preferences)
+        let titles = SystemIconPreferences.titles.sorted()
+        let imageTitle = try required(titles.last, "缺少系统图标")
+        try check(titles.count == 23 && icons.setStyle(.tinted), "系统图标数量或图标风格保存错误")
+        for (index, title) in titles.enumerated() {
+            if title == imageTitle {
+                try check(icons.setImage(png, for: title), "图标图片保存失败")
+            } else {
+                try check(icons.setColor(String(format: "#%06X", 0x235600 + index), for: title), "图标颜色保存失败")
+            }
+        }
+
+        let order = Array(LedgerMainNavigationOrder.localCompatibilityOrder.reversed())
+        try check(order.count == 5 && LedgerMainNavigationOrder.commit(expected: LedgerMainNavigationOrder.localCompatibilityOrder,
+            proposed: order, sameScope: true, readCurrent: { store.recordPreferencesSnapshot.mainNavigationOrder },
+            write: { ids in store.updateRecordPreferences { $0.mainNavigationOrder = ids } == nil }) == .saved,
+            "五角色排序未成功保存")
+        let styles: [RecordDatePanelStyle] = [.calendar, .dateWheel, .preciseTimeline, .flexibleTimeline]
+        let languages: [LedgerInterfaceLanguage] = [.system, .simplifiedChinese, .english]
+        try check(styles.count == RecordDatePanelStyle.allCases.count &&
+                  languages.map(\.rawValue) == ["system", "zh-Hans", "en"], "日期样式或语言编码不符")
+        for (index, style) in styles.enumerated() {
+            let language = languages[index % languages.count]
+            try success(store.updateRecordPreferences {
+                style.apply(to: &$0)
+                $0.interfaceLanguage = language.rawValue
+            })
+            let reopened = try AppLedgerController(ledgerURL: file)
+            let values = reopened.store.recordPreferencesSnapshot
+            let reopenedIcons = SystemIconPreferences(defaults: reopened.store.preferences)
+            try check(RecordDatePanelStyle(preferences: values) == style &&
+                      LedgerInterfaceLanguage(preference: values.interfaceLanguage) == language &&
+                      LedgerMainNavigationOrder.visible(values.mainNavigationOrder, assetsEnabled: true,
+                                                       savingsEnabled: true, recordEntryInNavigation: true) == order &&
+                      reopenedIcons.style == .tinted && reopenedIcons.colors == icons.colors &&
+                      reopenedIcons.images == icons.images && titles.allSatisfy(reopenedIcons.hasOverride),
+                      "日期样式、语言、导航或图标偏好重开不一致")
+        }
+        try check(LedgerInterfaceLanguage.system.resolved(preferredLanguages: ["en-US"]) == .english &&
+                  LedgerInterfaceLanguage.system.resolved(preferredLanguages: ["zh-Hans-CN"]) == .simplifiedChinese,
+                  "跟随系统的语言解析不符")
+    }
+
+    static func rejects(_ message: String, _ attempt: () throws -> Void) throws {
+        do { try attempt() } catch { return }
+        throw Failure(message: message)
     }
 
     static func success(_ message: String?) throws {

@@ -2,13 +2,13 @@ import Combine
 import Foundation
 
 /// Local display only. These strings must never be parsed back into ledger dates.
-enum LedgerClockDisplay {
+public enum LedgerClockDisplay {
     /// Only for a local time-input control; never replace the app's root locale.
     static func inputLocale(uses24Hours: Bool) -> Locale {
         Locale(identifier: uses24Hours ? "zh-Hans-CN-u-hc-h23" : "zh-Hans-CN-u-hc-h12")
     }
 
-    static func clock(_ date: Date, uses24Hours: Bool, timeZone: TimeZone = .current, english: Bool = false) -> String {
+    public static func clock(_ date: Date, uses24Hours: Bool, timeZone: TimeZone = .current, english: Bool = false) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
@@ -21,7 +21,7 @@ enum LedgerClockDisplay {
     }
 
     /// `pattern` is only the existing date prefix, for example `yyyy/MM/dd`.
-    static func dated(_ date: Date, pattern: String, uses24Hours: Bool, timeZone: TimeZone = .current, english: Bool = false) -> String {
+    public static func dated(_ date: Date, pattern: String, uses24Hours: Bool, timeZone: TimeZone = .current, english: Bool = false) -> String {
         guard !pattern.isEmpty else { return clock(date, uses24Hours: uses24Hours, timeZone: timeZone, english: english) }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: english ? "en_US" : "zh_Hans_CN")

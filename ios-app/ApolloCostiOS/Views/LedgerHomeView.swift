@@ -5,9 +5,8 @@ struct LedgerHomeView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicType
-    @AppStorage(AssetPreferences.enabledKey) private var assetsEnabled = true
     @State private var sheet: HomeSheet?
-    @State private var recorder: LedgerRecordPresentation?
+    let onRecord: () -> Void
     @State private var detail: TransactionRow?
     @State private var batchSelection: Set<LedgerSearchEntryIdentity>?
     @State private var preferenceError: String?
@@ -35,6 +34,7 @@ struct LedgerHomeView: View {
             header(canBatchEdit: !selectable.isEmpty)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
+                    LedgerDailyReminderBanner()
                     summary
                     PlanDueBanners { sheet = $0 == .installments ? .installments : .recurring }
                     ReimbursementPendingMetric()
@@ -80,7 +80,6 @@ struct LedgerHomeView: View {
             case .receipt: ReceiptShareView(initialDate: controller.month)
             }
         }
-        .fullScreenCover(item: $recorder) { QuickRecordSheet(presentation: $0) }
         .sheet(item: $detail) { TransactionDestination(row: $0) }
         .alert("显示设置未保存", isPresented: Binding(get: { preferenceError != nil }, set: { if !$0 { preferenceError = nil } })) {
             Button("好") { preferenceError = nil }
@@ -201,19 +200,18 @@ struct LedgerHomeView: View {
     private var actions: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 7) {
-                Button {
-                    let session = LedgerAssetEntrySession(assetsEnabledAtOpening: assetsEnabled, isOrdinaryNew: true)
-                    recorder = LedgerRecordPresentation(draft: store.makeDraft(kind: .expense), assetSession: session)
-                } label: {
-                    Label("记一笔", systemImage: "plus").font(.subheadline.bold())
-                        .padding(.horizontal, 12).frame(minHeight: 44)
-                        .foregroundStyle(theme.accentForeground).background(theme.accent, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .accessibilityIdentifier("ledger.add")
-                .contextMenu {
-                    if store.recordPreferencesSnapshot.templateShortcutsEnabled ?? true {
-                        Button("记账模板", systemImage: "rectangle.on.rectangle") { sheet = .templates }
+                if store.recordPreferencesSnapshot.recordEntryInNavigation != true {
+                    Button(action: onRecord) {
+                        Label("记一笔", systemImage: "plus").font(.subheadline.bold())
+                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .foregroundStyle(theme.accentForeground).background(theme.accent, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .accessibilityIdentifier("ledger.add")
+                    .contextMenu {
+                        if store.recordPreferencesSnapshot.templateShortcutsEnabled ?? true {
+                            Button("记账模板", systemImage: "rectangle.on.rectangle") { sheet = .templates }
+                        }
                     }
                 }
                 Button("截图 OCR") { sheet = .ocr }.modifier(LedgerChip())
@@ -249,7 +247,8 @@ private struct LedgerChip: ViewModifier {
     }
 }
 
-private struct LedgerBookPicker: View {
+struct LedgerBookPicker: View {
+    var managesBooks = false
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
@@ -257,6 +256,8 @@ private struct LedgerBookPicker: View {
     @State private var name = ""
     @State private var preset = 0
     @State private var message: String?
+    @State private var renaming: LedgerBook?
+    @State private var editedName = ""
 
     var body: some View {
         NavigationStack {
@@ -274,6 +275,14 @@ private struct LedgerBookPicker: View {
                                 if book.id == controller.store.activeBookID { Image(systemName: "checkmark").foregroundStyle(theme.accentText) }
                             }
                         }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if managesBooks {
+                                Button("重命名", systemImage: "pencil") {
+                                    renaming = book
+                                    editedName = book.name
+                                }.tint(theme.accent)
+                            }
+                        }
                     }
                 }
                 Section {
@@ -287,7 +296,15 @@ private struct LedgerBookPicker: View {
                 }
                 if let message { Text(message).foregroundStyle(theme.expense) }
             }
-            .navigationTitle("账本").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(managesBooks ? "多账本管理" : "账本").navigationBarTitleDisplayMode(.inline)
+            .alert("重命名账本", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+                   presenting: renaming) { book in
+                TextField("账本名称", text: $editedName)
+                Button("保存") {
+                    message = controller.store.updateBook(book.id, name: editedName, symbolName: book.symbolName, colorHex: book.colorHex)
+                }
+                Button("取消", role: .cancel) {}
+            }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
         }.tint(theme.accentText)
     }

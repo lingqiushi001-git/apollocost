@@ -19,6 +19,34 @@ public enum LedgerRecordDateStyle: Int, CaseIterable, Sendable {
     }
 }
 
+public enum RecordDatePanelStyle: CaseIterable, Identifiable {
+    case calendar, dateWheel, preciseTimeline, flexibleTimeline
+
+    public var id: Self { self }
+
+    public init(preferences: LedgerLocalPreferenceSnapshot.RecordValues) {
+        if LedgerRecordDateStyle.resolved(preferences.recordTimeSelectionStyle) == .calendar {
+            self = .calendar
+        } else if !preferences.preciseTime {
+            self = .dateWheel
+        } else {
+            self = (preferences.uses24HourTime ?? true) ? .preciseTimeline : .flexibleTimeline
+        }
+    }
+
+    public func apply(to preferences: inout LedgerLocalPreferenceSnapshot.RecordValues) {
+        preferences.recordTimeSelectionStyle = (self == .calendar ? LedgerRecordDateStyle.calendar : .timeline).rawValue
+        switch self {
+        case .calendar: break
+        case .dateWheel: preferences.preciseTime = false
+        case .preciseTimeline, .flexibleTimeline:
+            preferences.preciseTime = true
+            preferences.uses24HourTime = self == .preciseTimeline
+        }
+    }
+
+}
+
 /// Pure date rendering and draft-selection policy. No ledger or preference I/O.
 public enum LedgerCalendarDateSelection {
     public static func monthStart(containing date: Date, calendar: Calendar = .current) -> Date {

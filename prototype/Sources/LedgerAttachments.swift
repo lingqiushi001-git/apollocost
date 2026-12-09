@@ -13,11 +13,11 @@ public enum LedgerImageQuality: String, CaseIterable, Sendable {
     case standard = "标准"
     case clear = "清晰"
 
-    static func normalized(_ value: String?) -> LedgerImageQuality {
+    public static func normalized(_ value: String?) -> LedgerImageQuality {
         value.flatMap(Self.init(rawValue:)) ?? .standard
     }
 
-    var maximumPixelSize: Int {
+    public var maximumPixelSize: Int {
         switch self {
         case .low: return 1280
         case .standard: return 2560

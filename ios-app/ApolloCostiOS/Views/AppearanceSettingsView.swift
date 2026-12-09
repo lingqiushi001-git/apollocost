@@ -1,0 +1,390 @@
+import ApolloCostCore
+import ImageIO
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct AppearanceSettingsView: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.ledgerTheme) private var theme
+    @Environment(\.locale) private var locale
+    @AppStorage("ios.palette") private var palette = LedgerPalette.celadon
+    @AppStorage("ios.dark") private var legacyDark = false
+    @AppStorage("ios.semantic") private var legacyMode = LedgerColorMode.redExpense
+    @State private var error: String?
+
+    private var settings: LedgerSettingsAccess { .init(store: controller.store, error: $error) }
+
+    var body: some View {
+        LedgerForm {
+            Section {
+                Picker(label("主题模式", "Appearance"), selection: appearance) {
+                    Text(label("跟随系统", "System")).tag(LedgerAppearanceMode.system)
+                    Text(label("浅色模式", "Light")).tag(LedgerAppearanceMode.light)
+                    Text(label("深色模式", "Dark")).tag(LedgerAppearanceMode.dark)
+                }
+                Picker(label("主题配色", "Color theme"), selection: $palette) {
+                    ForEach(LedgerPalette.allCases) { option in
+                        Label(paletteTitle(option), systemImage: "circle.fill")
+                            .foregroundStyle(LedgerTheme(palette: option, dark: theme.dark, mode: .redExpense).accentText)
+                            .tag(option)
+                    }
+                }
+            }
+            Section(label("金额与图表", "Amounts and charts")) {
+                Picker(label("收支配色", "Income and expense colors"), selection: semanticMode) {
+                    Text(label("红支绿收", "Red expense, green income")).tag(LedgerColorMode.redExpense)
+                    Text(label("绿支红收", "Green expense, red income")).tag(LedgerColorMode.greenExpense)
+                    Text(label("橙支蓝收", "Orange expense, blue income")).tag(LedgerColorMode.orangeExpense)
+                }
+                NavigationLink {
+                    NumberFontSettingsView()
+                } label: {
+                    LabeledContent(label("记账数字字体", "Number font"),
+                                   value: LedgerNumberFontSpec.resolved(settings.values.recordNumberFontID).name)
+                }
+                Toggle(label("账单金额着色", "Color transaction amounts"), isOn: settings.binding(\.colorsBillAmounts, default: true))
+                Picker(label("分类统计图标取色", "Category chart icons"),
+                       selection: settings.binding(\.categoryStatisticsIconColorMode, default: 0)) {
+                    Text(label("跟随饼图颜色", "Match chart colors")).tag(0)
+                    Text(label("跟随自定义配色", "Use category colors")).tag(1)
+                }
+                Toggle(label("热力日历", "Calendar heatmap"), isOn: settings.binding(\.usesHeatmapCalendar, default: false))
+            }
+            Section {
+                NavigationLink(label("系统图标定制", "System icons")) {
+                    SystemIconSettingsView(storage: controller.store.preferences)
+                }
+            }
+        }
+        .navigationTitle(label("外观", "Appearance"))
+        .navigationBarTitleDisplayMode(.inline)
+        .ledgerSettingsError($error)
+    }
+
+    private var appearance: Binding<LedgerAppearanceMode> {
+        Binding {
+            settings.values.appearance.flatMap(LedgerAppearanceMode.init(rawValue:)) ?? (legacyDark ? .dark : .system)
+        } set: { mode in
+            if settings.save({ $0.appearance = mode.rawValue }) {
+                legacyDark = mode == .dark
+            }
+        }
+    }
+
+    private var semanticMode: Binding<LedgerColorMode> {
+        Binding {
+            settings.values.incomeExpenseColorMode.flatMap(LedgerColorMode.init(rawValue:)) ?? legacyMode
+        } set: { mode in
+            if settings.save({ $0.incomeExpenseColorMode = mode.rawValue }) { legacyMode = mode }
+        }
+    }
+
+    private func paletteTitle(_ option: LedgerPalette) -> String {
+        switch option {
+        case .celadon: label(option.title, "Celadon")
+        case .cobalt: label(option.title, "Cobalt")
+        case .warmtea: label(option.title, "Warm Tea")
+        case .graphite: label(option.title, "Graphite")
+        }
+    }
+
+    private func label(_ chinese: String, _ english: String) -> String {
+        ledgerLocalized(locale, chinese, english)
+    }
+}
+
+private struct NumberFontSettingsView: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.ledgerTheme) private var theme
+    @Environment(\.locale) private var locale
+    @AppStorage("ios.recordNumberFontID") private var legacyFont = "ICDIN-Bold"
+    @State private var error: String?
+
+    var body: some View {
+        let settings = LedgerSettingsAccess(store: controller.store, error: $error)
+        let selected = LedgerNumberFontOptions(selectedID: settings.values.recordNumberFontID)
+        let example = settings.values.moneyDisplay.amount(123_456_780)
+        LedgerForm {
+            Section(ledgerLocalized(locale, "实时预览", "Preview")) {
+                numberPreview(example, size: 38)
+                    .environment(\.ledgerNumberFonts, selected)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 8)
+                    .accessibilityIdentifier("settings.numberFont.preview")
+            }
+            Section {
+                ForEach(LedgerNumberFontSpec.all) { spec in
+                    Button {
+                        if settings.save({ $0.recordNumberFontID = spec.id }) { legacyFont = spec.id }
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(spec.name).font(.subheadline)
+                                numberPreview(example, size: 25)
+                                    .environment(\.ledgerNumberFonts, .init(selectedID: spec.id))
+                                    .accessibilityHidden(true)
+                            }
+                            Spacer()
+                            if spec.id == selected.selectedID {
+                                Image(systemName: "checkmark").foregroundStyle(theme.accentText)
+                            }
+                        }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(spec.id == selected.selectedID ? .isSelected : [])
+                }
+            }
+        }
+        .navigationTitle(ledgerLocalized(locale, "记账数字字体", "Number font"))
+        .navigationBarTitleDisplayMode(.inline)
+        .ledgerSettingsError($error)
+    }
+
+    private func numberPreview(_ amount: String, size: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text("¥").ledgerHero(size, currency: true).foregroundStyle(theme.muted)
+            Text(String(amount.dropFirst())).ledgerHero(size)
+                .lineLimit(1).minimumScaleFactor(0.5)
+        }.accessibilityElement(children: .combine)
+    }
+}
+
+struct LedgerSystemIconAppearance: Equatable {
+    var style: LedgerSystemIconSpec.Style = .line
+    var colors: [String: String] = [:]
+    var images: [String: Data] = [:]
+
+    init() {}
+
+    init(storage: any LedgerPreferenceStorage, style: LedgerSystemIconSpec.Style?) {
+        self.style = style ?? .line
+        colors = storage.dictionary(forKey: LedgerLocalPreferenceSnapshot.systemIconColorsKey) as? [String: String] ?? [:]
+        images = storage.dictionary(forKey: LedgerLocalPreferenceSnapshot.systemIconImagesKey) as? [String: Data] ?? [:]
+    }
+
+    @MainActor init(preferences: SystemIconPreferences) {
+        style = preferences.style
+        colors = preferences.colors
+        images = preferences.images
+    }
+}
+
+private enum LedgerSystemIconsKey: EnvironmentKey {
+    static let defaultValue = LedgerSystemIconAppearance()
+}
+
+extension EnvironmentValues {
+    var ledgerSystemIcons: LedgerSystemIconAppearance {
+        get { self[LedgerSystemIconsKey.self] }
+        set { self[LedgerSystemIconsKey.self] = newValue }
+    }
+}
+
+@MainActor private enum LedgerSystemIconCatalog {
+    struct Item: Decodable, Identifiable {
+        let title: String
+        let imageName: String
+        var id: String { title }
+    }
+
+    static let grouped: [(name: String, items: [Item])] = {
+        let groups = Bundle.main.url(forResource: "systemTypes", withExtension: "json", subdirectory: "ReferenceCatalog")
+            .flatMap { try? Data(contentsOf: $0) }
+            .flatMap { try? JSONDecoder().decode([[String: [Item]]].self, from: $0) } ?? []
+        let valid = SystemIconPreferences.titles
+        var seen: Set<String> = []
+        var result = groups.flatMap { group in
+            group.map { (name: $0.key, items: $0.value.filter { valid.contains($0.title) && seen.insert($0.title).inserted }) }
+        }
+        let other = valid.subtracting(seen).sorted().map { Item(title: $0, imageName: $0) }
+        if !other.isEmpty { result.append((name: "其他", items: other)) }
+        return result
+    }()
+
+    static let names = Dictionary(uniqueKeysWithValues: grouped.flatMap(\.items).map { ($0.title, $0.imageName) })
+}
+
+/// Use the title as the preference key. Several roles share the same bundled artwork.
+struct LedgerSystemIconBadge: View {
+    let title: String
+    var size: CGFloat = 32
+    @Environment(\.ledgerSystemIcons) private var appearance
+
+    var body: some View {
+        let tint = ledgerSwatch(appearance.colors[title] ?? SystemIconPreferences.defaultColor(title))
+        Group {
+            if let bytes = appearance.images[title], let custom = UIImage(data: bytes) {
+                Image(uiImage: custom).resizable().scaledToFill()
+            } else {
+                glyph
+                    .frame(width: size * 0.63, height: size * 0.63)
+                    .foregroundStyle(appearance.style == .line ? Color.white : tint)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(appearance.style == .line ? tint : tint.opacity(0.16))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var glyph: some View {
+        if let name = LedgerSystemIconCatalog.names[title],
+           let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "ReferenceIcons"),
+           let image = UIImage(contentsOfFile: url.path) {
+            Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
+        } else {
+            Image(systemName: "circle.grid.cross").resizable().scaledToFit()
+        }
+    }
+}
+
+private struct SystemIconSettingsView: View {
+    @StateObject private var preferences: SystemIconPreferences
+    @Environment(\.locale) private var locale
+    @State private var error: String?
+
+    init(storage: any LedgerPreferenceStorage) {
+        _preferences = StateObject(wrappedValue: SystemIconPreferences(defaults: storage))
+    }
+
+    var body: some View {
+        LedgerForm {
+            Section {
+                Picker(ledgerLocalized(locale, "图标风格", "Icon style"),
+                       selection: Binding(get: { preferences.style }, set: { value in
+                    if !preferences.setStyle(value) { error = "图标风格保存失败。" }
+                })) {
+                    Text(ledgerLocalized(locale, "线性", "Line")).tag(LedgerSystemIconSpec.Style.line)
+                    Text(ledgerLocalized(locale, "浅底彩色", "Tinted")).tag(LedgerSystemIconSpec.Style.tinted)
+                }
+            }
+            ForEach(LedgerSystemIconCatalog.grouped, id: \.name) { group in
+                Section(group.name) {
+                    ForEach(group.items) { item in
+                        NavigationLink {
+                            SystemIconEditor(title: item.title, preferences: preferences)
+                        } label: {
+                            Label { Text(item.title) } icon: { LedgerSystemIconBadge(title: item.title) }
+                        }
+                    }
+                }
+            }
+        }
+        .environment(\.ledgerSystemIcons, LedgerSystemIconAppearance(preferences: preferences))
+        .navigationTitle(ledgerLocalized(locale, "系统图标", "System icons"))
+        .navigationBarTitleDisplayMode(.inline)
+        .ledgerSettingsError($error)
+    }
+}
+
+private struct SystemIconPhoto: Transferable {
+    let bytes: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { file in
+            let url = file.file
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
+            guard size <= LedgerSystemIconSpec.maximumImageBytes else { throw CocoaError(.fileReadTooLarge) }
+            let bytes = try Data(contentsOf: url)
+            guard let image = CGImageSourceCreateWithData(bytes as CFData, nil),
+                  let identifier = CGImageSourceGetType(image),
+                  let type = UTType(identifier as String),
+                  [UTType.png, .jpeg, .heic, .heif, .tiff].contains(type) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return Self(bytes: bytes)
+        }
+    }
+}
+
+private struct SystemIconEditor: View {
+    let title: String
+    @ObservedObject var preferences: SystemIconPreferences
+    @Environment(\.locale) private var locale
+    @State private var hex = ""
+    @State private var photo: PhotosPickerItem?
+    @State private var importing = false
+    @State private var error: String?
+
+    var body: some View {
+        LedgerForm {
+            Section {
+                LedgerSystemIconBadge(title: title, size: 60)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                ColorPicker(ledgerLocalized(locale, "自定义颜色", "Custom color"), selection: color, supportsOpacity: false)
+                    .disabled(importing)
+                TextField("#RRGGBB", text: $hex)
+                    .font(.body.monospaced()).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    .accessibilityLabel("HEX")
+                    .disabled(importing)
+                Button(ledgerLocalized(locale, "应用颜色", "Apply color"), action: saveColor)
+                    .disabled(importing)
+            }
+            Section {
+                PhotosPicker(selection: $photo, matching: .images, preferredItemEncoding: .current) {
+                    Label(ledgerLocalized(locale, "导入自定义图", "Import image"), systemImage: "photo")
+                }.disabled(importing)
+                if importing { ProgressView() }
+                Button(ledgerLocalized(locale, "还原默认颜色和图标", "Restore default color and icon"), role: .destructive) {
+                    preferences.reset(title)
+                    if preferences.hasOverride(title) { error = "图标还原失败。" }
+                    hex = preferences.color(for: title)
+                }.disabled(importing || !preferences.hasOverride(title))
+            } footer: {
+                Text(ledgerLocalized(locale, "支持 PNG、JPEG、HEIC、TIFF。应用颜色会替换自定义图片。",
+                                     "Supports PNG, JPEG, HEIC, and TIFF. Applying a color replaces a custom image."))
+            }
+        }
+        .environment(\.ledgerSystemIcons, LedgerSystemIconAppearance(preferences: preferences))
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { hex = preferences.color(for: title) }
+        .task(id: photo) {
+            guard let photo else { return }
+            importing = true
+            defer { importing = false; self.photo = nil }
+            do {
+                let selected = try await photo.loadTransferable(type: SystemIconPhoto.self)
+                try Task.checkCancellation()
+                guard let selected, preferences.setImage(selected.bytes, for: title) else {
+                    error = "图片未能保存，请检查图片格式、尺寸或本地存储空间。"
+                    return
+                }
+                hex = preferences.color(for: title)
+            } catch is CancellationError {
+                return
+            } catch {
+                self.error = "图片读取失败，请选择 PNG、JPEG、HEIC 或 TIFF 图片。"
+            }
+        }
+        .ledgerSettingsError($error)
+    }
+
+    private var normalizedHex: String {
+        let trimmed = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return trimmed.hasPrefix("#") ? trimmed : "#" + trimmed
+    }
+
+    private var color: Binding<Color> {
+        Binding {
+            ledgerSwatch(SystemIconPreferences.validHex(normalizedHex) ? normalizedHex : preferences.color(for: title))
+        } set: { selected in
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            guard UIColor(selected).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return }
+            let bytes = [red, green, blue].map { Int((min(1, max(0, $0)) * 255).rounded()) }
+            hex = String(format: "#%02X%02X%02X", bytes[0], bytes[1], bytes[2])
+        }
+    }
+
+    private func saveColor() {
+        guard SystemIconPreferences.validHex(normalizedHex) else {
+            error = "请输入 6 位 HEX 色值，例如 #158073。"
+            return
+        }
+        if preferences.setColor(normalizedHex, for: title) { hex = preferences.color(for: title) }
+        else { error = "颜色保存失败。" }
+    }
+}

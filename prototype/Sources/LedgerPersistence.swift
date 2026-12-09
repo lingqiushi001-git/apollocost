@@ -159,7 +159,7 @@ enum LedgerExternalEntryMarkers {
 
 import Darwin
 
-struct LedgerBackupDocument: Codable {
+public struct LedgerBackupDocument: Codable {
     let format: String
     let schemaVersion: Int
     let createdAt: Date
@@ -168,11 +168,23 @@ struct LedgerBackupDocument: Codable {
     var templates: [LedgerRecordTemplate]? = nil
     var supplement: LedgerBackupSupplement? = nil
 
-    static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 3
+
+    public init(format: String, schemaVersion: Int, createdAt: Date, ledger: LedgerDocument,
+                filters: [LedgerFilterPreset], templates: [LedgerRecordTemplate]? = nil,
+                supplement: LedgerBackupSupplement? = nil) {
+        self.format = format
+        self.schemaVersion = schemaVersion
+        self.createdAt = createdAt
+        self.ledger = ledger
+        self.filters = filters
+        self.templates = templates
+        self.supplement = supplement
+    }
 }
 
 extension LedgerBackupDocument {
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         format = try values.decode(String.self, forKey: .format)
         schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
@@ -184,26 +196,26 @@ extension LedgerBackupDocument {
     }
 }
 
-struct LedgerBackupPreview {
-    let createdAt: Date
-    let bookCount: Int
-    let accountCount: Int
-    let entryCount: Int
+public struct LedgerBackupPreview {
+    public let createdAt: Date
+    public let bookCount: Int
+    public let accountCount: Int
+    public let entryCount: Int
     let filterCount: Int
     let templateCount: Int
     let installmentPlanCount: Int
     let recurringPlanCount: Int
     let ledgerSchemaVersion: Int
-    let warnings: [String]
-    let filtersWithMissingReferences: Int
-    var backupSchemaVersion: Int = 2
-    var attachmentCount: Int = 0
-    var attachmentBytes: Int = 0
-    var includesGroupOrder: Bool = false
-    var includesPreferences: Bool = false
+    public let warnings: [String]
+    public let filtersWithMissingReferences: Int
+    public internal(set) var backupSchemaVersion: Int = 2
+    public internal(set) var attachmentCount: Int = 0
+    public internal(set) var attachmentBytes: Int = 0
+    public internal(set) var includesGroupOrder: Bool = false
+    public internal(set) var includesPreferences: Bool = false
 }
 
-enum LedgerBackupTemplateCodec {
+public enum LedgerBackupTemplateCodec {
     static let maximumBytes = 8 * 1024 * 1024
 
     static func encodeWithoutLimit(_ templates: [LedgerRecordTemplate]) throws -> Data {
@@ -234,7 +246,7 @@ enum LedgerBackupTemplateCodec {
         return try decoder.decode([LedgerRecordTemplate].self, from: values)
     }
 
-    static func loadIfPresent(from source: URL) throws -> [LedgerRecordTemplate] {
+    public static func loadIfPresent(from source: URL) throws -> [LedgerRecordTemplate] {
         var metadata = stat()
         guard source.path.withCString({ lstat($0, &metadata) }) == 0 else {
             if errno == ENOENT { return [] }
@@ -248,10 +260,10 @@ enum LedgerBackupTemplateCodec {
     }
 }
 
-enum LedgerBackupInspector {
-    static let maximumBackupBytes = 64 * 1024 * 1024
+public enum LedgerBackupInspector {
+    public static let maximumBackupBytes = 64 * 1024 * 1024
 
-    static func preview(_ source: URL) throws -> LedgerBackupPreview {
+    public static func preview(_ source: URL) throws -> LedgerBackupPreview {
         try preview(read(source))
     }
 
@@ -490,7 +502,7 @@ enum LedgerBackupInspector {
     }
 }
 
-enum LedgerBackupRestore {
+public enum LedgerBackupRestore {
     static let openCopyArgument = "--open-restored-copy"
     private static let copyMarkerName = ".apollocost-restored-copy"
 
@@ -542,12 +554,12 @@ enum LedgerBackupRestore {
         return info.st_mode & S_IFMT
     }
 
-    struct PreparedCopy {
-        let preview: LedgerBackupPreview
+    public struct PreparedCopy {
+        public let preview: LedgerBackupPreview
         fileprivate let backup: LedgerBackupDocument
     }
 
-    static func prepare(_ source: URL) throws -> PreparedCopy {
+    public static func prepare(_ source: URL) throws -> PreparedCopy {
         let backup = try LedgerBackupInspector.read(source)
         let preview = try LedgerBackupInspector.preview(backup)
         guard preview.warnings.isEmpty else {
@@ -566,7 +578,7 @@ enum LedgerBackupRestore {
         try restoreCopy(prepare(source), to: destination, afterCoreFilesStaged: afterCoreFilesStaged)
     }
 
-    static func restoreCopy(_ prepared: PreparedCopy, to destination: URL,
+    public static func restoreCopy(_ prepared: PreparedCopy, to destination: URL,
                             afterCoreFilesStaged: () throws -> Void = {}) throws {
         guard destination.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
         let publication = try LedgerBackupDestination(destination)
@@ -631,8 +643,8 @@ enum LedgerBackupRestore {
     }
 }
 
-enum LedgerBackupExporter {
-    static func write(_ backup: LedgerBackupDocument, to destination: URL) throws {
+public enum LedgerBackupExporter {
+    public static func write(_ backup: LedgerBackupDocument, to destination: URL) throws {
         guard destination.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
         let publication = try LedgerBackupDestination(destination)
         let destination = publication.url
@@ -942,16 +954,16 @@ enum InstalledLedgerMigration {
     }
 }
 
-struct FilterPresetPersistence {
+public struct FilterPresetPersistence {
     private struct Document: Codable {
         var schemaVersion: Int = 1
         var presets: [LedgerFilterPreset]
     }
 
     private let fileURL: URL
-    init(fileURL: URL) { self.fileURL = fileURL }
+    public init(fileURL: URL) { self.fileURL = fileURL }
 
-    func load() throws -> [LedgerFilterPreset] {
+    public func load() throws -> [LedgerFilterPreset] {
         var metadata = stat()
         guard fileURL.path.withCString({ lstat($0, &metadata) }) == 0 else {
             if errno == ENOENT { return [] }
@@ -1128,7 +1140,7 @@ public final class LedgerPersistence {
     }
 
     /// Keep the ledger snapshot stable during export or a companion-file update.
-    func withCurrentSnapshot<T>(exclusive: Bool = false, _ access: () throws -> T) throws -> T {
+    public func withCurrentSnapshot<T>(exclusive: Bool = false, _ access: () throws -> T) throws -> T {
         try LedgerDirectoryLock.withLock(at: fileURL.deletingLastPathComponent(), exclusive: exclusive) {
             try verifyCurrentRevision()
             return try access()

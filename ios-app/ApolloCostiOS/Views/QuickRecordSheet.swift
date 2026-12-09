@@ -10,28 +10,43 @@ struct LedgerRecordPresentation: Identifiable {
     let templateSourceBookID: UUID?
     let templateEditorName: String?
     let onStandardSave: (() -> Void)?
+    let usesOrdinaryPreferences: Bool
+    let isExternalConfirmation: Bool
 
     init(draft: EntryDraft, assetSession: LedgerAssetEntrySession = .init(assetsEnabledAtOpening: nil, isOrdinaryNew: false),
          templateSourceBookID: UUID? = nil, templateEditorName: String? = nil,
-         onStandardSave: (() -> Void)? = nil) {
+         onStandardSave: (() -> Void)? = nil, usesOrdinaryPreferences: Bool = true,
+         isExternalConfirmation: Bool = false) {
         self.draft = draft
         self.assetSession = assetSession
         self.templateSourceBookID = templateSourceBookID
         self.templateEditorName = templateEditorName
         self.onStandardSave = onStandardSave
+        self.usesOrdinaryPreferences = usesOrdinaryPreferences
+        self.isExternalConfirmation = isExternalConfirmation
     }
 }
 
 struct QuickRecordSheet: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(AssetPreferences.enabledKey) private var legacyAssetsEnabled = true
     @StateObject private var draft: EntryDraft
     @State private var expandedParent: UUID?
     @State private var categoryRequest: CategoryRequest?
-    @State private var showOptions = false
+    @State private var optionsRequest: RecordOptionsRequest?
+    @State private var showDate = false
+    @State private var categoryChoice: CategoryRequest?
+    @State private var queuedCategoryParent: UUID?
+    @State private var openingPreferences: LedgerLocalPreferenceSnapshot.RecordValues?
     @State private var showAccountOrder = false
     @State private var openingBookID: UUID?
+    @State private var manuallySelectedAccount = false
+    @State private var showAccountReminder = false
+    @State private var pendingSaveAgain = false
+    @State private var usesOrdinaryPreferences: Bool
     @State private var notice: String?
     @State private var didCompleteSave = false
     @State private var templateName: String
@@ -41,6 +56,7 @@ struct QuickRecordSheet: View {
     private let assetSession: LedgerAssetEntrySession
     private let templateSourceBookID: UUID?
     private let isTemplateEditor: Bool
+    private let isExternalConfirmation: Bool
     private let onStandardSave: (() -> Void)?
 
     init(presentation: LedgerRecordPresentation) {
@@ -50,7 +66,9 @@ struct QuickRecordSheet: View {
         assetSession = presentation.assetSession
         templateSourceBookID = presentation.templateSourceBookID
         isTemplateEditor = presentation.templateEditorName != nil
+        isExternalConfirmation = presentation.isExternalConfirmation
         onStandardSave = presentation.onStandardSave
+        _usesOrdinaryPreferences = State(initialValue: presentation.usesOrdinaryPreferences && presentation.draft.amountText.isEmpty)
     }
 
     private struct CategoryRequest: Identifiable {
@@ -60,6 +78,10 @@ struct QuickRecordSheet: View {
 
     private var code: String { draft.currencyCode ?? "CNY" }
     private var store: LedgerStore { controller.store }
+    private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { openingPreferences ?? store.recordPreferencesSnapshot }
+    private var assetsEnabled: Bool { preferences.assetsEnabled ?? legacyAssetsEnabled }
+    private var uses24Hours: Bool { preferences.uses24HourTime ?? true }
+    private var english: Bool { locale.language.languageCode?.identifier == "en" }
     private var recordBookID: UUID? { isTemplateFlow ? openingBookID : store.activeBookID }
     private var isTemplateFlow: Bool { isTemplateEditor || templateSourceBookID != nil }
     private var categories: [LedgerCategory] {
@@ -69,6 +91,12 @@ struct QuickRecordSheet: View {
     }
     private var roots: [LedgerCategory] { categories.filter { $0.parentID == nil } }
     private var isCategorized: Bool { draft.kind == .expense || draft.kind == .income }
+    private var isOrdinaryDraft: Bool {
+        usesOrdinaryPreferences && !isTemplateFlow && draft.editingEntryID == nil && draft.sourceExpenseID == nil
+    }
+    private var accountChoices: [LedgerAccount] {
+        ledgerRecordAccountChoices(store: store, bookID: recordBookID, includesHidden: preferences.allowsHiddenAccounts)
+    }
     private var attachments: [LedgerImageSelection] {
         draft.imageSelection ?? draft.editedEntrySnapshot?.attachmentPaths.map(LedgerImageSelection.existing) ?? []
     }
@@ -78,6 +106,11 @@ struct QuickRecordSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar.padding(.horizontal, 14).padding(.vertical, 6)
+            if isExternalConfirmation {
+                Text("外链记账草稿 · 请核对并确认保存")
+                    .font(.footnote).foregroundStyle(theme.accentText)
+                    .padding(.horizontal, 14)
+            }
             if isTemplateEditor {
                 TextField("模板名称（最多 60 字）", text: $templateName)
                     .focused($typingTemplateName)
@@ -89,14 +122,19 @@ struct QuickRecordSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if isCategorized { categoryGrid }
                     else if draft.kind == .transfer { transferFields }
-                    else { Text(draft.category).font(.headline).padding() }
+                    else {
+                        HStack {
+                            LedgerSystemIconBadge(title: draft.kind == .refund ? "退款入账" : "余额调整")
+                            Text(draft.category).font(.headline)
+                        }.padding()
+                    }
                 }.padding(.horizontal, 14).padding(.vertical, 6)
             }
             .scrollDismissesKeyboard(.interactively)
-            if isCategorized { subcategoryStrip.padding(.horizontal, 14) }
+            if isCategorized && preferences.inlineCategories { subcategoryStrip.padding(.horizontal, 14) }
             amountPanel.padding(.horizontal, 14).padding(.top, 5)
             VStack(spacing: 6) {
-                if store.selectableAccounts(in: recordBookID).isEmpty {
+                if accountChoices.isEmpty && assetsEnabled {
                     Text("可在「资产」页为当前账本添加账户。").font(.footnote).foregroundStyle(theme.muted)
                 }
                 if isTemplateFlow && !controller.canWrite(bookID: recordBookID) {
@@ -106,28 +144,65 @@ struct QuickRecordSheet: View {
                     Text(message).font(.footnote).foregroundStyle(draft.validationMessage == nil ? theme.accentText : theme.expense)
                         .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("record.feedback")
                 }
-                metadataRow
+                if preferences.prefersRemarks == true { metadataRow }
+                if !typingNote && !typingTemplateName { optionsBar }
+                if preferences.prefersRemarks != true { metadataRow }
                 if !typingNote && !typingTemplateName { keypad }
             }.padding(.horizontal, 12).padding(.top, 7).padding(.bottom, 4).background(theme.background)
         }
         .foregroundStyle(theme.text).background(theme.background)
         .tint(theme.accentText)
-        .onAppear {
-            if openingBookID == nil { openingBookID = store.activeBookID }
-            if isCategorized, let existing = categories.first(where: { $0.id == draft.selectedCategoryID }) {
-                expandedParent = existing.parentID ?? existing.id
-            } else if isCategorized, draft.editingEntryID == nil { selectFirstCategory() }
-        }
+        .environment(\.ledgerSystemIcons, LedgerSystemIconAppearance(storage: store.preferences,
+            style: store.recordPreferencesSnapshot.systemIconStyle))
+        .onAppear(perform: prepareOpening)
         .sheet(item: $categoryRequest) { request in
             CategoryManagerSheet(kind: draft.kind, parentID: request.parent) { category in
                 if category.kind != draft.kind { changeKind(category.kind) }
-                draft.selectCategory(category)
                 expandedParent = category.parentID ?? category.id
+                if preferences.hidesParentCategoryChoice != true || children(of: category.id).isEmpty {
+                    selectCategory(category)
+                }
             }
         }
-        .sheet(isPresented: $showOptions) {
+        .sheet(item: $categoryChoice, onDismiss: {
+            if let parent = queuedCategoryParent {
+                queuedCategoryParent = nil
+                categoryRequest = .init(parent: parent)
+            }
+        }) { request in
+            NavigationStack {
+                LedgerForm {
+                    if let parent = request.parent, let category = roots.first(where: { $0.id == parent }) {
+                        ForEach(categoryChoices(parent: category)) { choice in
+                            Button {
+                                selectCategory(choice)
+                                expandedParent = category.id
+                                categoryChoice = nil
+                            } label: { categoryLabel(choice) }
+                        }
+                        Button {
+                            queuedCategoryParent = parent
+                            categoryChoice = nil
+                        } label: { Label("加二级", systemImage: "plus") }
+                            .disabled(isTemplateFlow && !controller.canWrite(bookID: recordBookID))
+                    }
+                }
+                .navigationTitle("选择分类")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消") { categoryChoice = nil }
+                    }
+                }
+            }
+        }
+        .sheet(item: $optionsRequest) { request in
             RecordOptions(draft: draft, files: files, original: attachments, bookID: recordBookID,
-                          isTemplateEditor: isTemplateEditor, showsTemplateFields: isTemplateFlow)
+                          isTemplateEditor: isTemplateEditor, preferences: preferences, option: request.option,
+                          selectAccount: selectAccountManually)
+        }
+        .sheet(isPresented: $showDate) {
+            RecordDatePanels(date: $draft.date, preferences: preferences)
         }
         .sheet(isPresented: $showAccountOrder) {
             NavigationStack {
@@ -138,6 +213,10 @@ struct QuickRecordSheet: View {
                         }
                     }
             }
+        }
+        .confirmationDialog("尚未选择账户", isPresented: $showAccountReminder, titleVisibility: .visible) {
+            Button("继续保存") { save(again: pendingSaveAgain, confirmedAccount: true) }
+            Button("返回选择", role: .cancel) {}
         }
     }
 
@@ -163,7 +242,7 @@ struct QuickRecordSheet: View {
             } label: {
                 HStack(spacing: 3) { Text(code).font(.caption.bold()); Image(systemName: "chevron.down").font(.caption2) }
                     .padding(.horizontal, 10).frame(minHeight: 40).background(theme.soft, in: Capsule())
-            }.disabled(draft.isSplitPayment || isTemplateEditor).accessibilityLabel("记账币种 " + code)
+            }.disabled(draft.isSplitPayment || isTemplateEditor || isExternalConfirmation).accessibilityLabel("记账币种 " + code)
         }
     }
 
@@ -172,11 +251,16 @@ struct QuickRecordSheet: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 6) {
                 ForEach(roots) { category in
                     let selected = expandedParent == category.id || draft.selectedCategoryID == category.id
-                    let hasChildren = categories.contains { $0.parentID == category.id }
+                    let hasChildren = !children(of: category.id).isEmpty
                     Button {
-                        expandedParent = category.id
-                        draft.selectCategory(category)
-                        draft.validationMessage = nil
+                        if !preferences.inlineCategories && hasChildren {
+                            categoryChoice = .init(parent: category.id)
+                        } else {
+                            expandedParent = category.id
+                            if !hasChildren || preferences.hidesParentCategoryChoice != true {
+                                selectCategory(category)
+                            }
+                        }
                     } label: {
                         VStack(spacing: 4) {
                             ZStack(alignment: .topTrailing) {
@@ -205,12 +289,12 @@ struct QuickRecordSheet: View {
     }
 
     @ViewBuilder private var subcategoryStrip: some View {
-        if let expandedParent {
+        if let expandedParent, let parent = roots.first(where: { $0.id == expandedParent }) {
             ScrollView(.horizontal) {
                 HStack {
-                    ForEach(categories.filter { $0.parentID == expandedParent }) { category in
+                    ForEach(categoryChoices(parent: parent)) { category in
                         let selected = draft.selectedCategoryID == category.id
-                        Button(category.name) { draft.selectCategory(category) }
+                        Button(category.name) { selectCategory(category) }
                             .padding(.horizontal, 10).frame(minHeight: 34)
                             .foregroundStyle(selected ? theme.accentForeground : theme.text)
                             .background(selected ? theme.accent : theme.card, in: Capsule())
@@ -224,13 +308,35 @@ struct QuickRecordSheet: View {
         }
     }
 
+    private func children(of parent: UUID) -> [LedgerCategory] { categories.filter { $0.parentID == parent } }
+
+    private func categoryChoices(parent: LedgerCategory) -> [LedgerCategory] {
+        let children = children(of: parent.id)
+        guard !children.isEmpty else { return [] }
+        return preferences.hidesParentCategoryChoice == true ? children : [parent] + children
+    }
+
+    private func categoryLabel(_ category: LedgerCategory) -> some View {
+        HStack {
+            LedgerCategoryGlyph(category: category).foregroundStyle(ledgerSwatch(category.colorHex))
+            Text(category.name)
+            Spacer()
+            if draft.selectedCategoryID == category.id {
+                Image(systemName: "checkmark").foregroundStyle(theme.accentText)
+            }
+        }
+        .foregroundStyle(theme.text)
+        .accessibilityAddTraits(draft.selectedCategoryID == category.id ? .isSelected : [])
+    }
+
     private var amountPanel: some View {
         let amount = QuickRecordCommit.previewMinor(draft)
+        let numberFonts = LedgerNumberFontOptions(selectedID: store.recordPreferencesSnapshot.recordNumberFontID)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(LedgerCurrency.symbol(code)).font(.headline).foregroundStyle(theme.muted)
+                Text(LedgerCurrency.symbol(code)).ledgerHero(24, currency: true).foregroundStyle(theme.muted)
                 Text(draft.replicaAmountDisplay.isEmpty ? "0.00" : draft.replicaAmountDisplay)
-                    .font(.ledgerHero(34)).lineLimit(1).minimumScaleFactor(0.5).accessibilityIdentifier("record.amount")
+                    .ledgerHero(34).lineLimit(1).minimumScaleFactor(0.5).accessibilityIdentifier("record.amount")
                 Spacer()
                 HStack(spacing: 4) {
                     ForEach([AmountOperation.multiply, .divide], id: \.rawValue) { op in
@@ -248,7 +354,7 @@ struct QuickRecordSheet: View {
                 HStack(spacing: 10) { conversions(amount: amount) }
                 VStack(alignment: .leading, spacing: 3) { conversions(amount: amount) }
             }
-        }.ledgerCard()
+        }.ledgerCard().environment(\.ledgerNumberFonts, numberFonts)
     }
 
     @ViewBuilder private func conversions(amount: Int64?) -> some View {
@@ -262,7 +368,7 @@ struct QuickRecordSheet: View {
         let rate = target == "CNY" ? origin : LedgerCurrency.crossRate(sourceBaseRate: origin, destinationBaseRate: controller.rate(target))
         guard let amount, let rate,
               let converted = LedgerCurrency.convert(amount, rate: rate) else { return "—" }
-        return (Decimal(converted) / 100).formatted(.number.precision(.fractionLength(2)))
+        return preferences.moneyDisplay.currency(converted, code: target)
     }
 
     private var transferFields: some View {
@@ -270,17 +376,15 @@ struct QuickRecordSheet: View {
             HStack { Text("转出账户"); Spacer(); accountMenu(selection: draft.fromAccountID, external: true, set: selectSource) }
             Divider()
             HStack { Text("转入账户"); Spacer(); accountMenu(selection: draft.toAccountID, external: true) { draft.toAccountID = $0 } }
-            Divider()
-            Button { showOptions = true } label: {
-                HStack { Text("手续费与优惠"); Spacer(); Image(systemName: "chevron.right").font(.caption) }
-            }.buttonStyle(.plain).foregroundStyle(theme.accentText)
         }.font(.subheadline).ledgerCard()
     }
 
     private func accountMenu(selection: UUID?, external: Bool, set: @escaping (UUID?) -> Void) -> some View {
         Menu {
-            if external { Button("外部账户") { if selection != nil { set(nil) } } }
-            ForEach(store.recordAccounts(in: recordBookID, selectedID: selection).filter { !isTemplateEditor || $0.currencyCode == "CNY" }) { account in
+            Button(external ? "外部账户" : "不选账户") { if selection != nil { set(nil) } }
+            ForEach(ledgerRecordAccountChoices(store: store, bookID: recordBookID, selectedID: selection,
+                                              includesHidden: preferences.allowsHiddenAccounts)
+                .filter { !isTemplateEditor || $0.currencyCode == "CNY" }) { account in
                 Button(account.name + " · " + account.currencyCode) {
                     if selection != account.id { set(account.id) }
                 }
@@ -295,58 +399,122 @@ struct QuickRecordSheet: View {
     }
     private var metadataRow: some View {
         HStack(spacing: 8) {
-            if draft.isSplitPayment {
-                Button("组合付款 · \(draft.splitLines.count) 户") { showOptions = true }
-                    .font(.caption.bold()).padding(.horizontal, 8).frame(minHeight: 40).background(theme.soft, in: Capsule())
-            } else if draft.kind != .transfer {
-                accountMenu(selection: draft.accountID, external: false) { id in
-                    store.selectRecordAccount(id, draft: draft)
-                    fillMissingRate()
-                }.padding(.horizontal, 9).frame(minHeight: 40).background(theme.card, in: Capsule())
-            }
             TextField("添加备注", text: $draft.note).font(.subheadline).focused($typingNote)
                 .submitLabel(.done).onSubmit { typingNote = false }
-                .padding(.horizontal, 10).frame(height: 40).background(theme.card, in: Capsule())
+                .padding(.horizontal, 10).frame(minHeight: 44).background(theme.card, in: Capsule())
             if typingNote {
                 Button("收起") { typingNote = false }.font(.caption.bold())
-            } else {
-                Button { showOptions = true } label: {
-                    Image(systemName: "slider.horizontal.3").frame(width: 40, height: 40).background(theme.soft, in: Circle())
-                }.accessibilityLabel("付款方式、费用、日期与附件")
+            } else if !isTemplateEditor {
+                Button { showDate = true } label: {
+                    Label(LedgerClockDisplay.dated(draft.date, pattern: "MM/dd", uses24Hours: uses24Hours, english: english),
+                          systemImage: "calendar")
+                        .font(.caption.weight(.semibold)).monospacedDigit().lineLimit(1)
+                        .padding(.horizontal, 9).frame(minHeight: 44).background(theme.soft, in: Capsule())
+                }
+                .accessibilityLabel(english ? "Change transaction date" : "更改账单日期")
+                .accessibilityValue(LedgerClockDisplay.dated(draft.date, pattern: "yyyy/MM/dd", uses24Hours: uses24Hours, english: english))
+                .accessibilityIdentifier("record.date")
             }
         }
     }
 
+    private var optionsBar: some View {
+        let compact = preferences.recordOptionsStyle == 0
+        let ordered: [LedgerRecordOption] = compact
+            ? (draft.kind == .transfer ? [.fee, .discount, .image, .tag, .marks] : [.account, .discount, .image, .tag, .marks, .reimbursement])
+            : LedgerRecordOption.configured(preferences.visibleOptions) + [.marks]
+        return HStack(spacing: 6) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(ordered.filter { available($0) }) { option in
+                        if option == .account && !draft.isSplitPayment {
+                            accountMenu(selection: draft.accountID, external: false, set: selectAccountManually)
+                                .padding(.horizontal, 9)
+                                .frame(minHeight: 44)
+                                .background(theme.card, in: Capsule())
+                        } else {
+                            Button { optionsRequest = .init(option: option) } label: {
+                                let title = option == .account ? "组合付款 · \(draft.splitLines.count) 户" : option.title(locale: locale)
+                                if compact && [.discount, .image, .tag, .marks].contains(option) {
+                                    optionGlyph(option)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .background(optionSelected(option) ? theme.soft : theme.card, in: Circle())
+                                        .accessibilityLabel(title)
+                                } else {
+                                    Label { Text(title) } icon: { optionGlyph(option) }
+                                        .padding(.horizontal, 9).frame(minHeight: 44)
+                                        .background(optionSelected(option) ? theme.soft : theme.card, in: Capsule())
+                                }
+                            }
+                            .accessibilityAddTraits(optionSelected(option) ? .isSelected : [])
+                        }
+                    }
+                }.buttonStyle(.plain).font(.caption.weight(.semibold))
+            }.scrollIndicators(.hidden)
+            Button { optionsRequest = .init() } label: {
+                Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44).background(theme.soft, in: Circle())
+            }.accessibilityLabel(english ? "More transaction options" : "更多账单选项")
+        }
+        .accessibilityIdentifier(compact ? "record.options.compact" : "record.options.standard")
+    }
+
+    @ViewBuilder private func optionGlyph(_ option: LedgerRecordOption) -> some View {
+        if option == .fee || option == .discount {
+            LedgerSystemIconBadge(title: option.rawValue, size: 19)
+        } else {
+            Image(systemName: option.symbol)
+        }
+    }
+
+    private func available(_ option: LedgerRecordOption) -> Bool {
+        option.isAvailable(draft: draft, preferences: preferences, isTemplateEditor: isTemplateEditor, hasImages: !attachments.isEmpty)
+    }
+
+    private func optionSelected(_ option: LedgerRecordOption) -> Bool {
+        switch option {
+        case .account: draft.isSplitPayment || draft.accountID != nil
+        case .tag: !draft.tagIDs.isEmpty
+        case .fee: (Money.parseMinorUnits(draft.feeText) ?? 0) > 0
+        case .discount: (Money.parseMinorUnits(draft.discountText) ?? 0) > 0
+        case .reimbursement: draft.isReimbursable
+        case .image: !attachments.isEmpty
+        case .marks: draft.excludeFromIncomeExpense || draft.excludeFromBudget
+        }
+    }
+
     private var keypad: some View {
-        let complete = isTemplateFlow ? "保存" : "完成"
+        let complete = isExternalConfirmation ? "确认保存" : isTemplateFlow ? "保存" : "完成"
         let again = templateSourceBookID != nil ? "保存再记" : "再记"
         let keys = ["7","8","9","⌫", "4","5","6","+", "1","2","3","−", ".","0",again,complete]
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 5) {
             ForEach(keys, id: \.self) { key in
                 Button { press(key) } label: {
                     Group {
-                        if key == "⌫" { Image(systemName: "delete.left") }
-                        else { Text(key) }
+                        if key == "⌫" {
+                            Image(systemName: "delete.left").font(.title3)
+                        } else if key == complete || key == again {
+                            Text(key).font(key == again && templateSourceBookID != nil ? .subheadline.bold() : .headline)
+                        } else {
+                            Text(key).ledgerHero(22)
+                        }
                     }
-                    .font(key == again && templateSourceBookID != nil ? .subheadline.bold() :
-                          key == complete || key == again ? .headline : .ledgerHero(22))
                     .lineLimit(1).minimumScaleFactor(0.75)
                     .frame(maxWidth: .infinity, minHeight: keyHeight)
                     .foregroundStyle(key == complete ? theme.accentForeground : theme.text)
                     .background(key == complete ? theme.accent : theme.card, in: RoundedRectangle(cornerRadius: 11))
                 }.buttonStyle(.plain).accessibilityLabel(key == "⌫" ? "退格" : key)
                     .disabled(key == again && draft.editingEntryID != nil)
-                    .opacity(key == again && isTemplateEditor ? 0 : 1)
-                    .disabled((key == again && isTemplateEditor) ||
+                    .opacity(key == again && (isTemplateEditor || isExternalConfirmation) ? 0 : 1)
+                    .disabled((key == again && (isTemplateEditor || isExternalConfirmation)) ||
                               (isTemplateFlow && (key == again || key == complete) && !controller.canWrite(bookID: recordBookID)))
-                    .accessibilityHidden(key == again && isTemplateEditor)
+                    .accessibilityHidden(key == again && (isTemplateEditor || isExternalConfirmation))
             }
-        }
+        }.environment(\.ledgerNumberFonts, LedgerNumberFontOptions(selectedID: store.recordPreferencesSnapshot.recordNumberFontID))
     }
     private func press(_ key: String) {
         notice = nil
         switch key {
-        case "完成", "保存": save(again: false)
+        case "完成", "保存", "确认保存": save(again: false)
         case "再记", "保存再记": save(again: true)
         case "⌫": draft.replicaDeleteAmountKey()
         case "+": operation(.add)
@@ -358,21 +526,81 @@ struct QuickRecordSheet: View {
         notice = nil
         draft.validationMessage = draft.replicaOperationKey(operation, alternate: operation)
     }
+    private func prepareOpening() {
+        guard openingPreferences == nil else { return }
+        openingPreferences = store.recordPreferencesSnapshot
+        if openingBookID == nil { openingBookID = store.activeBookID }
+        let fresh = isOrdinaryDraft
+        if fresh && draft.kind == .expense, preferences.remembersLastRecordKind == true,
+           let raw = preferences.lastRecordKind, let remembered = EntryKind(rawValue: raw),
+           [.income, .transfer].contains(remembered),
+           assetSession.keepsInitialKind(isTransfer: remembered == .transfer) {
+            changeKind(remembered)
+        } else if isCategorized, let existing = categories.first(where: { $0.id == draft.selectedCategoryID }) {
+            expandedParent = existing.parentID ?? existing.id
+        } else if isExternalConfirmation, let existing = categories.first(where: { $0.name == draft.category }) {
+            expandedParent = existing.parentID ?? existing.id
+        } else if isCategorized, !isExternalConfirmation, draft.editingEntryID == nil {
+            selectFirstCategory()
+        }
+        if fresh { recommendAccount(useFallback: true) }
+    }
+
     private func selectFirstCategory() {
-        if let category = roots.first(where: { $0.name == draft.category }) ?? roots.first {
-            draft.selectCategory(category)
-            expandedParent = category.id
+        if let category = categories.first(where: { $0.id == draft.selectedCategoryID })
+            ?? roots.first(where: { $0.name == draft.category }) ?? roots.first {
+            let selectable = preferences.hidesParentCategoryChoice == true ? children(of: category.id).first ?? category : category
+            draft.selectCategory(selectable)
+            expandedParent = selectable.parentID ?? selectable.id
         }
     }
+
+    private func selectCategory(_ category: LedgerCategory) {
+        draft.selectCategory(category)
+        draft.validationMessage = nil
+        recommendAccount()
+    }
+
     private func changeKind(_ kind: EntryKind) {
+        guard kind != draft.kind else { return }
         guard assetSession.permitsKindChange(currentIsTransfer: draft.kind == .transfer, requestsTransfer: kind == .transfer) else { return }
         draft.changeRecordKind(to: kind)
         expandedParent = nil
-        if isCategorized { selectFirstCategory() }
+        manuallySelectedAccount = false
+        if isCategorized {
+            selectFirstCategory()
+            recommendAccount(useFallback: true)
+        }
         else if kind == .transfer {
             draft.category = kind.defaultCategory
             selectSource(draft.fromAccountID)
         }
+    }
+
+    private func selectAccountManually(_ id: UUID?) {
+        manuallySelectedAccount = true
+        store.selectRecordAccount(id, draft: draft)
+        fillMissingRate()
+    }
+
+    private func recommendAccount(useFallback: Bool = false) {
+        guard isOrdinaryDraft, isCategorized, !draft.isSplitPayment, !manuallySelectedAccount,
+              let bookID = recordBookID, bookID == store.activeBookID else { return }
+        let accounts = accountChoices
+        let available = Set(accounts.map(\.id))
+        let byBook = draft.kind == .income ? preferences.incomeAccounts : preferences.expenseAccounts
+        let preferred = byBook[bookID.uuidString].flatMap(UUID.init(uuidString:)).flatMap { available.contains($0) ? $0 : nil }
+        let history = (preferences.recommendsCategoryAccount || preferences.recommendsLastAccount) && preferred == nil
+            ? store.sortedEntries.filter { $0.kind == draft.kind && $0.accountID.map(available.contains) == true } : []
+        let category = preferences.recommendsCategoryAccount ? history.first {
+            $0.categoryID.map { $0 == draft.selectedCategoryID } ?? ($0.category == draft.category)
+        }?.accountID : nil
+        let recent = preferences.recommendsLastAccount ? history.first?.accountID : nil
+        let fallback = useFallback ? accounts.first?.id : nil
+        guard useFallback || preferred != nil || category != nil || recent != nil else { return }
+        let account = preferred ?? category ?? recent ?? fallback
+        if account != draft.accountID { store.selectRecordAccount(account, draft: draft) }
+        fillMissingRate()
     }
     private func selectSource(_ id: UUID?) {
         store.selectTransferSourceAccount(id, draft: draft)
@@ -384,8 +612,8 @@ struct QuickRecordSheet: View {
     private func fillMissingRate() {
         if code != "CNY", draft.exchangeRate?.isEmpty != false { draft.exchangeRate = controller.rate(code) }
     }
-    private func save(again: Bool) {
-        guard !didCompleteSave else { return }
+    private func save(again: Bool, confirmedAccount: Bool = false) {
+        guard !didCompleteSave, !isExternalConfirmation || !again else { return }
         guard controller.canWrite(bookID: openingBookID) else { draft.validationMessage = "账本已切换或只读，请重新打开记账。"; return }
         if isTemplateEditor {
             if draft.pendingAmountOperation != nil, let error = draft.finishAmountCalculation() {
@@ -407,15 +635,28 @@ struct QuickRecordSheet: View {
             draft.validationMessage = "模板草稿须保存在模板所属账本。"
             return
         }
+        if !confirmedAccount && isOrdinaryDraft && isCategorized && !draft.isSplitPayment && draft.accountID == nil
+            && preferences.remindsAccount && assetsEnabled && !accountChoices.isEmpty {
+            pendingSaveAgain = again
+            showAccountReminder = true
+            return
+        }
+        let savedKind = draft.kind
+        let remember = isOrdinaryDraft && [.expense, .income, .transfer].contains(savedKind)
+            && store.recordPreferencesSnapshot.remembersLastRecordKind == true
         let error = QuickRecordCommit.save(draft, in: store, again: again)
         draft.validationMessage = error
         guard error == nil else { return }
+        let preferencesError = remember ? store.updateRecordPreferences { $0.lastRecordKind = savedKind.rawValue } : nil
         files.clear()
         if again {
             if let templateSourceBookID { draft.targetBookID = templateSourceBookID }
             expandedParent = nil
-            if isCategorized { selectFirstCategory() }
-            notice = "已保存，可继续记账。"
+            if isCategorized {
+                selectFirstCategory()
+                recommendAccount(useFallback: true)
+            }
+            notice = preferencesError.map { "账单已保存。记账属性未能记住：\($0)" } ?? "已保存，可继续记账。"
         } else {
             didCompleteSave = true
             dismiss()
@@ -452,88 +693,175 @@ final class DraftImageFiles: ObservableObject {
     deinit { for url in owned { try? FileManager.default.removeItem(at: url) } }
 }
 
+private struct RecordOptionsRequest: Identifiable {
+    let id = UUID()
+    var option: LedgerRecordOption?
+}
+
+private extension LedgerRecordOption {
+    @MainActor
+    func isAvailable(draft: EntryDraft, preferences: LedgerLocalPreferenceSnapshot.RecordValues,
+                     isTemplateEditor: Bool, hasImages: Bool) -> Bool {
+        let isExpense = draft.kind == .expense
+        let isTransfer = draft.kind == .transfer
+        let currency = draft.currencyCode ?? "CNY"
+        switch self {
+        case .account:
+            return !isTransfer
+        case .tag:
+            return true
+        case .fee:
+            return isTransfer
+        case .discount:
+            return isTransfer || (isExpense && currency == "CNY" && !draft.isSplitPayment && preferences.expenseDiscountEnabled != false)
+        case .reimbursement:
+            return isExpense && preferences.reimbursementEnabled != false && (currency == "CNY" || draft.isReimbursable)
+        case .image:
+            return !isTemplateEditor && (preferences.billImagesEnabled != false || hasImages)
+        case .marks:
+            return preferences.billMarksEnabled != false && (draft.kind == .income || isExpense && !draft.isReimbursable)
+        }
+    }
+}
+
 private struct RecordOptions: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @ObservedObject var draft: EntryDraft
     let files: DraftImageFiles
     let original: [LedgerImageSelection]
     let bookID: UUID?
     let isTemplateEditor: Bool
-    let showsTemplateFields: Bool
+    let preferences: LedgerLocalPreferenceSnapshot.RecordValues
+    let option: LedgerRecordOption?
+    let selectAccount: (UUID?) -> Void
     @State private var loading = false
+    @State private var showDate = false
     private var attachments: [LedgerImageSelection] { draft.imageSelection ?? original }
-    private var accounts: [LedgerAccount] {
-        controller.store.recordAccounts(in: bookID).filter { !isTemplateEditor || $0.currencyCode == "CNY" }
-    }
+    private var currency: String { draft.currencyCode ?? "CNY" }
 
     var body: some View {
         NavigationStack {
             LedgerForm {
-                if !isTemplateEditor { DatePicker("账单日期", selection: $draft.date) }
-                if draft.kind == .transfer {
-                    TransferAdjustmentFields(draft: draft, accounts: accounts)
-                } else if draft.kind == .expense {
-                    Section {
-                        if (draft.currencyCode ?? "CNY") == "CNY" {
-                            NavigationLink {
-                                SplitPaymentEditor(draft: draft)
-                            } label: {
-                                LabeledContent("付款方式", value: draft.isSplitPayment ? "组合付款" : "单账户")
-                            }
-                        }
-                        let account = controller.store.accounts.first { $0.id == draft.accountID }
-                        if (account?.currencyCode ?? "CNY") == "CNY" || draft.isReimbursable {
-                            Toggle("待报销", isOn: $draft.isReimbursable)
-                        }
-                        if showsTemplateFields && !draft.isSplitPayment && (draft.currencyCode ?? "CNY") == "CNY" {
-                            TextField("优惠金额", text: $draft.discountText).keyboardType(.decimalPad)
-                            if (Money.parseMinorUnits(draft.discountText) ?? 0) > 0 {
-                                AccountChoice(title: "优惠入账账户", accounts: accounts, selection: $draft.discountAccountID)
-                            }
+                if let option {
+                    if available(option) { fields(for: option) }
+                } else {
+                    if !isTemplateEditor {
+                        Button { showDate = true } label: {
+                            LabeledContent("账单日期", value: LedgerClockDisplay.dated(draft.date, pattern: "yyyy/MM/dd",
+                                uses24Hours: preferences.uses24HourTime ?? true,
+                                english: locale.language.languageCode?.identifier == "en"))
                         }
                     }
-                }
-                if let code = draft.currencyCode, code != "CNY" {
-                    Section("入账汇率") {
-                        HStack {
-                            Text("1 " + code + " =")
-                            TextField("汇率", text: Binding(get: { draft.exchangeRate ?? "" }, set: { draft.exchangeRate = $0 }))
-                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
-                            Text("CNY")
-                        }
+                    ForEach(LedgerRecordOption.allCases.filter { available($0) && $0 != .image }) { item in
+                        fields(for: item)
                     }
+                    if currency != "CNY" { rateFields }
+                    if available(.image) { fields(for: .image) }
                 }
-                if showsTemplateFields { templateFields }
-                if !isTemplateEditor {
-                    LedgerImageFields(attachments: Binding(get: { attachments }, set: { draft.imageSelection = $0 }),
-                                      loading: $loading, files: files)
-                }
-            }.navigationTitle(isTemplateEditor ? "模板选项" : "账单选项").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() }.disabled(loading) } }
+            }
+            .navigationTitle(option?.title(locale: locale) ?? (isTemplateEditor ? "模板选项" : "账单选项"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() }.disabled(loading) } }
+            .sheet(isPresented: $showDate) { RecordDatePanels(date: $draft.date, preferences: preferences) }
         }
         .interactiveDismissDisabled(loading)
     }
 
-    private var templateFields: some View {
-        let tags = controller.store.tags.filter {
+    private func available(_ option: LedgerRecordOption) -> Bool {
+        option.isAvailable(draft: draft, preferences: preferences, isTemplateEditor: isTemplateEditor, hasImages: !attachments.isEmpty)
+    }
+
+    private func accounts(selected: UUID?) -> [LedgerAccount] {
+        ledgerRecordAccountChoices(store: controller.store, bookID: bookID, selectedID: selected,
+                                   includesHidden: preferences.allowsHiddenAccounts)
+            .filter { !isTemplateEditor || $0.currencyCode == "CNY" }
+    }
+
+    @ViewBuilder private func fields(for option: LedgerRecordOption) -> some View {
+        switch option {
+        case .account:
+            Section {
+                if !draft.isSplitPayment {
+                    AccountChoice(title: "记账账户", accounts: accounts(selected: draft.accountID), selection: .init(
+                        get: { draft.accountID }, set: selectAccount
+                    ))
+                }
+                if draft.kind == .expense && currency == "CNY" {
+                    NavigationLink {
+                        SplitPaymentEditor(draft: draft)
+                    } label: {
+                        LabeledContent("付款方式", value: draft.isSplitPayment ? "组合付款" : "单账户")
+                    }
+                }
+            }
+        case .tag:
+            if self.option == .tag {
+                tagFields
+            } else {
+                let selected = tags.filter { draft.tagIDs.contains($0.id) }.map(\.name)
+                NavigationLink {
+                    LedgerForm { tagFields }.navigationTitle("标签")
+                } label: {
+                    LabeledContent("标签", value: selected.isEmpty ? "未选择" : selected.joined(separator: "、"))
+                }
+            }
+        case .fee:
+            adjustmentFields("手续费", text: $draft.feeText, accountTitle: "扣费账户", selected: $draft.feeAccountID)
+        case .discount:
+            adjustmentFields("优惠金额", text: $draft.discountText, accountTitle: "优惠入账账户", selected: $draft.discountAccountID)
+        case .reimbursement:
+            Section { Toggle("待报销", isOn: $draft.isReimbursable) }
+        case .image:
+            LedgerImageFields(attachments: Binding(get: { attachments }, set: { draft.imageSelection = $0 }),
+                              loading: $loading, files: files, allowsAdding: preferences.billImagesEnabled != false)
+        case .marks:
+            Section("账单标记") {
+                Toggle("不计入收支", isOn: $draft.excludeFromIncomeExpense)
+                if draft.kind != .income { Toggle("不计入预算", isOn: $draft.excludeFromBudget) }
+            }
+        }
+    }
+
+    private func adjustmentFields(_ title: String, text: Binding<String>, accountTitle: String,
+                                  selected: Binding<UUID?>) -> some View {
+        Section {
+            LabeledContent(title) {
+                TextField("0.00", text: text).keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing).monospacedDigit().accessibilityLabel(title)
+            }
+            if (Money.parseMinorUnits(text.wrappedValue) ?? 0) > 0 {
+                AccountChoice(title: accountTitle, accounts: accounts(selected: selected.wrappedValue), selection: selected)
+            }
+        }
+    }
+
+    private var rateFields: some View {
+        Section("入账汇率") {
+            HStack {
+                Text("1 " + currency + " =")
+                TextField("汇率", text: Binding(get: { draft.exchangeRate ?? "" }, set: { draft.exchangeRate = $0 }))
+                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                Text("CNY")
+            }
+        }
+    }
+
+    private var tags: [LedgerTag] {
+        controller.store.tags.filter {
             $0.isAvailable(in: bookID) && ($0.isArchived != true || draft.tagIDs.contains($0.id))
         }
-        return Section("记账属性") {
-            Toggle("不计入收支", isOn: $draft.excludeFromIncomeExpense)
-            if draft.kind != .income { Toggle("不计入预算", isOn: $draft.excludeFromBudget) }
-            NavigationLink {
-                LedgerForm {
-                    if tags.isEmpty { Text("当前账本暂无可选标签") }
-                    ForEach(tags) { tag in
-                        Toggle(tag.name, isOn: Binding(
-                            get: { draft.tagIDs.contains(tag.id) },
-                            set: { if $0 { draft.tagIDs.insert(tag.id) } else { draft.tagIDs.remove(tag.id) } }
-                        ))
-                    }
-                }.navigationTitle("标签")
-            } label: {
-                LabeledContent("标签", value: tags.filter { draft.tagIDs.contains($0.id) }.map(\.name).joined(separator: "、"))
+    }
+
+    private var tagFields: some View {
+        Section {
+            if tags.isEmpty { Text("当前账本暂无可选标签") }
+            ForEach(tags) { tag in
+                Toggle(tag.name, isOn: Binding(
+                    get: { draft.tagIDs.contains(tag.id) },
+                    set: { if $0 { draft.tagIDs.insert(tag.id) } else { draft.tagIDs.remove(tag.id) } }
+                ))
             }
         }
     }
@@ -545,6 +873,7 @@ struct LedgerImageFields: View {
     @Binding var attachments: [LedgerImageSelection]
     @Binding var loading: Bool
     let files: DraftImageFiles
+    var allowsAdding = true
     @State private var picked: [PhotosPickerItem] = []
     @State private var error: String?
 
@@ -561,7 +890,7 @@ struct LedgerImageFields: View {
                 }
             }
             if loading { ProgressView("正在读取图片") }
-            else if attachments.count < LedgerImageStorage.maximumAttachmentCount {
+            else if allowsAdding && attachments.count < LedgerImageStorage.maximumAttachmentCount {
                 PhotosPicker(selection: $picked, maxSelectionCount: LedgerImageStorage.maximumAttachmentCount - attachments.count,
                              selectionBehavior: .ordered, matching: .images) {
                     Label("选择照片", systemImage: "photo.on.rectangle.angled")

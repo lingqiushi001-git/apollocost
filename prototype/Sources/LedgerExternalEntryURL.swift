@@ -20,8 +20,8 @@ enum LedgerExternalEntryURLError: Error, Equatable, CustomStringConvertible, Loc
 
 /// A parsed request for an in-memory confirmation draft only. Parsing never
 /// selects a ledger, looks up references, writes persistence, or saves entries.
-struct LedgerExternalEntryRequest: Equatable {
-    var requestID: UUID?
+public struct LedgerExternalEntryRequest: Equatable {
+    public internal(set) var requestID: UUID?
     var kind: LedgerExternalEntryKind
     var bookID: UUID?
     var amountMinor: Int64?
@@ -44,7 +44,7 @@ struct LedgerExternalEntryRequest: Equatable {
     /// Parses the owned `scheme://quick_record` route. An empty route creates
     /// an unprefilled expense request; any query-bearing route is versioned and
     /// identified so the caller can deduplicate it while the app is running.
-    static func parse(
+    public static func parse(
         _ raw: String,
         expectedScheme: String = "apollocost"
     ) throws -> LedgerExternalEntryRequest {

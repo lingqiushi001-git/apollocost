@@ -2,10 +2,10 @@ import Foundation
 
 /// Local Foundation zh_Hans_CN `B` ranges, bounded by matching source upper-edge
 /// samples. Every source lower boundary has not been independently observed.
-enum LedgerFlexibleDayPeriod: Int, CaseIterable, Sendable {
+public enum LedgerFlexibleDayPeriod: Int, CaseIterable, Sendable {
     case dawn, earlyMorning, morning, noon, afternoon, evening
-    var title: String { ["凌晨", "早上", "上午", "中午", "下午", "晚上"][rawValue] }
-    var hours: ClosedRange<Int> {
+    public var title: String { ["凌晨", "早上", "上午", "中午", "下午", "晚上"][rawValue] }
+    public var hours: ClosedRange<Int> {
         switch self {
         case .dawn: return 0...4
         case .earlyMorning: return 5...7
@@ -15,14 +15,14 @@ enum LedgerFlexibleDayPeriod: Int, CaseIterable, Sendable {
         case .evening: return 19...23
         }
     }
-    static func containing(hour: Int) -> Self? { allCases.first { $0.hours.contains(hour) } }
-    func clampedHour(_ currentHour: Int) -> Int { min(max(currentHour, hours.lowerBound), hours.upperBound) }
-    static func hour12(_ hour: Int) -> Int { hour % 12 == 0 ? 12 : hour % 12 }
+    public static func containing(hour: Int) -> Self? { allCases.first { $0.hours.contains(hour) } }
+    public func clampedHour(_ currentHour: Int) -> Int { min(max(currentHour, hours.lowerBound), hours.upperBound) }
+    public static func hour12(_ hour: Int) -> Int { hour % 12 == 0 ? 12 : hour % 12 }
 }
 
-enum LedgerCalendarTwelveHourDisplay {
+public enum LedgerCalendarTwelveHourDisplay {
     /// Only the calendar chip uses `Bh:mm`; GU's global `ahh:mm` contract stays.
-    static func clock(_ date: Date, calendar: Calendar = .current) -> String {
+    public static func clock(_ date: Date, calendar: Calendar = .current) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_Hans_CN")
         formatter.calendar = calendar
@@ -42,42 +42,42 @@ extension LedgerPreciseTimelineSelection {
 
 /// Twelve-hour-only input revision cancels other wheel callbacks when a period
 /// clamp changes the logical hour. The frozen 24-hour model remains unchanged.
-struct LedgerTwelveHourTimelineSelection: Equatable {
+public struct LedgerTwelveHourTimelineSelection: Equatable {
     private(set) var timeline: LedgerPreciseTimelineSelection
-    private(set) var generation: UInt = 0
-    init(date: Date, previewNow: Date, calendar: Calendar = .current) {
+    public private(set) var generation: UInt = 0
+    public init(date: Date, previewNow: Date, calendar: Calendar = .current) {
         timeline = LedgerPreciseTimelineSelection(date: date, previewNow: previewNow, calendar: calendar)
     }
-    var selectedDate: Date { timeline.selectedDate }
-    var selectedDayOffset: Int { timeline.selectedDayOffset }
-    var hour: Int { timeline.hour }
-    var minute: Int { timeline.minute }
-    var windowOffsets: [Int] { timeline.windowOffsets }
-    var flexibleDayPeriod: LedgerFlexibleDayPeriod { timeline.flexibleDayPeriod }
-    func labels() -> [Int: String] { timeline.labels() }
-    @discardableResult mutating func selectDay(_ offset: Int, expectedGeneration: UInt) -> Bool {
+    public var selectedDate: Date { timeline.selectedDate }
+    public var selectedDayOffset: Int { timeline.selectedDayOffset }
+    public var hour: Int { timeline.hour }
+    public var minute: Int { timeline.minute }
+    public var windowOffsets: [Int] { timeline.windowOffsets }
+    public var flexibleDayPeriod: LedgerFlexibleDayPeriod { timeline.flexibleDayPeriod }
+    public func labels() -> [Int: String] { timeline.labels() }
+    @discardableResult public mutating func selectDay(_ offset: Int, expectedGeneration: UInt) -> Bool {
         guard generation == expectedGeneration else { return false }
         let before = timeline.generation
         guard timeline.selectDay(offset, expectedGeneration: before) else { return false }
         if timeline.generation != before { generation &+= 1 }
         return true
     }
-    @discardableResult mutating func selectTime(hour: Int, minute: Int, expectedGeneration: UInt) -> Bool {
+    @discardableResult public mutating func selectTime(hour: Int, minute: Int, expectedGeneration: UInt) -> Bool {
         guard generation == expectedGeneration else { return false }
         let before = flexibleDayPeriod
         guard timeline.selectTime(hour: hour, minute: minute, expectedGeneration: timeline.generation) else { return false }
         if flexibleDayPeriod != before { generation &+= 1 }
         return true
     }
-    @discardableResult mutating func selectPeriod(_ raw: Int, expectedGeneration: UInt) -> Bool {
+    @discardableResult public mutating func selectPeriod(_ raw: Int, expectedGeneration: UInt) -> Bool {
         guard generation == expectedGeneration, let target = LedgerFlexibleDayPeriod(rawValue: raw) else { return false }
         return selectTime(hour: target.clampedHour(hour), minute: minute, expectedGeneration: expectedGeneration)
     }
-    mutating func returnToToday(_ now: Date) { timeline.returnToToday(now); generation &+= 1 }
+    public mutating func returnToToday(_ now: Date) { timeline.returnToToday(now); generation &+= 1 }
 }
 
-enum LedgerTwelveHourTextInput {
-    enum Result: Equatable {
+public enum LedgerTwelveHourTextInput {
+    public enum Result: Equatable {
         case accepted(hour24: Int, minute: Int)
         case incomplete
         case unsupported
@@ -85,7 +85,7 @@ enum LedgerTwelveHourTextInput {
     /// Numeric input keeps the half-day captured at focus, not one of the six
     /// flexible labels. Hour-field 13 -> 3 is the observed segmented fallback;
     /// other invalid hour fields are retained/rejected rather than guessed away.
-    static func parse(_ raw: String, isPMAtFocus: Bool) -> Result {
+    public static func parse(_ raw: String, isPMAtFocus: Bool) -> Result {
         var input = raw
         if let prefix = LedgerFlexibleDayPeriod.allCases.first(where: { input.hasPrefix($0.title) }) {
             guard (prefix.hours.lowerBound >= 12) == isPMAtFocus else { return .unsupported }

@@ -5135,12 +5135,12 @@ public enum LedgerScreenshotRowStatus {
 
     /// Global within this ledger document, including entries in another book.
     /// Looking up a request never changes the selected book or preferences.
-    func externalEntry(for requestID: UUID) -> LedgerEntry? {
+    public func externalEntry(for requestID: UUID) -> LedgerEntry? {
         guard storageUsable else { return nil }
         return documentByReplacingActiveBook().entries.first { $0.externalRequestID == requestID }
     }
 
-    func makeExternalEntryDraft(_ request: LedgerExternalEntryRequest, now: Date) throws -> EntryDraft {
+    public func makeExternalEntryDraft(_ request: LedgerExternalEntryRequest, now: Date) throws -> EntryDraft {
         guard canReceiveExternalEntry, let bookID = activeBookID,
               request.bookID == nil || request.bookID == bookID,
               request.currencyCode == "CNY" else {
@@ -5212,13 +5212,17 @@ public enum LedgerScreenshotRowStatus {
                       externalCategories(named: category.name, kind: kind, bookID: bookID, in: document).count == 1 else {
                     throw externalEntryError("请求分类不存在、类型或账本不符、已归档，或分类重名暂不能唯一定位。")
                 }
-                draft.category = category.name
+                draft.selectCategory(category)
             } else {
                 let candidates = document.categories.filter {
                     externalCategoryIsUsable($0, kind: kind, bookID: bookID, in: document) &&
                         externalCategories(named: $0.name, kind: kind, bookID: bookID, in: document).count == 1
                 }.sorted { $0.sortOrder < $1.sortOrder }
-                draft.category = candidates.first(where: { $0.name == draft.category })?.name ?? candidates.first?.name ?? ""
+                if let category = candidates.first(where: { $0.name == draft.category }) ?? candidates.first {
+                    draft.selectCategory(category)
+                } else {
+                    draft.category = ""
+                }
             }
         }
         return draft
@@ -8137,7 +8141,7 @@ public enum LedgerScreenshotRowStatus {
         return names == inferred ? nil : names
     }
 
-    func setTagArchived(_ id: UUID, archived: Bool) -> String? {
+    public func setTagArchived(_ id: UUID, archived: Bool) -> String? {
         guard storageUsable, let activeBookID else { return "请先选择可用账本。" }
         var document = documentByReplacingActiveBook()
         guard let index = document.tags.firstIndex(where: { $0.id == id && $0.isAvailable(in: activeBookID) }) else { return "找不到当前账本中的标签。" }
@@ -8145,7 +8149,7 @@ public enum LedgerScreenshotRowStatus {
         return commitTagDocument(document)
     }
 
-    func deleteUnusedTag(_ id: UUID) -> String? {
+    public func deleteUnusedTag(_ id: UUID) -> String? {
         guard filterStorageUsable && templateStorageUsable else { return "筛选或模板未能完整读取，不能确认标签引用，请先恢复读取。" }
         guard storageUsable, let activeBookID else { return "请先选择可用账本。" }
         var document = documentByReplacingActiveBook()
