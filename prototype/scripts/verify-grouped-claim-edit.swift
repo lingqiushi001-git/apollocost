@@ -8,8 +8,10 @@ import Foundation
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let book = LedgerBook(name: "实验合并编辑"), other = LedgerBook(name: "实验隔离")
-        let a = LedgerAccount(name: "实验垫付", openingBalanceMinor: 10000, bookID: book.id)
-        let b = LedgerAccount(name: "实验到账", openingBalanceMinor: 0, bookID: book.id)
+        var a = LedgerAccount(name: "实验垫付", openingBalanceMinor: 10000, bookID: book.id)
+        var b = LedgerAccount(name: "实验到账", openingBalanceMinor: 0, bookID: book.id)
+        a.sharedAcrossBooks = true
+        b.sharedAcrossBooks = true
         let category = LedgerCategory(bookID: book.id, name: "餐饮", kind: .expense)
         let sourceDate = Date(timeIntervalSinceNow: -600), receiptDate = Date(timeIntervalSinceNow: -100)
         let first = LedgerEntry(date: sourceDate, kind: .expense, amountMinor: 1000, accountID: a.id, category: category.name, note: "实验支出10", bookID: book.id, categoryID: category.id, isReimbursable: true, reimbursementStatus: .pending)

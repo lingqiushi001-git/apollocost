@@ -76,31 +76,45 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(ledgerLocalized(locale, "我的", "Settings")).font(.title2.bold())
                     Spacer()
                     toolsMenu
                 }
+                .padding(.bottom, 2)
                 ForEach(groups.indices, id: \.self) { index in
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(groups[index]) { destination in
                             Button { route = destination } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: destination.label.icon)
-                                        .foregroundStyle(theme.accentText).frame(width: 24)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(theme.accentText)
+                                        .frame(width: 28, height: 28)
+                                        .background(theme.soft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     Text(title(destination))
+                                        .font(.body)
+                                        .foregroundStyle(theme.text)
+                                        .lineLimit(1)
                                     Spacer()
-                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(theme.muted)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(theme.muted.opacity(0.75))
                                 }
-                                .frame(minHeight: 44).contentShape(Rectangle())
+                                .frame(minHeight: 48)
+                                .contentShape(Rectangle())
                             }.buttonStyle(.plain)
                                 .accessibilityIdentifier("settings." + destination.rawValue)
-                            if destination != groups[index].last { Divider().padding(.leading, 36) }
+                            if destination != groups[index].last { Divider().padding(.leading, 40) }
                         }
-                    }.ledgerCard()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 4)
+                    .background(theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: .black.opacity(theme.dark ? 0.14 : 0.045), radius: 6, y: 2)
                 }
-            }.padding(.horizontal, 16).padding(.vertical, 12)
+            }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 20)
         }
         .sheet(item: $route, onDismiss: {
             guard returnAfterDismissal else { return }

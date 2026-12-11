@@ -260,18 +260,22 @@ private struct LedgerRootView: View {
         let primary = orderedRoles.prefix(3)
         let overflow = orderedRoles.dropFirst(3)
         let settingsTitle = localized("我的", "Settings")
-        return HStack(spacing: 10) {
-            HStack(spacing: 0) {
+        return HStack(spacing: 12) {
+            HStack(spacing: 4) {
                 ForEach(primary) { role in
                     let selected = !showsSettings && selection == role
                     Button { activate(role) } label: {
                         dockLabel(title(role), icon: icon(role), selected: selected)
-                    }.accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
                 if overflow.isEmpty {
                     Button { showsSettings = true } label: {
                         dockLabel(settingsTitle, icon: "person.crop.circle", selected: showsSettings)
-                    }.accessibilityAddTraits(showsSettings ? .isSelected : [])
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityAddTraits(showsSettings ? .isSelected : [])
                 } else {
                     let selected = !showsSettings && overflow.contains(selection)
                     Menu {
@@ -284,6 +288,7 @@ private struct LedgerRootView: View {
                                   icon: showsSettings ? "person.crop.circle" : selected ? icon(selection) : "ellipsis",
                                   selected: showsSettings || selected)
                     }
+                    .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(showsSettings || selected ? .isSelected : [])
                 }
             }.padding(4).frame(height: 60)
@@ -298,13 +303,15 @@ private struct LedgerRootView: View {
                     .overlay(Circle().strokeBorder(.white.opacity(theme.dark ? 0.14 : 0.8)))
                     .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
             }.accessibilityLabel(localized("AI 财务助手", "AI financial assistant"))
-        }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 5)
+        }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 6)
     }
 
     private func dockLabel(_ title: String, icon: String, selected: Bool) -> some View {
         VStack(spacing: 3) {
-            Image(systemName: icon).font(.system(size: 19, weight: .medium))
-            Text(title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .medium))
+                .frame(height: 22)
+            Text(title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(selected ? theme.accentText : theme.muted)

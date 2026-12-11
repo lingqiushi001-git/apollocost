@@ -86,13 +86,13 @@ import Combine
         check(underStore.batchUpdateAccount(entryIDs: [debit.id], accountID: to.id) != nil, "account underflow rejected")
         check((try? Data(contentsOf: underPath)) == underBytes && underStore.entries == underRows, "underflow rollback exact")
         var dates = seed; dates.accounts[0].openingBalanceDate = date; dates.accounts[0].openingBalanceMinor = Int64.max - 50
-        dates.accounts[1].openingBalanceMinor = 0; dates.entries[0].date = date.addingTimeInterval(-1)
+        dates.accounts[1].openingBalanceMinor = 0; dates.entries[0].date = date.addingTimeInterval(-86400)
         let (dateStore, datePath, _) = try prepare("date-baseline", dates)
         let dateBytes = try Data(contentsOf: datePath), dateRows = dateStore.entries
         var datePublications = 0
         let dateObserver = dateStore.$entries.dropFirst().sink { _ in datePublications += 1 }
         defer { dateObserver.cancel() }
-        check(dateStore.batchUpdateDate(entryIDs: [row.id], date: date.addingTimeInterval(1)) != nil, "moving event across opening date cannot overflow cash")
+        check(dateStore.batchUpdateDate(entryIDs: [row.id], date: date.addingTimeInterval(86400)) != nil, "moving event across opening date cannot overflow cash")
         check((try? Data(contentsOf: datePath)) == dateBytes && dateStore.entries == dateRows, "date overflow restores date and updatedAt exactly")
         check(datePublications == 0, "invalid date state is never published to observers")
         // Final balance is representable; the new event order alone crosses the limit.
