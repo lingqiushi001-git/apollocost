@@ -98,7 +98,7 @@ struct SavingsView: View {
                     }.accessibilityLabel("管理存钱计划")
                 }
             }
-            Text(Money.display(balance)).font(.ledgerHero(30)).minimumScaleFactor(0.6).lineLimit(1)
+            Text(Money.display(balance)).ledgerHero(30).minimumScaleFactor(0.6).lineLimit(1)
                 .accessibilityLabel("已存 " + Money.display(balance))
             ProgressView(value: min(progress, 1))
                 .tint(theme.accent)

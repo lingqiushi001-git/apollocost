@@ -5,16 +5,7 @@ import Foundation
 enum QuickRecordCommit {
     /// Preview through the same decimal calculator as save without consuming the user's expression.
     static func previewMinor(_ draft: EntryDraft) -> Int64? {
-        guard let operation = draft.pendingAmountOperation, let first = draft.firstAmountMinor else {
-            return Money.parseMinorUnits(draft.amountText.isEmpty ? "0" : draft.amountText)
-        }
-        guard !draft.amountText.isEmpty else { return nil }
-        let preview = EntryDraft(kind: draft.kind, accounts: [])
-        preview.amountText = Money.inputString(first)
-        guard preview.beginAmountCalculation(operation) == nil else { return nil }
-        preview.amountText = draft.amountText
-        guard preview.finishAmountCalculation() == nil else { return nil }
-        return Money.parseMinorUnits(preview.amountText)
+        draft.previewAmountMinor()
     }
 
     static func selectCurrency(_ code: String, for draft: EntryDraft, rate: (String) -> String) {

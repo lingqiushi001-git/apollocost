@@ -245,14 +245,23 @@ private struct ReceiptPaper: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(label).fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 8)
-                Text(value).fixedSize(horizontal: true, vertical: false)
-                    .font(highlight ? .ledgerHero(26) : nil).monospacedDigit()
+                totalAmount(value, highlight: highlight)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(label)
-                Text(value).font(highlight ? .ledgerHero(26) : nil).monospacedDigit()
+                totalAmount(value, highlight: highlight)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func totalAmount(_ value: String, highlight: Bool) -> some View {
+        if highlight {
+            Text(value).ledgerHero(26).monospacedDigit()
+        } else {
+            Text(value).monospacedDigit()
+        }
     }
 }
 

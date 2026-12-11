@@ -95,7 +95,7 @@ private struct InstallmentPlanLink: View {
     }
 
     private var amount: some View {
-        Text(Money.display(plan.principalMinor)).font(.ledgerHero(21)).monospacedDigit().foregroundStyle(theme.text)
+        Text(Money.display(plan.principalMinor)).ledgerHero(21).monospacedDigit().foregroundStyle(theme.text)
     }
 }
 

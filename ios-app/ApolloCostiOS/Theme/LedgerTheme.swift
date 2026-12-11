@@ -132,15 +132,6 @@ extension EnvironmentValues {
     }
 }
 
-extension Font {
-    // Font factories have no SwiftUI environment. The presentation modifier keeps
-    // this app's legacy callers in sync with the selected ledger preference.
-    static func ledgerHero(_ size: CGFloat) -> Font {
-        LedgerNumberFontOptions(selectedID: UserDefaults.standard.string(forKey: LedgerPresentationPreferences.fontKey))
-            .titleFont(dinSize: size)
-    }
-}
-
 private struct LedgerHero: ViewModifier {
     @Environment(\.ledgerNumberFonts) private var fonts
     @ScaledMetric(relativeTo: .body) private var offsetScale: CGFloat = 1
@@ -177,14 +168,11 @@ extension View {
 }
 
 private struct LedgerPresentationPreferences: ViewModifier {
-    static let fontKey = "ios.recordNumberFontID"
-
     @ObservedObject var store: LedgerStore
     @Environment(\.colorScheme) private var systemScheme
     @AppStorage("ios.palette") private var palette = LedgerPalette.celadon
     @AppStorage("ios.dark") private var legacyDark = false
     @AppStorage("ios.semantic") private var legacyMode = LedgerColorMode.redExpense
-    @AppStorage(LedgerPresentationPreferences.fontKey) private var mirroredFontID = "ICDIN-Bold"
     @State private var iconAppearance = LedgerSystemIconAppearance()
 
     func body(content: Content) -> some View {
@@ -200,7 +188,7 @@ private struct LedgerPresentationPreferences: ViewModifier {
         let language = LedgerInterfaceLanguage(preference: values.interfaceLanguage)
             .resolved(preferredLanguages: Locale.preferredLanguages)
         let theme = LedgerTheme(palette: palette, dark: dark, mode: mode, appearance: appearance,
-                                numberFonts: .init(selectedID: mirroredFontID))
+                                numberFonts: fonts)
         content
             .preferredColorScheme(effectiveScheme)
             .environment(\.ledgerTheme, theme)
@@ -211,9 +199,6 @@ private struct LedgerPresentationPreferences: ViewModifier {
             .environment(\.locale, Locale(identifier: language.rawValue))
             .foregroundStyle(theme.text)
             .tint(theme.accentText)
-            .onChange(of: fonts.selectedID, initial: true) { _, current in
-                if mirroredFontID != current { mirroredFontID = current }
-            }
             .onChange(of: values, initial: true) { _, current in
                 AssetSettingsView.syncLegacyDefaults(current)
                 iconAppearance = LedgerSystemIconAppearance(storage: store.preferences, style: current.systemIconStyle)

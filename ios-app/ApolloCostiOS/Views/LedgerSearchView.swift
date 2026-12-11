@@ -797,7 +797,7 @@ struct LedgerBillDetail: View {
                         Section {
                             VStack(alignment: .leading, spacing: 7) {
                                 Text(controller.store.entryTitle(entry)).font(.headline)
-                                Text(LedgerCurrency.displayEntryAmount(entry)).font(.ledgerHero(36)).foregroundStyle(theme.color(for: entry.kind))
+                                Text(LedgerCurrency.displayEntryAmount(entry)).ledgerHero(36).foregroundStyle(theme.color(for: entry.kind))
                             }.padding(.vertical, 6)
                             if let plan = controller.store.installmentDisplayContext(for: entry) {
                                 if let planID = entry.installmentPlanID, let owner = entry.bookID {

@@ -1,0 +1,58 @@
+---
+title: ApolloCost v1.0 文档与验收总览索引
+domain: product/apollocost
+source_bot: antigravity
+type: index
+status: 待验收
+date: 2026-12-11
+---
+
+# ApolloCost v1.0 文档与验收总览
+
+本索引用于汇总 ApolloCost v1.0 阶段的产品蓝图、功能清单、双端共享架构及各阶段实证验收记录，便于在多阶段交接与端到端复核时快速定位权威状态。
+
+---
+
+## 一、架构概览
+
+| 模块 / 目录 | 定位与职责 | 核心入口 |
+| :--- | :--- | :--- |
+| **`ApolloCostCore`**（[prototype/Package.swift](../../prototype/Package.swift)） | 跨平台共享核心 Swift Package（macOS 14+ / iOS 17+），统一承载账本模型、Schema v44 兼容编解码、持久化锁、报销/分期/周期引擎、统计快照、搜索、Excel 导出、v3 备份与外链协调器。 | [LedgerStore.swift](../../prototype/Sources/LedgerStore.swift) |
+| **`ApolloCostiOS`**（[ios-app/ApolloCostiOS.xcodeproj](../../ios-app/ApolloCostiOS.xcodeproj)） | 原生 iOS 1.0 客户端（iOS 17+ / Theme A 清瓷液态玻璃），仅承担 SwiftUI 视图呈现、会话状态管理与系统能力桥接，不向视图层泄漏核算逻辑。 | [ApolloCostiOSApp.swift](../../ios-app/ApolloCostiOS/App/ApolloCostiOSApp.swift)、[AppLedgerController.swift](../../ios-app/ApolloCostiOS/State/AppLedgerController.swift) |
+
+---
+
+## 二、Phase 0–6 推进与验收状态
+
+| 阶段 | 覆盖范围 | 当前状态 | 验收与设计依据 |
+| :--- | :--- | :--- | :--- |
+| **Phase 0–1** | 共享 Package 抽取、本地脱敏示例账本、主列表与基础快捷记账骨架 | **已完成（待真机复核）** | [PHASE1_VERIFICATION.md](../../ios-app/PHASE1_VERIFICATION.md) |
+| **Phase 2A** | 专项交易（组合分摊/退款/借贷收还款）与核心账本入口完善 | **已完成** | [PHASE2A_VERIFICATION.md](../../ios-app/PHASE2A_VERIFICATION.md) |
+| **Phase 2B** | 多周期预算、完整资产页、信用账户账单日周期与银行开户索引 | **已完成** | [PHASE2_VERIFICATION.md](../../ios-app/PHASE2_VERIFICATION.md) |
+| **Phase 3A** | 消费分期引擎、周期记账后台执行与 Phase 3B Core API 共享准备 | **已完成** | [PHASE3A_VERIFICATION.md](../../ios-app/PHASE3A_VERIFICATION.md) |
+| **Phase 3B** | 存钱计划、记账模板、记账小票、7 张统计卡、12 汇总检索与共享批量编辑 | **已完成** | [PHASE3B_VERIFICATION.md](../../ios-app/PHASE3B_VERIFICATION.md) |
+| **Phase 4** | 全量设置项对齐（4 主题/8 数字字体/23 衍生图标/个性化导航）、3-Sheet Excel、v3 备份恢复与 `apollocost://` 短链 | **已完成** | [PHASE4_VERIFICATION.md](../../ios-app/PHASE4_VERIFICATION.md) |
+| **Phase 5** | CloudKit 私有同步（`CKSyncEngine`）、密码 / Face ID / Touch ID、加密备份与 iCloud 设备锁 | **未开始（需付费 Apple 开发者账号）** | — |
+| **Phase 6** | AI 对话助手 / 智能分析（当前仅保留底部右侧 `✦` 占位入口） | **明确延后** | — |
+
+> 注：Phase 3 验收按交付切片拆分为 `PHASE3A_VERIFICATION.md` 与 `PHASE3B_VERIFICATION.md`，无独立的 `PHASE3_VERIFICATION.md`。
+
+---
+
+## 三、关键设计与交接文档
+
+- **产品蓝图**：[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)
+- **功能清单与分期规划**：[APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md](./APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md)
+- **阶段总结与交接**：
+  - [SESSION_SUMMARY_20261207.md](./SESSION_SUMMARY_20261207.md)
+  - [SESSION_SUMMARY_20261208.md](./SESSION_SUMMARY_20261208.md)
+  - [SESSION_SUMMARY_20261208_HANDOFF.md](./SESSION_SUMMARY_20261208_HANDOFF.md)
+- **产品口径决策清单**：[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（P01–P02、R01–R15 待用户最终签收）
+
+---
+
+## 四、常规双端验证入口
+
+- **Core 单元测试**：`swift test --package-path prototype` / `xcodebuild test -scheme ApolloCostCore`
+- **本地存储与控制器冒烟**：[run-local-store-smoke.sh](../../ios-app/Verification/run-local-store-smoke.sh)
+- **核心专项回归脚本**：`prototype/scripts/` 下 `verify-*.sh`（含 `verify-grouped-claim-edit.sh`、`verify-batch-boundaries.sh` 等）

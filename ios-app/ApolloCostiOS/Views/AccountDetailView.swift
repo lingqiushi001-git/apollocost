@@ -85,7 +85,7 @@ struct AccountDetailView: View {
         return Section {
             VStack(alignment: .leading, spacing: 7) {
                 Text(debt ? "当前欠款" : "账户余额").font(.subheadline).foregroundStyle(theme.muted)
-                Text(display(shown, code: account.currencyCode)).font(.ledgerHero(32)).minimumScaleFactor(0.55).lineLimit(1)
+                Text(display(shown, code: account.currencyCode)).ledgerHero(32).minimumScaleFactor(0.55).lineLimit(1)
                 Text([account.bankName, account.displayType.title, account.currencyCode].compactMap { $0 }.joined(separator: " · "))
                     .font(.footnote).foregroundStyle(theme.muted)
                 if let note = account.note, !note.isEmpty { Text(note).font(.subheadline) }
@@ -114,7 +114,7 @@ struct AccountDetailView: View {
 
     private func creditAmount(_ label: String, _ minor: Int64) -> some View {
         LabeledContent(label) {
-            Text(display(minor, code: "CNY")).font(.ledgerHero(17)).monospacedDigit()
+            Text(display(minor, code: "CNY")).ledgerHero(17).monospacedDigit()
         }
     }
 

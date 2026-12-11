@@ -183,7 +183,7 @@ struct LedgerHomeView: View {
                         .foregroundStyle(theme.accentText).background(theme.soft, in: Capsule())
                 }.buttonStyle(.plain)
             }
-            Text(display(totals.expense)).font(.ledgerHero(38)).minimumScaleFactor(0.6).lineLimit(1)
+            Text(display(totals.expense)).ledgerHero(38).minimumScaleFactor(0.6).lineLimit(1)
                 .foregroundStyle(theme.expense)
             Button { sheet = .budget } label: {
                 ProgressView(value: min(max(NSDecimalNumber(decimal: ratio ?? 0).doubleValue, 0), 1))

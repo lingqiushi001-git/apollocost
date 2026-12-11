@@ -65,7 +65,7 @@ private struct TransactionComponentDetail: View {
             if let current {
                 LedgerForm {
                     Section {
-                        Text(current.displayAmount).font(.ledgerHero(36)).foregroundStyle(current.side == .fee ? theme.expense : theme.income)
+                        Text(current.displayAmount).ledgerHero(36).foregroundStyle(current.side == .fee ? theme.expense : theme.income)
                         LabeledContent("账户", value: controller.store.accountName(current.accountID))
                         LabeledContent("日期", value: current.entry.date.formatted(date: .abbreviated, time: .shortened))
                         if !current.entry.note.isEmpty { LabeledContent("备注", value: current.entry.note) }

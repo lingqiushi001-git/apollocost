@@ -131,7 +131,7 @@ struct AssetsView: View {
                     Image(systemName: hidden ? "eye.slash" : "eye").frame(minWidth: 44, minHeight: 44)
                 }.accessibilityLabel(hidden ? "显示资产金额" : "隐藏资产金额")
             }
-            Text(display(totals?.net)).font(.ledgerHero(34)).minimumScaleFactor(0.55).lineLimit(1)
+            Text(display(totals?.net)).ledgerHero(34).minimumScaleFactor(0.55).lineLimit(1)
             HStack {
                 assetMetric("总资产", display(totals?.assets), theme.income)
                 Spacer()

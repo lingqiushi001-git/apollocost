@@ -244,7 +244,7 @@ private struct ClaimRecordView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(row.isReimbursementReceipt ? "实收" : row.isReimbursementAdjustment ? "报销差额" : row.category)
                             .font(.subheadline).foregroundStyle(theme.muted)
-                        Text(Money.display(row.amountMinor)).font(.ledgerHero(34)).foregroundStyle(theme.color(for: row.kind))
+                        Text(Money.display(row.amountMinor)).ledgerHero(34).foregroundStyle(theme.color(for: row.kind))
                     }
                     LabeledContent("状态", value: claimStatus(row))
                     LabeledContent("账本", value: document.books.first { $0.id == row.bookID }?.name ?? "—")

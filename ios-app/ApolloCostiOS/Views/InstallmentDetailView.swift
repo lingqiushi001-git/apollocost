@@ -22,7 +22,7 @@ struct InstallmentDetailView: View {
                 Section {
                     Text(plan.name).font(.headline)
                     LabeledContent("合同本金") {
-                        Text(Money.display(plan.principalMinor)).font(.ledgerHero(28)).monospacedDigit()
+                        Text(Money.display(plan.principalMinor)).ledgerHero(28).monospacedDigit()
                     }
                     LabeledContent("合同总利息", value: Money.display(plan.interestMinor)).monospacedDigit()
                     LabeledContent("账户", value: store.accounts.first { $0.id == plan.creditAccountID }?.name ?? "未知账户")

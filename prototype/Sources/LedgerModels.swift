@@ -1176,43 +1176,63 @@ public enum AmountOperation: String {
         return nil
     }
 
-    public func finishAmountCalculation() -> String? {
-        guard let operation = pendingAmountOperation, let first = firstAmountMinor else { return "没有待计算的金额。" }
-        let text = amountText.hasSuffix(".") ? amountText + "0" : amountText
-        guard let second = parseCalculationAmount(text) else { return "请输入有效的第二个数值。" }
-        let result: Int64
-        switch operation {
-        case .add:
-            let (value, overflow) = first.addingReportingOverflow(second)
-            guard !overflow else { return "计算结果过大。" }
-            result = value
-        case .subtract:
-            let (value, overflow) = first.subtractingReportingOverflow(second)
-            guard !overflow else { return "计算结果过大。" }
-            guard allowsSignedAmount || value >= 0 else { return "计算结果不能为负数。" }
-            result = value
-        case .multiply, .divide:
-            guard operation != .divide || second != 0 else { return "除数不能为零。" }
-            var a = Decimal(first), b = Decimal(second), hundred = Decimal(100), numerator = Decimal(), quotient = Decimal()
-            let multiplyStatus = operation == .multiply
-                ? NSDecimalMultiply(&numerator, &a, &b, .plain)
-                : NSDecimalMultiply(&numerator, &a, &hundred, .plain)
-            guard multiplyStatus == .noError else { return "计算结果过大。" }
-            let divideStatus = operation == .multiply
-                ? NSDecimalDivide(&quotient, &numerator, &hundred, .plain)
-                : NSDecimalDivide(&quotient, &numerator, &b, .plain)
-            guard divideStatus == .noError else { return "计算结果不能精确到分，请调整数值。" }
-            var rounded = Decimal()
-            NSDecimalRound(&rounded, &quotient, 0, .plain)
-            guard rounded == quotient else { return "计算结果不能精确到分，请调整数值。" }
-            guard rounded >= (allowsSignedAmount ? -Decimal(Int64.max) : 0), rounded <= Decimal(Int64.max) else { return "计算结果过大。" }
-            result = NSDecimalNumber(decimal: rounded).int64Value
+    public func previewAmountMinor() -> Int64? {
+        guard pendingAmountOperation != nil, firstAmountMinor != nil else {
+            return Money.parseMinorUnits(amountText.isEmpty ? "0" : amountText)
         }
+        guard !amountText.isEmpty else { return nil }
+        return evaluatePendingCalculation().value
+    }
+
+    public func finishAmountCalculation() -> String? {
+        let evaluation = evaluatePendingCalculation()
+        guard let result = evaluation.value else { return evaluation.error }
         pendingAmountOperation = nil
         firstAmountMinor = nil
         setAmountText(Money.inputString(result))
         validationMessage = nil
         return nil
+    }
+
+    private func evaluatePendingCalculation() -> (value: Int64?, error: String?) {
+        guard let operation = pendingAmountOperation, let first = firstAmountMinor else {
+            return (nil, "没有待计算的金额。")
+        }
+        let text = amountText.hasSuffix(".") ? amountText + "0" : amountText
+        guard let second = parseCalculationAmount(text) else {
+            return (nil, "请输入有效的第二个数值。")
+        }
+        let result: Int64
+        switch operation {
+        case .add:
+            let (value, overflow) = first.addingReportingOverflow(second)
+            guard !overflow else { return (nil, "计算结果过大。") }
+            result = value
+        case .subtract:
+            let (value, overflow) = first.subtractingReportingOverflow(second)
+            guard !overflow else { return (nil, "计算结果过大。") }
+            guard allowsSignedAmount || value >= 0 else { return (nil, "计算结果不能为负数。") }
+            result = value
+        case .multiply, .divide:
+            guard operation != .divide || second != 0 else { return (nil, "除数不能为零。") }
+            var a = Decimal(first), b = Decimal(second), hundred = Decimal(100), numerator = Decimal(), quotient = Decimal()
+            let multiplyStatus = operation == .multiply
+                ? NSDecimalMultiply(&numerator, &a, &b, .plain)
+                : NSDecimalMultiply(&numerator, &a, &hundred, .plain)
+            guard multiplyStatus == .noError else { return (nil, "计算结果过大。") }
+            let divideStatus = operation == .multiply
+                ? NSDecimalDivide(&quotient, &numerator, &hundred, .plain)
+                : NSDecimalDivide(&quotient, &numerator, &b, .plain)
+            guard divideStatus == .noError else { return (nil, "计算结果不能精确到分，请调整数值。") }
+            var rounded = Decimal()
+            NSDecimalRound(&rounded, &quotient, 0, .plain)
+            guard rounded == quotient else { return (nil, "计算结果不能精确到分，请调整数值。") }
+            guard rounded >= (allowsSignedAmount ? -Decimal(Int64.max) : 0), rounded <= Decimal(Int64.max) else {
+                return (nil, "计算结果过大。")
+            }
+            result = NSDecimalNumber(decimal: rounded).int64Value
+        }
+        return (result, nil)
     }
 
     public func cancelAmountCalculation() {

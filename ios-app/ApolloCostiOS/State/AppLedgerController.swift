@@ -33,6 +33,7 @@ final class AppLedgerController: ObservableObject {
         }
         session = Session(store: store, url: ledgerURL)
         observeStoreChanges()
+        cleanupStaleRestoredCopies()
     }
 
     func exportExcelWorkbook() throws -> URL {
@@ -102,9 +103,24 @@ final class AppLedgerController: ObservableObject {
 
     func returnToPrimaryLedger() throws {
         guard isViewingRestoredCopy else { return }
+        let closedCopyDirectory = ledgerURL.deletingLastPathComponent()
         let primary = try openExistingStore(at: primaryLedgerURL)
-        // Successfully opened copies remain in the sandbox temporary directory until system cleanup.
         switchSession(to: Session(store: primary, url: primaryLedgerURL))
+        try? FileManager.default.removeItem(at: closedCopyDirectory)
+    }
+
+    private func cleanupStaleRestoredCopies() {
+        let copiesRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ApolloCostRestoredCopies", isDirectory: true)
+        guard let children = try? FileManager.default.contentsOfDirectory(
+            at: copiesRoot,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        let activeDirectory = isViewingRestoredCopy ? ledgerURL.deletingLastPathComponent().standardizedFileURL : nil
+        for directory in children where directory.standardizedFileURL != activeDirectory {
+            try? FileManager.default.removeItem(at: directory)
+        }
     }
 
     private func openExistingStore(at url: URL) throws -> LedgerStore {

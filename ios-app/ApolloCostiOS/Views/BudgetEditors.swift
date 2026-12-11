@@ -22,7 +22,7 @@ struct BudgetAmountEditor: View {
             LedgerForm {
                 Section(name + " · " + currency) {
                     TextField("0.00", text: $amount).keyboardType(.decimalPad)
-                        .font(.ledgerHero(32)).monospacedDigit().focused($editing).accessibilityLabel("预算金额")
+                        .ledgerHero(32).monospacedDigit().focused($editing).accessibilityLabel("预算金额")
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }.navigationTitle("设置预算").navigationBarTitleDisplayMode(.inline)

@@ -51,7 +51,7 @@ struct BorrowManagerView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text((asOfToday ? "截至今天 · " : "") + direction.outstanding + "合计")
                         .font(.subheadline).foregroundStyle(theme.muted)
-                    Text(borrowMoney(summary.amountMinor, hidden: hideAmounts)).font(.ledgerHero(32))
+                    Text(borrowMoney(summary.amountMinor, hidden: hideAmounts)).ledgerHero(32)
                     if let reason = summary.unavailableReason {
                         Label(reason, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(theme.muted)
                     }

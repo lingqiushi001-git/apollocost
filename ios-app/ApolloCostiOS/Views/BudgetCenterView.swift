@@ -154,7 +154,7 @@ struct BudgetCenterView: View {
             Button { sheet = .amount(nil) } label: {
                 HStack {
                     Text(balance.budget.map(money) ?? "设置预算")
-                        .font(.ledgerHero(34)).monospacedDigit().foregroundStyle(theme.text)
+                        .ledgerHero(34).monospacedDigit().foregroundStyle(theme.text)
                         .minimumScaleFactor(0.6).lineLimit(1)
                     Image(systemName: "pencil").font(.subheadline)
                 }

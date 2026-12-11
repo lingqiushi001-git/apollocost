@@ -44,7 +44,7 @@ struct RecurringView: View {
                                 HStack {
                                     Text(plan.name).font(.headline)
                                     Spacer()
-                                    Text(plan.nominalDisplay).font(.ledgerHero(19)).monospacedDigit()
+                                    Text(plan.nominalDisplay).ledgerHero(19).monospacedDigit()
                                         .foregroundStyle(theme.color(for: plan.kind.ledgerEntryKind))
                                 }
                                 Text(plan.stateLabel(now: Date())).font(.caption).foregroundStyle(theme.muted)
@@ -108,7 +108,7 @@ struct RecurringDetailView: View {
                 LedgerForm {
                     Section(plan.name) {
                         LabeledContent(plan.kind.title) {
-                            Text(plan.nominalDisplay).font(.ledgerHero(23)).monospacedDigit()
+                            Text(plan.nominalDisplay).ledgerHero(23).monospacedDigit()
                                 .foregroundStyle(theme.color(for: plan.kind.ledgerEntryKind))
                         }
                         if let foreign = plan.foreignAmount {
