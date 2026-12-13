@@ -94,6 +94,7 @@ public struct LedgerRecordTemplate: Codable, Identifiable, Equatable {
         snapshot.attachmentPaths = []; snapshot.location = nil; snapshot.sourceExpenseID = nil
         snapshot.recurringPlanID = nil; snapshot.recurringOccurrenceID = nil
         snapshot.externalRequestID = nil
+        snapshot.importSourceKey = nil
         snapshot.splitGroupID = nil; snapshot.splitLineIndex = nil
         snapshot.reimbursementSettled = nil; snapshot.reimbursementBatchID = nil
         snapshot.reimbursementAllocations = nil; snapshot.reimbursementAllocationSnapshot = nil
@@ -514,6 +515,7 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
     /// Historical postings retained when the entry moves to another book.
     /// These references do not make the accounts available to new records.
     var retainedAccountPostingIDs: [UUID]? = nil
+    public internal(set) var importSourceKey: String? = nil
     public internal(set) var splitGroupID: UUID? = nil
     public internal(set) var splitLineIndex: Int? = nil
     public var isSplitGroupMember: Bool { splitGroupID != nil }
@@ -613,7 +615,7 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
         case feeAccountID, sourceExpenseID, category, note, bookID, categoryID, tagIDs
         case currencyCode, exchangeRate, originalAmountMinor, originalDiscountMinor, originalFeeMinor, discountMinor, discountAccountID
         case excludeFromIncomeExpense, excludeFromBudget, isReimbursable
-        case reimbursementStatus, reimbursementAmountMinor, relatedLoanAccountID, reimbursementBatchID, reimbursementAllocations, reimbursementAllocationSnapshot, splitGroupID, splitLineIndex, attachmentPaths
+        case reimbursementStatus, reimbursementAmountMinor, relatedLoanAccountID, reimbursementBatchID, reimbursementAllocations, reimbursementAllocationSnapshot, importSourceKey, splitGroupID, splitLineIndex, attachmentPaths
         case location, createdAt, updatedAt, reimbursementSettled, reimbursementAdjustmentReceiptID, refundIncomeExcluded, foreignTransfer, importedRefundFX, crossCurrencyRefund, thirdCurrencyRefundPosting
         case installmentPlanID, installmentTermID, installmentComponent
         case retainedInstallmentContext
@@ -676,6 +678,7 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
             throw DecodingError.dataCorruptedError(forKey: .splitLines, in: removed,
                 debugDescription: "账单含已停用的组合付款分行，无法读取。")
         }
+        importSourceKey = try values.decodeIfPresent(String.self, forKey: .importSourceKey)
         splitGroupID = try values.decodeIfPresent(UUID.self, forKey: .splitGroupID)
         splitLineIndex = try values.decodeIfPresent(Int.self, forKey: .splitLineIndex)
         attachmentPaths = try values.decodeIfPresent([String].self, forKey: .attachmentPaths) ?? []

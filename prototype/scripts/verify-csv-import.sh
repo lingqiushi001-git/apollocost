@@ -20,5 +20,4 @@ xcrun swiftc \
   -o "$check_dir/verify-csv-import"
 
 "$check_dir/verify-csv-import" \
-  "$project_dir/../stage3-work/fixtures/bill-import-FQ/fictional-import-FQ.csv" \
   "$project_dir/../stage3-work/refund-import-fixtures-20261127"

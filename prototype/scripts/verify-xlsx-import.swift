@@ -143,7 +143,7 @@ import Foundation
             await store.previewCSVImport(data: contents, fileName: name)
         }
 
-        let live = await preview(valid)
+        var live = await preview(valid)
         if !live.canCommit { print("Preview errors:", live.errors) }
         check(live.canCommit && live.bookID == book.id && live.rows.count == 1, "workbook previews a single row in the chosen book")
         check(live.rows.first?.amountMinor == 1_234 && live.rows.first?.note == "虚构 & 样本", "exact minor units and escaped text")
@@ -156,7 +156,7 @@ import Foundation
         let lowerCurrency = await preview(try workbook("lower-currency", currency: "cny"))
         check(blankCurrency.canCommit && blankCurrency.stagedEntries.first?.currencyCode == "CNY" && lowerCurrency.canCommit && lowerCurrency.stagedEntries.first?.currencyCode == "CNY", "workbook normalizes blank and lowercase CNY currency")
         let unlinkedRefundWorkbook = await preview(try workbook("unlinked-refund", kind: "退款"))
-        check(unlinkedRefundWorkbook.canCommit && unlinkedRefundWorkbook.stagedEntries.first?.kind == .income && unlinkedRefundWorkbook.stagedEntries.first?.category == "退款", "unlinked refund workbook previews as refund-category income")
+        check(!unlinkedRefundWorkbook.canSubmitReview && unlinkedRefundWorkbook.rows.first?.isRefundCandidate == true, "unlinked refund requires explicit source")
         let formula = await preview(try workbook("formula", formula: true))
         check(!formula.canCommit && formula.errors.contains { $0.contains("公式") }, "cached formula still rejected")
         let multi = await preview(try workbook("multi", extraSheet: true))
@@ -176,6 +176,8 @@ import Foundation
         let legacy = await preview(valid, "legacy.xls")
         check(!legacy.canCommit && legacy.errors.contains { $0.contains("CSV 或 XLSX") }, "legacy XLS is not accepted by extension")
         check((try? Data(contentsOf: ledger)) == before, "all previews are read-only")
+        check(store.commitCSVImport(live) != nil, "changing files invalidates the earlier confirmation")
+        live = await preview(valid)
         check(store.commitCSVImport(live) == nil, "workbook commits via ordinary import")
         let savedHistory = try LedgerPersistence(fileURL: ledger).loadOrSeed(allowSeeding: false).importHistory ?? []
         check(savedHistory.count == 1 && savedHistory[0].sourceType == "xlsx" && savedHistory[0].fileName == live.fileName && savedHistory[0].bookID == book.id && savedHistory[0].entryIDs == live.stagedEntries.map(\.id), "XLSX import persists exact source and transaction history")

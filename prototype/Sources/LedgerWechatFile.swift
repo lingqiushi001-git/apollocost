@@ -111,6 +111,7 @@ public enum LedgerWechatFile {
     public enum Direction { case expense, income, unknown }
     public struct Candidate {
         public let sourceLine: Int
+        public let endLine: Int
         public let fields: [String]
         public let direction: Direction
         public let rawAmount: String
@@ -151,7 +152,7 @@ public enum LedgerWechatFile {
             if let lines = idLines[id], lines.count > 1, let other = lines.first(where: { $0 != line }) {
                 issues.append("文件内第九列标识重复，另一个匹配为第 \(other) 行，请人工核对。")
             }
-            return Candidate(sourceLine: line, fields: fields, direction: direction,
+            return Candidate(sourceLine: line, endLine: line + fields.reduce(0) { $0 + $1.utf8.filter { $0 == 10 }.count }, fields: fields, direction: direction,
                              rawAmount: value(5), rawID: value(8), rawStatus: value(7),
                              categoryQuery: direction == .unknown ? nil : observedCategoryQuery(value(1)), issues: issues)
         }
@@ -168,7 +169,9 @@ public enum LedgerWechatFile {
     }
 
     /// Read-only inspection; callers must not interpret this as permission to commit.
-    public static func inspect(_ data: Data, detectHeaderDelimiter: Bool = false) throws -> Inspection {
+    public static func inspect(_ data: Data, detectHeaderDelimiter: Bool = true) throws -> Inspection {
+        guard data.count <= 5 * 1024 * 1024 else { throw ReadError.tooLarge }
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         let parsed = try detectHeaderDelimiter ? readUsingHeader(data) : readAuto(data)
         let located = locateRecords(parsed.result)
         guard let headerLine = located.headerLine else { throw ReadError.malformed }
@@ -180,7 +183,7 @@ public enum LedgerWechatFile {
             index >= header.count || !header[index].contains(text)
         }
         let warnings = uncertain ? ["表头列名与候选格式不一致，字段含义需人工核对。"] : []
-        return Inspection(sourceHash: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+        return Inspection(sourceHash: hash,
                           encoding: parsed.result.encoding, delimiter: parsed.delimiter,
                           headerLine: headerLine, header: header, warnings: warnings, candidates: try candidates(parsed.result))
     }
@@ -211,6 +214,11 @@ public enum LedgerWechatFile {
     }
 
     /// Normalize only the decoded copy. File hashes and byte limits use the original data.
+    static func strictUTF8(_ data: Data) -> String? {
+        let decoded = String(decoding: data, as: UTF8.self)
+        return decoded.utf8.elementsEqual(data) ? decoded : nil
+    }
+
     static func normalizedCSV(_ text: String, stripBOM: Bool = true) -> String {
         let scalars = text.unicodeScalars
         let body = stripBOM && scalars.first == "\u{feff}" ? String(scalars.dropFirst()) : text
@@ -226,7 +234,8 @@ public enum LedgerWechatFile {
         var encoding = ""
         for (candidate, name) in choices {
             if candidate == .utf16 && data.count % 2 != 0 { continue }
-            if let value = String(data: data, encoding: candidate), !value.isEmpty, !value.contains("\0") {
+            let value = candidate == .utf8 ? strictUTF8(data) : String(data: data, encoding: candidate)
+            if let value, !value.isEmpty, !value.contains("\0") {
                 decoded = value
                 encoding = name
                 break
@@ -242,7 +251,9 @@ public enum LedgerWechatFile {
         var started = false
         var line = 1
         var startLine = 1
-        let chars = Array(normalizedCSV(text))
+        // Foundation consumes the UTF-16 signature itself.
+        let chars = Array(normalizedCSV(text, stripBOM: encoding != "UTF-16").unicodeScalars)
+        guard let separator = delimiter.unicodeScalars.first, delimiter.unicodeScalars.count == 1 else { throw ReadError.malformed }
         var i = 0
         func appendField() throws {
             guard field.utf8.count <= 16 * 1024, row.count < 100 else { throw ReadError.fieldTooLarge }
@@ -266,10 +277,10 @@ public enum LedgerWechatFile {
                     quoted = false
                     afterQuote = true
                 } else {
-                    field.append(c)
+                    field.unicodeScalars.append(c)
                     if c == "\n" { line += 1 }
                 }
-            } else if c == delimiter {
+            } else if c == separator {
                 try appendField()
                 started = true
             } else if c == "\n" {
@@ -282,7 +293,7 @@ public enum LedgerWechatFile {
                 started = true
             } else {
                 guard !afterQuote else { throw ReadError.malformed }
-                field.append(c)
+                field.unicodeScalars.append(c)
                 started = true
             }
             i += 1

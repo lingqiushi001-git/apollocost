@@ -11,6 +11,7 @@ private enum ReplicaImportSource: String, CaseIterable {
 @MainActor private final class ReplicaCSVImportState: ObservableObject {
     @Published var fileURL: URL?
     @Published var fileName: String?
+    @Published var options = LedgerImportReviewOptions()
     @Published var preview: LedgerCSVImportPreview?
     @Published var isParsing = false
     @Published var showsPreview = false
@@ -33,6 +34,7 @@ private enum ReplicaImportSource: String, CaseIterable {
         guard !commitAttempted else { return }
         generation += 1
         wechatRefundSources = [:]
+        options = .init()
         guard isParsing || preview != nil || wechatInspection != nil || wechatFinancialPreview != nil else { return }
         isParsing = false
         preview = nil
@@ -144,6 +146,13 @@ struct ReplicaCSVImportView: View {
             if let preview = state.preview {
                 ReplicaCSVImportPreviewView(
                     preview: preview,
+                    store: store,
+                    chooseRefund: { line, source in
+                        state.options = state.options.bound(to: preview)
+                        state.options.refundSources[line] = source
+                        state.showsPreview = false
+                        parseSelectedFile()
+                    },
                     message: state.resultMessage,
                     succeeded: state.commitSucceeded,
                     commitAttempted: state.commitAttempted,
@@ -294,6 +303,7 @@ struct ReplicaCSVImportView: View {
         }
         state.generation += 1
         state.wechatRefundSources = [:]
+        state.options = .init()
         state.fileURL = url
         state.fileName = url.lastPathComponent
         state.preview = nil
@@ -344,13 +354,13 @@ struct ReplicaCSVImportView: View {
                     state.isParsing = false
                     state.wechatInspection = inspection
                     state.wechatFinancialPreview = projection
-                    if projection.canCommit {
+                    if projection.canSubmitReview {
                         state.preview = projection
                         state.showsPreview = true
                     } else { state.showsWechatInspection = true }
                     return
                 }
-                let preview = await store.previewCSVImport(data: data, fileName: fileName)
+                let preview = await store.reviewImport(data: data, fileName: fileName, isWechat: false, options: state.options)
                 guard generation == state.generation, store.activeBookID == activeBookID else { return }
                 guard preview.bookID == activeBookID else {
                     state.isParsing = false
@@ -376,21 +386,21 @@ struct ReplicaCSVImportView: View {
     }
 
     private func beginConfirmation() {
-        guard let preview = state.preview, preview.canCommit, !state.commitAttempted else { return }
+        guard let preview = state.preview, preview.canSubmitReview, !state.commitAttempted else { return }
         state.confirmsImport = true
     }
 
-    private func commitPreview() {
-        guard let preview = state.preview, preview.canCommit, !state.commitAttempted else { return }
+    private func commitPreview(_ decision: LedgerImportDecision, _ rebind: Bool) {
+        guard let preview = state.preview, preview.canSubmitReview, !state.commitAttempted else { return }
         state.confirmsImport = false
         state.commitAttempted = true
         state.isCommitting = true
-        if let error = store.commitCSVImport(preview) {
+        if let error = store.submitImport(preview, decision: decision, confirmRebinding: rebind) {
             state.commitSucceeded = false
             state.resultMessage = "导入没有完成：\(error)"
         } else {
             state.commitSucceeded = true
-            state.resultMessage = "导入完成。"
+            state.resultMessage = preview.resultMessage(decision)
         }
         state.isCommitting = false
     }
@@ -427,7 +437,7 @@ private struct ReplicaWechatInspectionView: View {
                 Button("关闭", action: close)
             }
             Text(fileName).font(.subheadline).lineLimit(1)
-            Text("共 \(inspection.candidates.count) 行。当前仅供查看，暂不支持导入。")
+            Text("共 \(inspection.candidates.count) 行。请修正错误或选择退款原消费后重新解析。")
                 .font(.callout).foregroundStyle(.secondary)
             ForEach(inspection.warnings, id: \.self) { warning in
                 Text(warning).font(.caption).foregroundStyle(.orange)
@@ -448,6 +458,11 @@ private struct ReplicaWechatInspectionView: View {
                                 if candidate.fields.count > 1 && candidate.fields[1].contains("退款") {
                                     Menu {
                                         Button("不选择原消费") { refundSources.removeValue(forKey: candidate.sourceLine) }
+                                        ForEach(projection?.rows.filter { $0.wechatExpenseID != nil } ?? []) { row in
+                                            Button("同批 · " + row.comparisonLabel) {
+                                                refundSources[candidate.sourceLine] = row.wechatExpenseID
+                                            }
+                                        }
                                         ForEach(expenses) { source in
                                             Button("\(source.date.formatted(date: .numeric, time: .omitted)) · \(source.note.isEmpty ? source.category : source.note) · \(source.amountMinor) 分 · \(source.id.uuidString.prefix(8))") {
                                                 refundSources[candidate.sourceLine] = source.id
@@ -527,10 +542,11 @@ private struct ReplicaWechatInspectionView: View {
 private struct ReplicaImportHistoryView: View {
     @ObservedObject var store: LedgerStore
     let close: () -> Void
+    var operationID: UUID? = nil
     @StateObject private var historyState = ReplicaImportHistoryState()
 
     private var rows: [LedgerImportHistory] {
-        store.importHistory.sorted {
+        store.importOperations.filter { operationID == nil || $0.id == operationID }.sorted {
             if $0.createdAt == $1.createdAt { return $0.id.uuidString < $1.id.uuidString }
             return historyState.ascending ? $0.createdAt < $1.createdAt : $0.createdAt > $1.createdAt
         }
@@ -564,7 +580,7 @@ private struct ReplicaImportHistoryView: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 5) {
                                         Text(item.fileName).lineLimit(1)
-                                        Text("\(item.sourceType.uppercased()) · \(item.entryIDs.count) 笔")
+                                        Text("\(item.sourceType.uppercased()) · \(item.operationCount) 笔")
                                             .font(.system(size: 11)).foregroundStyle(.secondary)
                                     }
                                     Spacer()
@@ -595,7 +611,7 @@ private struct ReplicaImportHistoryView: View {
                 historyState.message = store.deleteImportHistory(selected, deleteBills: historyState.deleteBills)
                 historyState.selected = nil
             }
-        } message: { Text("该操作无法撤销。") }
+        } message: { Text((historyState.selected.map(store.importRemovalSummary) ?? "") + "该操作无法撤销。") }
         .onChange(of: store.activeBookID) { _ in
             historyState.selected = nil
             historyState.chooseAction = false
@@ -612,18 +628,23 @@ private struct ReplicaCSVPreviewDay: Identifiable {
 }
 
 @MainActor private final class ReplicaCSVImportPreviewState: ObservableObject {
+    @Published var showHistory = false
+    @Published var noNewRecords = false
+    @Published var rebind = false
     @Published var showsImportInfo = false
 }
 
 private struct ReplicaCSVImportPreviewView: View {
     let preview: LedgerCSVImportPreview
+    let store: LedgerStore
+    let chooseRefund: (Int, UUID) -> Void
     let message: String?
     let succeeded: Bool
     let commitAttempted: Bool
     let isCommitting: Bool
     @Binding var confirmsImport: Bool
     let requestImport: () -> Void
-    let confirmImport: () -> Void
+    let confirmImport: (LedgerImportDecision, Bool) -> Void
     let close: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -634,7 +655,7 @@ private struct ReplicaCSVImportPreviewView: View {
     private var expenseAccent = Color(red: 1, green: 0.51, blue: 0.12)
     private var incomeAccent = Color(red: 0.125, green: 0.592, blue: 0.952)
 
-    private var isReadyPreview: Bool { preview.canCommit && !commitAttempted }
+    private var isReadyPreview: Bool { preview.canSubmitReview && !commitAttempted }
     private var darkReadyPreview: Bool { isReadyPreview && colorScheme == .dark }
     private var invalidRowCount: Int { preview.rows.filter { !$0.errors.isEmpty }.count }
     private var days: [ReplicaCSVPreviewDay] {
@@ -662,7 +683,7 @@ private struct ReplicaCSVImportPreviewView: View {
         VStack(spacing: 0) {
             header
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     Text(commitAttempted ? (succeeded ? "导入完成" : "导入未完成") : "概览")
                         .font(.system(size: 15, weight: .semibold))
                         .padding(.top, 18)
@@ -672,7 +693,7 @@ private struct ReplicaCSVImportPreviewView: View {
                     } else {
                         summaryCard
                         importInfoRow
-                        if !preview.canCommit {
+                        if !preview.canSubmitReview {
                             Text(reviewNotice)
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(.red)
@@ -701,12 +722,11 @@ private struct ReplicaCSVImportPreviewView: View {
         }
         .frame(width: 616, height: 616)
         .background(pageColor)
-        .confirmationDialog("确认导入？", isPresented: $confirmsImport, titleVisibility: .visible) {
-            Button("确定导入") { confirmImport() }
-            Button("取消", role: .cancel) { }
-        } message: {
-            Text("将 \(preview.newExpenseCount) 条支出、\(preview.newIncomeCount) 条收入、\(preview.newTransferCount) 条转账和 \(preview.newRefundCount) 条退款导入“\(preview.bookName ?? "当前账本")”。新账户会按“其他资产”创建。")
+        .sheet(isPresented: $confirmsImport) { decisionPanel }
+        .sheet(isPresented: $state.showHistory) {
+            ReplicaImportHistoryView(store: store, close: { state.showHistory = false }, operationID: preview.batchID).frame(width: 616, height: 616)
         }
+        .alert("没有新记录", isPresented: $state.noNewRecords) { Button("确定") {} }
         .background {
             ReplicaModalEscapeGuard(active: state.showsImportInfo) {
                 state.showsImportInfo = false
@@ -714,12 +734,51 @@ private struct ReplicaCSVImportPreviewView: View {
         }
     }
 
+    private var decisionPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(preview.decisionTitle).font(.headline)
+            Text(preview.bookName ?? "当前账本")
+            if preview.rows.contains(where: { $0.similarityHint != nil }) {
+                Text("部分记录字段相似，微信交易单号不同，已分别计入。").foregroundStyle(.secondary)
+            }
+            if preview.duplicateRowCount > 0 {
+                Text(preview.duplicateSummary)
+                ScrollView {
+                    LazyVStack(alignment: .leading) {
+                        ForEach(preview.rows.filter { $0.duplicateExplanation != nil || $0.similarityHint != nil }) { row in
+                            DisclosureGroup(row.comparisonLabel) {
+                                Text([row.duplicateExplanation, row.similarityHint, row.rebindHint].compactMap { $0 }.joined(separator: "\n"))
+                            }
+                        }
+                    }
+                }.frame(height: 180)
+                if !preview.rebindHints.isEmpty {
+                    ScrollView { Text(preview.rebindHints.joined(separator: "\n")) }.frame(maxHeight: 84)
+                    if !preview.hasAmbiguousRefund {
+                        Toggle("确认去重后按上述原消费改绑退款", isOn: $state.rebind)
+                    }
+                }
+                HStack {
+                    Button("重复 · 仅导入 \(preview.readyCount) 条") {
+                        if preview.readyCount == 0 { confirmsImport = false; state.noNewRecords = true }
+                        else { confirmImport(.skipDuplicates, state.rebind) }
+                    }.disabled(preview.hasAmbiguousRefund || (!preview.rebindHints.isEmpty && !state.rebind))
+                    Text(preview.impact(.skipDuplicates))
+                }
+                Text("相似记录也将计入余额").foregroundStyle(.orange)
+            }
+            HStack {
+                Button(preview.duplicateRowCount > 0 ? "不重复 · 全量导入 \(preview.validCount) 条" : "确定导入") {
+                    confirmImport(.importAll, false)
+                }
+                Text(preview.impact(.importAll))
+                Spacer()
+                Button("取消", role: .cancel) { confirmsImport = false }.keyboardShortcut(.cancelAction)
+            }
+        }.padding(22).frame(width: 570).onDisappear { state.rebind = false }
+    }
+
     private var reviewNotice: String {
-        if preview.duplicateRowCount > 0 {
-            let invalid = invalidRowCount > 0 ? "另有 \(invalidRowCount) 行需要修正。" : ""
-            return "有 \(preview.duplicateRowCount) 行待人工辨别。" + invalid +
-                "请对照原始交易记录核对相同字段，再重新选择文件。核对前整批暂停。"
-        }
         return invalidRowCount > 0
             ? "有 \(invalidRowCount) 行需要修正，详情见对应记录。当前不会导入部分数据。"
             : preview.errors.joined(separator: "\n")
@@ -746,12 +805,12 @@ private struct ReplicaCSVImportPreviewView: View {
                     Button(action: requestImport) {
                         Text(isCommitting ? "正在导入…" : "确定导入")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(preview.canCommit && !isCommitting ? Color.primary : Color.secondary)
+                            .foregroundStyle(preview.canSubmitReview && !isCommitting ? Color.primary : Color.secondary)
                             .frame(width: 77, height: 34)
                             .background(cardColor, in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .disabled(!preview.canCommit || isCommitting)
+                    .disabled(!preview.canSubmitReview || isCommitting)
                     .accessibilityLabel("确定导入账单")
                 }
             }
@@ -799,7 +858,7 @@ private struct ReplicaCSVImportPreviewView: View {
 
     private var summaryText: String {
         if preview.duplicateRowCount > 0 {
-            return "共解析 \(preview.rows.count) 行 · \(preview.duplicateRowCount) 行待人工辨别"
+            return preview.decisionTitle + "。 " + preview.duplicateSummary
         }
         var items: [String] = []
         if preview.newExpenseCount > 0 { items.append("支出账单 \(preview.newExpenseCount) 条") }
@@ -817,15 +876,7 @@ private struct ReplicaCSVImportPreviewView: View {
             Text(message ?? (succeeded ? "导入完成。" : "导入未完成。"))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(succeeded ? Color.primary : Color.red)
-            if succeeded {
-                Text("支出 \(preview.newExpenseCount) 条 · 收入 \(preview.newIncomeCount) 条 · 转账 \(preview.newTransferCount) 条 · 退款 \(preview.newRefundCount) 条 · 新账户 \(preview.newAccountNames.count) 个")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-                if !preview.newAccountNames.isEmpty {
-                    Text("新账户：" + preview.newAccountNames.joined(separator: "、"))
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            if succeeded { Button("查看批次") { state.showHistory = true } }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -834,7 +885,7 @@ private struct ReplicaCSVImportPreviewView: View {
     }
 
     private func daySection(_ day: ReplicaCSVPreviewDay) -> some View {
-        VStack(spacing: 6) {
+        LazyVStack(spacing: 6) {
             HStack {
                 Text(monthDayLabel(day.date))
                     .font(.system(size: 11, weight: .semibold))
@@ -915,6 +966,16 @@ private struct ReplicaCSVImportPreviewView: View {
                 if let code = row.sourceCurrencyCode, let amount = row.sourceAmountMinor, let rate = row.sourceRate {
                     Text("转出 \(moneyDisplay.currency(amount, code: code)) · 1 \(row.currencyCode) = \(rate) \(code)")
                         .font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+                if let hint = row.similarityHint { Text(hint).foregroundStyle(.secondary) }
+                if row.isRefundCandidate && preview.context?.subtype != .wechat {
+                    Menu("选择原消费并重新预览") {
+                        ForEach(store.refundableExpenses) { source in
+                            Button("\(source.date.formatted()) · \(source.note) · \(source.amountMinor) 分") {
+                                chooseRefund(row.rowNumber, source.id)
+                            }
+                        }
+                    }
                 }
                 if let duplicate {
                     Text(row.note.isEmpty ? "待人工辨别" : "第 \(row.rowNumber) 行 · 待人工辨别")

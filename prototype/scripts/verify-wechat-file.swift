@@ -23,6 +23,8 @@ import Foundation
         for name in names {
             let data = try Data(contentsOf: base.appendingPathComponent(name))
             let delimiter: Character = name.contains("tab") ? "\t" : name.contains("semicolon") ? ";" : ","
+            let inspected = try LedgerWechatFile.inspect(data)
+            precondition(inspected.delimiter == delimiter && inspected.candidates.count == 2)
             let result = try LedgerWechatFile.read(data, delimiter: delimiter)
             precondition(result.rows.count == 4 && result.rows[1][0] == "交易时间" && result.rows[2][5] == "¥12.34", name)
             precondition(result.rows[2][2] == "虚构店铺", name)
@@ -40,7 +42,7 @@ import Foundation
         precondition(!swapped.warnings.isEmpty, "swapped transaction type and counterparty must be detected")
         let firstData = try Data(contentsOf: base.appendingPathComponent("utf8-comma.csv"))
         let inspection = try LedgerWechatFile.inspect(firstData)
-        precondition(inspection.sourceHash == "b378bc4fbe6c7649008a82c2950a5e8563c70ec3410c61174a77cfc29bc8d64f")
+        precondition(inspection.sourceHash == "cfe7a50be707eebab767dc809fb703da4ad01b340ab727daabb37204dae39079")
         precondition(inspection.headerLine == 2 && inspection.delimiter == "," && inspection.candidates.map(\.sourceLine) == [3, 4])
         precondition(inspection.candidates.map(\.categoryQuery) == ["餐饮消费", "收入"])
         precondition(inspection.header == ["交易时间", "交易类型", "交易对方", "商品", "收/支", "金额(元)", "支付方式", "当前状态", "交易单号"])

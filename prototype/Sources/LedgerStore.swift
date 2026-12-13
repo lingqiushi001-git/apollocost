@@ -117,6 +117,7 @@ public enum LedgerScreenshotRowStatus {
     let persistence: LedgerPersistence
     public let preferences: any LedgerPreferenceStorage
     let filterPersistence: FilterPresetPersistence
+    private var activeImportBatchID: UUID?
     var storedDocument = LedgerDocument.starter()
     public private(set) var storageUsable = true
     var filterStorageUsable = true
@@ -612,7 +613,7 @@ public enum LedgerScreenshotRowStatus {
     }
 
     func publishActiveBook(_ bookID: UUID) {
-        if activeBookID != bookID { recurringExecutionMessage = nil }
+        if activeBookID != bookID { recurringExecutionMessage = nil; activeImportBatchID = nil }
         activeBookID = bookID
         accounts = storedDocument.accounts.filter { $0.bookID == bookID || $0.sharedAcrossBooks == true }
         categories = storedDocument.categories.filter { $0.bookID == bookID }
@@ -716,38 +717,54 @@ public enum LedgerScreenshotRowStatus {
               history.filter({ $0.id == expected.id }) == [expected] else {
             return "导入记录已变化或不属于当前账本，请重新打开。"
         }
+        let group = history.filter { $0.batchID == expected.batchID }
+        guard group.allSatisfy({ $0.bookID == bookID && $0.decisionDigest == expected.decisionDigest }) else {
+            return "导入批次组已变化，请重新核对。"
+        }
         var document = storedDocument
         if deleteBills {
-            let requested = Set(expected.entryIDs)
+            let requested = Set(group.flatMap(\.entryIDs))
             let selected = document.entries.filter { requested.contains($0.id) }
             guard selected.allSatisfy({ $0.bookID == bookID }),
                   Set(selected.map(\.id)).count == selected.count else {
                 return "导入账单已跨账本移动或编号冲突，请逐笔处理。"
             }
             let ids = Set(selected.map(\.id))
-            guard selected.allSatisfy({ !$0.isRecurringOwned && $0.installmentPlanID == nil && $0.installmentTermID == nil && $0.installmentComponent == nil && $0.retainedInstallmentContext == nil }) else {
+            guard selected.allSatisfy({ !$0.isSplitGroupMember && !$0.isRecurringOwned && $0.installmentPlanID == nil && $0.installmentTermID == nil && $0.installmentComponent == nil && $0.retainedInstallmentContext == nil }) else {
                 return "导入账单已关联计划，请先在计划中处理。"
+            }
+            let outside = Set(selected.compactMap(\.sourceExpenseID)).subtracting(ids)
+            if !outside.isEmpty {
+                guard selected.allSatisfy({ $0.kind == .refund && $0.sourceExpenseID.map(outside.contains) == true }),
+                      outside.allSatisfy({ id in
+                          let originals = document.entries.filter { $0.id == id }
+                          guard originals.count == 1, let source = originals.first else { return false }
+                          return source.kind == .expense && source.bookID == bookID && !source.isSplitGroupMember &&
+                              !source.isRecurringOwned && !source.isInstallmentOwned && source.relatedLoanAccountID == nil &&
+                              source.sourceExpenseID == nil && !source.isReimbursementAdjustment
+                      }) else { return "导入账单关联了批次之外的流水，请先处理关联。" }
             }
             for entry in document.entries {
                 let references = entry.claimSourceIDs.union(entry.sourceExpenseID.map { [$0] } ?? [])
                     .union(entry.reimbursementAdjustmentReceiptID.map { [$0] } ?? [])
                 if ids.contains(entry.id) {
-                    guard references.isSubset(of: ids) else { return "导入账单关联了批次之外的流水，请先处理关联。" }
-                } else if !references.isDisjoint(with: ids) {
+                    guard references.subtracting(ids) == Set(entry.sourceExpenseID.map { [$0] } ?? []).intersection(outside) else { return "导入账单关联了批次之外的流水，请先处理关联。" }
+                } else if !references.isDisjoint(with: ids) || !references.isDisjoint(with: outside) {
                     return "其他流水关联了导入账单，请先处理关联。"
                 }
             }
-            guard !(document.importHistory ?? []).contains(where: { $0.id != expected.id && !Set($0.entryIDs).isDisjoint(with: ids) }) else {
+            guard !(document.importHistory ?? []).contains(where: { $0.batchID != expected.batchID && !Set($0.entryIDs).isDisjoint(with: ids) }) else {
                 return "其他导入记录引用了这些账单，请先处理重叠记录。"
             }
             document.entries.removeAll { ids.contains($0.id) }
+            for id in outside { Self.refreshReimbursement(for: id, in: &document.entries) }
             guard LedgerAccountValuation.validationError(in: document) == nil, accountDocumentFitsAssetTotals(document) else {
                 return "删除后的账户余额或资产合计超出支持范围。"
             }
         }
-        document.importHistory?.removeAll { $0.id == expected.id }
+        document.importHistory?.removeAll { $0.batchID == expected.batchID }
         do {
-            try writeLedger(document, historyAction: .delete(expected.id))
+            try writeLedger(document, historyAction: group.count == 1 ? .delete(expected.id) : .deleteGroup(expected.batchID))
             storedDocument = document
             publishActiveBook(bookID)
             return nil
@@ -3893,9 +3910,9 @@ public enum LedgerScreenshotRowStatus {
                                 refundSources: options.refundSources, review: options)
     }
 
-    public func submitImport(_ preview: LedgerCSVImportPreview) -> String? {
-        guard preview.canSubmitReview else { return "请完成核对后再提交新账单。" }
-        return commitCSVImport(preview.reviewedSelection)
+    public func submitImport(_ preview: LedgerCSVImportPreview, decision: LedgerImportDecision? = nil,
+                             confirmRebinding: Bool = false) -> String? {
+        commitOrdinaryImport(preview, decision: decision, confirmRebinding: confirmRebinding)
     }
 
     func previewFileImport(data: Data, fileName: String, isWechat: Bool, handleTransfers: Bool = true, prepareOrdinary: Bool = false, refundSources: [Int: UUID] = [:], review: LedgerImportReviewOptions? = nil) async -> LedgerCSVImportPreview {
@@ -3905,8 +3922,9 @@ public enum LedgerScreenshotRowStatus {
         // Existing rows may carry derived values in the UI. Import appends to
         // the persisted snapshot so preview and commit share an exact baseline.
         let ratePreferencesVerified: Bool
+        var rateRevision: Data?
         if let scoped = preferences as? LedgerFilePreferences, scoped.sharesDirectory(with: fileURL) {
-            do { _ = try scoped.checkedRevisionToken(); ratePreferencesVerified = true }
+            do { rateRevision = try scoped.checkedRevisionToken(); ratePreferencesVerified = true }
             catch { ratePreferencesVerified = false }
         } else { ratePreferencesVerified = false }
         let snapshot = LedgerCSVImportSnapshot(
@@ -3917,8 +3935,9 @@ public enum LedgerScreenshotRowStatus {
             showsHiddenAccounts: showsHiddenAccountsAndBills,
             timeZoneID: TimeZone.current.identifier,
             currencyRates: Dictionary(uniqueKeysWithValues: LedgerCurrency.codes.filter { $0 != "CNY" }.map { ($0, cachedCurrencyRate($0, in: bookID)) }),
-            ratePreferencesVerified: ratePreferencesVerified
+            ratePreferencesVerified: ratePreferencesVerified, rateRevision: rateRevision
         )
+        activeImportBatchID = snapshot.batchID
         return await Task.detached(priority: .userInitiated) {
             isWechat ? LedgerCSVImport.makeWechatPreview(data: data, fileName: fileName, snapshot: snapshot, handleTransfers: handleTransfers, prepareOrdinary: prepareOrdinary, refundSources: refundSources, review: review)
                      : LedgerCSVImport.makePreview(data: data, fileName: fileName, snapshot: snapshot, review: review)
@@ -4090,8 +4109,34 @@ public enum LedgerScreenshotRowStatus {
         return commitOrdinaryImport(preview, screenshotEntryID: id)
     }
 
-    func commitOrdinaryImport(_ preview: LedgerCSVImportPreview, screenshotEntryID: UUID? = nil) -> String? {
+    func commitOrdinaryImport(_ input: LedgerCSVImportPreview, screenshotEntryID: UUID? = nil,
+                              decision: LedgerImportDecision? = nil, confirmRebinding: Bool = false) -> String? {
         guard storageUsable else { return "本地账本无法安全读取，未导入任何行。" }
+        let preview: LedgerCSVImportPreview
+        let additions: [LedgerImportHistory]
+        if screenshotEntryID != nil {
+            guard input.sourceTransactionIDs.isEmpty, input.context?.subtype == .template,
+                  input.stagedEntries.allSatisfy({ $0.importSourceKey == nil }) else { return "截图预览来源不符。" }
+            preview = input
+            additions = []
+        } else {
+            guard let context = input.context, input.canSubmitReview, activeBookID == input.bookID,
+                  decision != nil || input.duplicateRowCount == 0 else { return "请完成核对并确认重复记录的处理方式。" }
+            guard input.sourceTransactionIDs == input.rows.compactMap(\.sourceTransactionID),
+                  input.sourceTransactionIDs.count == (context.subtype == .wechat ? input.rows.count : 0)
+            else { return "来源编号与预览不符。" }
+            let choice = decision ?? .importAll
+            if let saved = storedDocument.importHistory?.first(where: { $0.id == context.batchID }) {
+                return saved.binding == context.binding && saved.decision == choice && saved.sourceHash == input.sourceHash &&
+                    saved.duplicateIndices == context.duplicates && saved.bookID == input.bookID ? nil : "本批次已按其他决策提交。"
+            }
+            guard activeImportBatchID == context.batchID, context.timeZoneID == TimeZone.current.identifier,
+                  let target = activeBookID, input.snapshotToken == LedgerCSVImport.snapshotToken(document: storedDocument, bookID: target)
+            else { return "文件、时区或账本已变化，请重新预览。" }
+            do {
+                (preview, additions) = try input.selection(in: storedDocument, choice: choice, confirmRebinding: confirmRebinding)
+            } catch { return error.localizedDescription }
+        }
         guard preview.canCommit, preview.errors.isEmpty, preview.rows.count == preview.stagedEntries.count,
               let bookID = activeBookID, preview.bookID == bookID,
               let currentBook = books.first(where: { $0.id == bookID && !$0.isArchived }),
@@ -4101,17 +4146,17 @@ public enum LedgerScreenshotRowStatus {
         if let screenshotEntryID, updated.entries.contains(where: { $0.id == screenshotEntryID }) {
             return "这张截图已导入。"
         }
-        guard let currentToken = LedgerCSVImport.snapshotToken(document: updated, bookID: bookID),
-              currentToken == preview.snapshotToken else { return "账本内容在预览后已有变化，请重新解析文件。" }
+        if screenshotEntryID != nil, LedgerCSVImport.snapshotToken(document: updated, bookID: bookID) != preview.snapshotToken { return "账本内容在预览后已有变化，请重新解析文件。" }
 
         var ratePreferences: LedgerFilePreferences?
         var ratePreferenceRevision: Data?
-        if preview.stagedEntries.contains(where: { $0.currencyCode != "CNY" || $0.foreignTransfer != nil || $0.importedRefundFX != nil }) {
+        if input.context?.rateRevision != nil || input.stagedEntries.contains(where: { $0.currencyCode != "CNY" || $0.foreignTransfer != nil || $0.importedRefundFX != nil }) {
             guard let scoped = preferences as? LedgerFilePreferences, scoped.sharesDirectory(with: fileURL) else {
                 return "无法锁定与账本同目录的汇率设置，未导入外币账单。"
             }
             do {
                 ratePreferenceRevision = try scoped.checkedRevisionToken()
+                guard ratePreferenceRevision == input.context?.rateRevision else { return "汇率设置已变化，请重新预览。" }
                 ratePreferences = scoped
             } catch { return "本机汇率设置已变化或无法校验，请重新打开账本并解析文件。" }
         }
@@ -4145,7 +4190,8 @@ public enum LedgerScreenshotRowStatus {
         let currentlySelectableAccountIDs = Set(selectableAccounts().map(\.id)).union(preview.stagedAccounts.map(\.id))
         let importShowsHiddenAccounts = showsHiddenAccountsAndBills
         let importCurrentRates = Dictionary(uniqueKeysWithValues: LedgerCurrency.codes.filter { $0 != "CNY" }.map { ($0, cachedCurrencyRate($0, in: bookID)) })
-        let existingEntryIDs = Set(updated.entries.map(\.id))
+        guard preview.context?.rates == importCurrentRates else { return "汇率已变化，请重新预览。" }
+        let existingEntryIDs = Set(updated.entries.map(\.id)).union((updated.importHistory ?? []).flatMap(\.entryIDs))
         guard Set(preview.stagedEntries.map(\.id)).count == preview.stagedEntries.count,
               preview.stagedEntries.allSatisfy({ entry in
                   guard !existingEntryIDs.contains(entry.id), entry.bookID == bookID,
@@ -4159,7 +4205,7 @@ public enum LedgerScreenshotRowStatus {
                         !entry.isReimbursable, !entry.excludeFromBudget, !entry.excludeFromIncomeExpense else { return false }
                   if entry.kind == .refund {
                       guard screenshotEntryID == nil, let sourceID = entry.sourceExpenseID,
-                            let source = preview.stagedEntries.first(where: { $0.id == sourceID }) ?? (preview.sourceTransactionIDs.isEmpty ? nil : updated.entries.first(where: { $0.id == sourceID })),
+                            let source = preview.stagedEntries.first(where: { $0.id == sourceID }) ?? updated.entries.first(where: { $0.id == sourceID }),
                             source.kind == .expense, source.bookID == bookID, source.currencyCode == entry.currencyCode,
                             entry.categoryID == source.categoryID, entry.category == source.category,
                             entry.tagIDs == source.tagIDs else { return false }
@@ -4238,20 +4284,30 @@ public enum LedgerScreenshotRowStatus {
                   return availableCategories.contains(where: { category in category.id == entry.categoryID && category.bookID == bookID && category.kind == (entry.kind == .refund ? .expense : entry.kind) && !category.isArchived && category.isOrdinaryEntryCategory && category.name == entry.category && (category.parentID == nil || availableCategories.contains { parent in parent.id == category.parentID && parent.bookID == bookID && parent.kind == (entry.kind == .refund ? .expense : entry.kind) && parent.parentID == nil && !parent.isArchived && parent.isOrdinaryEntryCategory }) })
               }) else { return "预览中包含不支持的账单或失效引用，请重新解析文件。" }
 
-        let usesSourceIdentity = !preview.sourceTransactionIDs.isEmpty
-        if usesSourceIdentity {
-            guard screenshotEntryID == nil, preview.sourceTransactionIDs.count == preview.stagedEntries.count,
-                  zip(preview.sourceTransactionIDs, preview.stagedEntries).allSatisfy({ rawID, entry in
-                      LedgerWechatFile.candidateEntryID(rawID) == entry.id && ([.expense, .income].contains(entry.kind) || (entry.kind == .refund && entry.currencyCode == "CNY" && entry.sourceExpenseID != nil) || (entry.kind == .transfer && entry.currencyCode == "CNY" && entry.fromAccountID != nil && entry.toAccountID != nil))
-                  }) else { return "来源身份与预览账单不一致，请重新解析。" }
-        }
-        var seen = Set<String>()
-        let existingFingerprints = Set(updated.entries.map(LedgerCSVImport.entryFingerprint))
-        for entry in preview.stagedEntries {
-            let fingerprint = LedgerCSVImport.entryFingerprint(entry)
-            guard usesSourceIdentity || (seen.insert(fingerprint).inserted &&
-                  !existingFingerprints.contains(fingerprint)) else {
-                return "预览中存在重复账单，请重新解析文件并处理重复行。"
+        if screenshotEntryID != nil {
+            guard !hasSimilarScreenshotBill(preview.stagedEntries[0], in: updated) else { return "存在相似截图账单，请重新核对。" }
+        } else {
+            // The selection re-runs both indexes on the current snapshot. Only
+            // explicit importAll can carry a marked row across this boundary.
+            let mappings = additions.flatMap { $0.rowMappings ?? [] }
+            let wechat = preview.context?.subtype == .wechat
+            guard mappings.count == preview.rows.count,
+                  preview.sourceTransactionIDs.count == (wechat ? mappings.count : 0) else { return "导入映射不完整。" }
+            var effective = updated
+            effective.accounts = availableAccounts
+            effective.categories = availableCategories
+            effective.tags = availableTags
+            let fingerprints = LedgerCSVImport.historyFingerprints(preview.stagedEntries, in: effective)
+            for i in mappings.indices {
+                let map = mappings[i], entry = preview.stagedEntries[i], row = preview.rows[i]
+                guard map.actualEntryID == entry.id, map.logicalIndex == row.logicalIndex, map.fingerprint == fingerprints[i],
+                      map.sourceKey == entry.importSourceKey, row.duplicateCandidate == nil || decision == .importAll
+                else { return "未确认的重复记录或行映射不一致。" }
+                if wechat {
+                    guard LedgerWechatFile.candidateEntryID(preview.sourceTransactionIDs[i]) == map.originalCandidateID,
+                          entry.currencyCode == "CNY", entry.kind != .transfer || (entry.fromAccountID != nil && entry.toAccountID != nil)
+                    else { return "来源身份与预览账单不一致，请重新解析。" }
+                }
             }
         }
         updated.accounts.append(contentsOf: preview.stagedAccounts)
@@ -4297,14 +4353,10 @@ public enum LedgerScreenshotRowStatus {
         var historyAction: LedgerImportHistoryAction = .preserve
         if screenshotEntryID == nil {
             if updated.screenshotImportReceipts == nil { updated.screenshotImportReceipts = [] }
-            var history = updated.importHistory ?? []
-            let historyID = UUID()
-            history.append(LedgerImportHistory(id: historyID, bookID: bookID, fileName: preview.fileName,
-                sourceType: preview.fileName.lowercased().hasSuffix(".xlsx") ? "xlsx" : "csv",
-                createdAt: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970)), entryIDs: preview.stagedEntries.map(\.id)))
-            updated.importHistory = history
-            updated.schemaVersion = max(updated.schemaVersion, LedgerDocument.importHistorySchemaVersion)
-            historyAction = .append(historyID)
+            guard let batch = additions.first?.id else { return "没有新记录" }
+            updated.importHistory = (updated.importHistory ?? []) + additions
+            updated.schemaVersion = LedgerDocument.wave2RulesSchemaVersion
+            historyAction = additions.count == 1 ? .append(batch) : .appendGroup(batch)
         }
         guard LedgerAccountValuation.validationError(in: updated) == nil,
               accountDocumentFitsAssetTotals(updated) else { return "导入后账户余额或人民币资产合计超出支持范围，未保存任何内容。" }
@@ -4314,6 +4366,7 @@ public enum LedgerScreenshotRowStatus {
                 if let ratePreferences { try ratePreferences.verifyRevisionTokenUnderDirectoryLock(ratePreferenceRevision) }
             })
             storedDocument = updated
+            activeImportBatchID = nil
             books = updated.books.sorted { $0.sortOrder < $1.sortOrder }
             publishActiveBook(bookID)
             return nil
@@ -4589,6 +4642,7 @@ public enum LedgerScreenshotRowStatus {
             category: isRetainedInterest ? (existing?.category ?? normalizedCategory) : savedCategoryName,
             note: draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
         )
+        entry.importSourceKey = existing?.importSourceKey
         entry.externalRequestID = existing?.externalRequestID ?? draft.externalRequestID
         entry.accountID = existing?.accountID
         entry.fromAccountID = existing?.fromAccountID

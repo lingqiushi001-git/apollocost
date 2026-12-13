@@ -176,7 +176,7 @@ final class ApolloCostCoreTests: CoreTestCase {
     }
 }
 
-private enum Template {
+enum Template {
     static let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     static let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     static let package = "http://schemas.openxmlformats.org/package/2006/relationships"

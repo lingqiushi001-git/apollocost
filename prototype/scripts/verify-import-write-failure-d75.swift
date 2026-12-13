@@ -38,10 +38,10 @@ import Foundation
         guard store.entries.count == priorEntries.count + 2, store.balanceMinor(for: account) == priorBalance - 333,
               store.importHistory.count == priorHistory.count + 1 else { fatalError("retry did not commit exactly two rows") }
         let committed = try Data(contentsOf: url)
-        guard store.commitCSVImport(preview) != nil, (try Data(contentsOf: url)) == committed else { fatalError("same preview committed twice") }
+        guard store.commitCSVImport(preview) == nil, (try Data(contentsOf: url)) == committed else { fatalError("same preview committed twice") }
         let reopened = LedgerStore(fileURL: url, preferences: try LedgerFilePreferences(fileURL: prefsURL))
         guard reopened.entries.count == priorEntries.count + 2, reopened.balanceMinor(for: account) == priorBalance - 333,
               reopened.importHistory.count == priorHistory.count + 1 else { fatalError("reopen did not retain retry") }
-        print("PASS: restored original committed exactly two rows once; duplicate rejected and entries, balance, history survived Store reopen")
+        print("PASS: restored original committed exactly two rows once; idempotent retry and entries, balance, history survived Store reopen")
     }
 }

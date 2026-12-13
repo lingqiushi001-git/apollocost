@@ -75,6 +75,7 @@ let package = Package(
                 "LedgerBackupGroupOrder.swift",
                 "LedgerBackupSupplement.swift",
                 "LedgerCSVImport.swift",
+                "LedgerImportDecision.swift",
                 "LedgerCalendarCellDisplay.swift",
                 "LedgerClockDisplay.swift",
                 "LedgerCurrency.swift",

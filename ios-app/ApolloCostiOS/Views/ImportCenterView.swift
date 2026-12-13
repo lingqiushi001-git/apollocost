@@ -17,6 +17,10 @@ struct ImportCenterView: View {
     @State private var request = UUID()
     @State private var isLoading = false
     @State private var message: String?
+    @State private var confirming = false
+    @State private var rebind = false
+    @State private var lastBatch: UUID?
+    @State private var showingBatch = false
 
     private struct ImportFile {
         let data: Data
@@ -53,20 +57,25 @@ struct ImportCenterView: View {
                     }
                 } header: { Text(controller.store.activeBook?.name ?? "当前账本") }
                 if isLoading { Section { ProgressView("正在解析账单…") } }
-                if let message { Section { Text(message).accessibilityIdentifier("import.message") } }
+                if let message {
+                    Section {
+                        Text(message).accessibilityIdentifier("import.message")
+                        if lastBatch != nil { Button("查看批次") { showingBatch = true } }
+                    }
+                }
                 if let preview {
                     Section {
-                        LabeledContent("待入账", value: "\(preview.readyCount) 笔")
+                        Text(preview.decisionTitle).font(.headline)
                         if preview.duplicateRowCount > 0 {
-                            LabeledContent("重复跳过", value: "\(preview.duplicateRowCount) 笔")
+                            Text(preview.duplicateSummary)
                         }
                         if !preview.newAccountNames.isEmpty {
-                            LabeledContent("将新建账户", value: preview.newAccountNames.joined(separator: "、"))
+                            LabeledContent("全量导入将新建账户", value: preview.newAccountNames.joined(separator: "、"))
                         }
                         if !preview.errors.isEmpty {
-                            Text(preview.errors.first ?? "").font(.footnote).foregroundStyle(theme.expense)
+                            Text("无效 \(preview.rows.count - preview.validCount) 条 · " + (preview.errors.first ?? "")).font(.footnote).foregroundStyle(theme.expense)
                         }
-                        Button("确认导入 \(preview.readyCount) 笔") { commit(preview) }
+                        Button("确认导入") { rebind = false; confirming = true }
                             .disabled(!preview.canSubmitReview || isLoading)
                             .accessibilityIdentifier("import.commit")
                     } header: { Text(preview.fileName) }
@@ -78,8 +87,8 @@ struct ImportCenterView: View {
                     }
                 }
                 Section("导入历史") {
-                    if controller.store.importHistory.isEmpty { Text("暂无导入批次").foregroundStyle(theme.muted) }
-                    ForEach(controller.store.importHistory) { batch in
+                    if controller.store.importOperations.isEmpty { Text("暂无导入批次").foregroundStyle(theme.muted) }
+                    ForEach(controller.store.importOperations) { batch in
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(batch.fileName).lineLimit(2)
@@ -87,7 +96,7 @@ struct ImportCenterView: View {
                                     .font(.caption).foregroundStyle(theme.muted)
                             }
                             Spacer()
-                            Text("\(batch.entryIDs.count) 笔").font(.subheadline).monospacedDigit()
+                            Text("\(batch.operationCount) 笔").font(.subheadline).monospacedDigit()
                             Button { deleting = batch } label: { Image(systemName: "trash") }
                                 .buttonStyle(.borderless).accessibilityLabel("删除导入批次")
                         }
@@ -120,8 +129,22 @@ struct ImportCenterView: View {
                     if (error as NSError).code != NSUserCancelledError { message = error.localizedDescription }
                 }
             }
+            .sheet(isPresented: $confirming) {
+                if let preview { decisionPanel(preview) }
+            }
+            .sheet(isPresented: $showingBatch) {
+                NavigationStack {
+                    List(controller.store.importOperations.filter { $0.id == lastBatch }) { batch in
+                        Text(batch.fileName)
+                        Text(batch.createdAt.formatted())
+                        Text("实际导入 \(batch.operationCount) 条 · 跳过 \((batch.validCount ?? batch.operationCount) - batch.operationCount) 条")
+                        Text("批次 " + batch.id.uuidString).font(.caption).textSelection(.enabled)
+                    }.navigationTitle("本次导入")
+                    .toolbar { Button("完成") { showingBatch = false } }
+                }
+            }
             .sheet(item: $editing) { row in
-                ImportRowMappingView(row: row, options: preview.map { options.bound(to: $0) } ?? options, save: { revised in
+                ImportRowMappingView(row: row, candidates: preview?.rows ?? [], options: preview.map { options.bound(to: $0) } ?? options, save: { revised in
                     options = revised
                     reparse()
                 })
@@ -130,7 +153,7 @@ struct ImportCenterView: View {
                 Button("仅删除导入历史", role: .destructive) { remove(batch, bills: false) }
                 Button("删除历史和本批账单", role: .destructive) { remove(batch, bills: true) }
                 Button("取消", role: .cancel) {}
-            } message: { batch in Text("\(batch.fileName) · \(batch.entryIDs.count) 笔") }
+            } message: { batch in Text(batch.fileName + " · " + controller.store.importRemovalSummary(batch)) }
             .onChange(of: controller.store.activeBookID) { _, _ in _ = reset() }
             .onDisappear { request = UUID() }
         }.tint(theme.accentText)
@@ -139,7 +162,7 @@ struct ImportCenterView: View {
     private func rowLabel(_ row: LedgerCSVImportRowPreview) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text("第 \(row.rowNumber) 行").font(.caption).foregroundStyle(theme.muted)
+                Text(row.lineLabel).font(.caption).foregroundStyle(theme.muted)
                 Text(row.kindName ?? "待核对").font(.caption.bold())
                 Spacer()
                 if let value = row.amountMinor {
@@ -152,8 +175,9 @@ struct ImportCenterView: View {
             }
             Text([row.categoryName, row.accountName, row.note].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.subheadline).lineLimit(2)
+            if let hint = row.similarityHint { Text(hint).font(.caption) }
             if let reason = row.duplicateExplanation {
-                Text("重复跳过 · " + reason).font(.caption).foregroundStyle(theme.muted)
+                Text("可能重复 · " + reason).font(.caption).foregroundStyle(theme.muted)
             } else if let error = row.errors.first {
                 Text(error).font(.caption).foregroundStyle(theme.expense)
             }
@@ -167,6 +191,9 @@ struct ImportCenterView: View {
 
     @discardableResult private func reset() -> UUID {
         request = UUID()
+        confirming = false
+        showingBatch = false
+        lastBatch = nil
         isLoading = false
         preview = nil
         source = nil
@@ -192,16 +219,55 @@ struct ImportCenterView: View {
         Task { await parse(source, token: token) }
     }
 
-    private func commit(_ reviewed: LedgerCSVImportPreview) {
-        if let error = controller.store.submitImport(reviewed) { message = error; reparse(); return }
+    private func decisionPanel(_ reviewed: LedgerCSVImportPreview) -> some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(reviewed.decisionTitle).font(.headline)
+                    if reviewed.duplicateRowCount > 0 { Text(reviewed.duplicateSummary) }
+                } header: { Text(reviewed.bookName ?? "当前账本") }
+                if reviewed.duplicateRowCount > 0 {
+                    Section {
+                        ForEach(reviewed.rebindHints, id: \.self) { Text($0).font(.footnote) }
+                        if !reviewed.rebindHints.isEmpty && !reviewed.hasAmbiguousRefund {
+                            Toggle("确认按上述原消费改绑退款", isOn: $rebind)
+                        }
+                        Button("重复 · 仅导入 \(reviewed.readyCount) 条") { commit(reviewed, .skipDuplicates) }
+                            .disabled(reviewed.hasAmbiguousRefund || (!reviewed.rebindHints.isEmpty && !rebind))
+                    } footer: { Text(reviewed.impact(.skipDuplicates)) }
+                }
+                Section {
+                    if reviewed.duplicateRowCount > 0 { Text("相似记录也将计入余额").foregroundStyle(.orange) }
+                    Button(reviewed.duplicateRowCount > 0 ? "不重复 · 全量导入 \(reviewed.validCount) 条" : "确定导入") {
+                        commit(reviewed, .importAll)
+                    }
+                } footer: { Text(reviewed.impact(.importAll)) }
+                ForEach(reviewed.rows.filter { $0.duplicateExplanation != nil || $0.similarityHint != nil }) { row in
+                    DisclosureGroup(row.comparisonLabel) { rowLabel(row) }
+                }
+            }
+            .navigationTitle("确认导入").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { confirming = false } } }
+        }.presentationDetents([.medium, .large])
+    }
+
+    private func commit(_ reviewed: LedgerCSVImportPreview, _ decision: LedgerImportDecision) {
+        guard confirming, preview?.batchID == reviewed.batchID else { return }
+        confirming = false
+        if let error = controller.store.submitImport(reviewed, decision: decision, confirmRebinding: rebind) {
+            message = error
+            if error != "没有新记录" { reparse() }
+            return
+        }
         _ = reset()
-        message = "已导入 \(reviewed.readyCount) 笔，跳过 \(reviewed.duplicateRowCount) 笔重复账单。"
+        lastBatch = reviewed.batchID
+        message = reviewed.resultMessage(decision)
     }
 
     private func remove(_ batch: LedgerImportHistory, bills: Bool) {
         let error = controller.store.deleteImportHistory(batch, deleteBills: bills)
         message = error ?? (bills ? "已删除批次及其账单。" : "已删除导入历史，账单已保留。")
-        if error == nil { reparse() }
+        if error == nil { lastBatch = nil; reparse() }
     }
 }
 
@@ -210,6 +276,7 @@ private struct ImportRowMappingView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
     let row: LedgerCSVImportRowPreview
+    let candidates: [LedgerCSVImportRowPreview]
     @State var options: LedgerImportReviewOptions
     let save: (LedgerImportReviewOptions) -> Void
 
@@ -222,14 +289,14 @@ private struct ImportRowMappingView: View {
                     if let date = row.date { LabeledContent("时间", value: date.formatted()) }
                     if let transaction = row.sourceTransactionID { LabeledContent("交易单号", value: transaction) }
                     if let hint = row.sourceHint { Text(hint) }
-                    if let duplicate = row.duplicateExplanation { Text("重复跳过 · " + duplicate) }
+                    if let duplicate = row.duplicateExplanation { Text("可能重复 · " + duplicate) }
                     ForEach(row.errors.indices, id: \.self) { i in Text(row.errors[i]).foregroundStyle(theme.expense) }
                 }
                 Section("映射到当前账本") {
                     accountPicker(row.isTransfer ? "转出账户" : "账户", binding: binding(\.accountIDs))
                     if row.isTransfer {
                         accountPicker("转入账户", binding: binding(\.destinationIDs))
-                    } else if !row.isRefundCandidate {
+                    } else if !row.isRefundCandidate && row.kindName != "退款" {
                         Picker("分类", selection: binding(\.categoryIDs)) {
                             Text("按文件匹配").tag(nil as UUID?)
                             let categories = controller.store.ordinaryEntryCategories.filter {
@@ -244,8 +311,12 @@ private struct ImportRowMappingView: View {
                     if row.isRefundCandidate {
                         Picker("关联原消费", selection: binding(\.refundSources)) {
                             Text("选择原消费").tag(nil as UUID?)
-                            ForEach(controller.store.entries.filter { $0.kind == .expense && $0.currencyCode == "CNY" }) { entry in
-                                Text("\(entry.date.formatted(date: .numeric, time: .shortened)) · \(entry.note.isEmpty ? entry.category : entry.note) · \(LedgerMoneyDisplayOptions().amount(entry.amountMinor))").tag(Optional(entry.id))
+                            let fileIDs = Set(candidates.compactMap(\.wechatExpenseID))
+                            ForEach(candidates.filter { $0.wechatExpenseID != nil }) { candidate in
+                                Text("同批 · " + candidate.comparisonLabel).tag(candidate.wechatExpenseID)
+                            }
+                            ForEach(controller.store.entries.filter { $0.kind == .expense && !fileIDs.contains($0.id) }) { entry in
+                                Text("\(entry.date.formatted()) · \(controller.store.accountName(entry.accountID)) · \(entry.note.isEmpty ? entry.category : entry.note) · 实付 \(entry.amountMinor) 分 · 已退 \(controller.store.refundedMinor(for: entry.id)) 分").tag(Optional(entry.id))
                             }
                         }
                     }

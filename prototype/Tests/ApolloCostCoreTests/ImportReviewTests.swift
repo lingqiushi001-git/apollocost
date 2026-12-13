@@ -37,7 +37,7 @@ struct ImportReviewTests {
         let overlapping = await preview([first, second])
         #expect(overlapping.duplicateRowCount == 1)
         #expect(overlapping.readyCount == 1)
-        #expect(store.submitImport(overlapping) == nil)
+        #expect(store.submitImport(overlapping, decision: .skipDuplicates) == nil)
         #expect(store.submitImport(overlapping) != nil)
         let secondBatch = try #require(store.importHistory.first { record in
             store.entries.contains { $0.note == "乙" && record.entryIDs.contains($0.id) }
@@ -66,10 +66,10 @@ struct ImportReviewTests {
         #expect(store.submitImport(first) == nil)
         let overlap = await preview([one, two])
         #expect(overlap.duplicateRowCount == 1)
-        #expect(store.submitImport(overlap) == nil)
+        #expect(store.submitImport(overlap, decision: .skipDuplicates) == nil)
         #expect(Set(store.entries.map(\.id)) == Set([one, two].compactMap(LedgerWechatFile.candidateEntryID)))
         let replay = await preview([one, two])
-        #expect(!replay.canSubmitReview)
+        #expect(replay.canSubmitReview)
         #expect(replay.duplicateRowCount == 2)
 
         let refund = "2026-11-16 12:00:00;服饰-退款;合成店;商品;收入;¥1.00;现金;退款成功;REFUND-1"
@@ -111,5 +111,13 @@ struct ImportReviewTests {
         #expect(reopened.entries.count == 2)
         #expect(reopened.screenshotRowStatus(identity, bookID: book) == .confirmed)
         #expect(reopened.screenshotRowStatus(other, bookID: book) == .confirmed)
+        let before = try Data(contentsOf: url)
+        #expect(throws: (any Error).self) { try reopened.commitScreenshotRows([a], confirmedSimilarRows: [0]) }
+        let drift = LedgerScreenshotRowIdentity(imageHash: other.imageHash,
+            recognitionHash: String(repeating: "d", count: 64), index: 0, count: 2)
+        #expect(reopened.screenshotRowStatus(drift, bookID: book) == .layoutChanged)
+        #expect(throws: (any Error).self) { try row(drift) }
+        #expect(try Data(contentsOf: url) == before)
+        #expect(reopened.importHistory.isEmpty)
     }
 }

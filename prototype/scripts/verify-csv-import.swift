@@ -97,10 +97,7 @@ import Foundation
             await store.previewCSVImport(data: data, fileName: name)
         }
 
-        let sampleURL = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("stage3-work/fixtures/bill-import-FQ/fictional-import-FQ.csv")
-        let sampleData = (try? Data(contentsOf: sampleURL)) ?? csv([row()])
+        let sampleData = csv([row()])
         let base = fixtureDocument()
         let (store, ledgerURL) = try fixture("successful-import", base.document)
         let ledgerBefore = try Data(contentsOf: ledgerURL)
@@ -151,7 +148,7 @@ import Foundation
             let blocked = await store.previewWechatImportForCommit(data: Data(unsafe.utf8), fileName: "合成待核对.csv")
             expect(!blocked.canCommit && store.commitCSVImport(blocked) != nil && (try? Data(contentsOf: ledgerURL)) == ledgerBefore, "unsupported wechat status refund or transfer leaves ledger unchanged")
         }
-        expect(wechatCommitStore.commitCSVImport(readyWechat) != nil, "wechat stale successful preview cannot commit twice")
+        expect(wechatCommitStore.commitCSVImport(readyWechat) == nil && wechatCommitStore.importHistory.count == 1, "wechat stale successful preview cannot commit twice")
         let (wechatRangeStore, wechatRangeURL) = try fixture("wechat-overlapping-exports", base.document)
         let paymentLine = wechatText.components(separatedBy: "\r\n")[2]
         let firstRange = Data((largeWechatHeader + paymentLine + "\r\n" + paymentLine.replacingOccurrences(of: "FICTIONAL-1", with: "FICTIONAL-2") + "\r\n").utf8)
@@ -161,7 +158,7 @@ import Foundation
         let rangeBalance = wechatRangeStore.balanceMinor(for: base.accountA)
         let secondRange = Data((largeWechatHeader + paymentLine + "\r\n" + paymentLine.replacingOccurrences(of: "FICTIONAL-1", with: "FICTIONAL-3").replacingOccurrences(of: "2026-11-15", with: "2026-11-16") + "\r\n").utf8)
         let wechatRangePreview = await wechatRangeStore.previewWechatImportForCommit(data: secondRange, fileName: "日期范围乙.csv")
-        expect(wechatRangePreview.rows.count == 2 && wechatRangePreview.rows[0].errors.contains { $0.contains("编号已存在") } && wechatRangePreview.rows[1].errors.isEmpty && wechatRangePreview.rows[1].date != wechatRangePreview.rows[0].date, "wechat overlap identifies conflicting row and leaves new row discernible")
+        expect(wechatRangePreview.rows.count == 2 && wechatRangePreview.canSubmitReview && wechatRangePreview.duplicateRowCount == 1 && wechatRangePreview.rows[0].duplicateCandidate != nil && wechatRangePreview.rows[1].errors.isEmpty && wechatRangePreview.rows[1].date != wechatRangePreview.rows[0].date, "wechat overlap identifies conflicting row and leaves new row discernible")
         expect(!wechatRangePreview.canCommit && wechatRangeStore.commitCSVImport(wechatRangePreview) != nil && (try? Data(contentsOf: wechatRangeURL)) == afterFirstRange && wechatRangeStore.balanceMinor(for: base.accountA) == rangeBalance, "wechat overlapping batch is rejected atomically without changing balance or records")
         let noSourceID = await store.previewWechatImportForCommit(data: Data(wechatText.replacingOccurrences(of: "FICTIONAL-1", with: "").utf8), fileName: "无交易号.csv")
         expect(!noSourceID.canCommit && noSourceID.rows.first?.errors.contains { $0.contains("交易编号为空") } == true && store.commitCSVImport(noSourceID) != nil && (try? Data(contentsOf: ledgerURL)) == ledgerBefore, "wechat missing transaction ID remains review-only and refuses writes")
@@ -277,7 +274,7 @@ import Foundation
         expect(ambiguousProjection.rows.count == 1 && ambiguousProjection.rows[0].kind == nil && !ambiguousProjection.rows[0].errors.isEmpty && !ambiguousProjection.canCommit, "ambiguous income and expense is not proposed as a wechat transfer")
         let duplicateWechat = Data("说明\r\n交易时间,交易类型,交易对方,商品,收/支,金额,支付方式,状态,交易单号\r\n2026-11-15 12:00:00,服饰,虚构店铺,\"商品\n说明\",支出,¥12.34,\(base.document.accounts[0].name),成功,ID-A\r\n2026-11-15 12:00:00,服饰,虚构店铺,\"商品\n说明\",支出,¥12.34,\(base.document.accounts[0].name),成功,ID-B\r\n".utf8)
         let duplicateWechatPreview = await store.previewWechatImport(data: duplicateWechat, fileName: "重复微信.csv")
-        expect(duplicateWechatPreview.rows.map(\.rowNumber) == [3, 5] && duplicateWechatPreview.rows.map { $0.duplicateCandidate?.firstOtherFileRow } == [5, 3], "wechat duplicate references use original physical lines across multiline fields")
+        expect(duplicateWechatPreview.rows.map(\.rowNumber) == [3, 5] && duplicateWechatPreview.rows.map(\.endLine) == [4, 6] && duplicateWechatPreview.duplicateRowCount == 0, "wechat duplicate references use original physical lines across multiline fields")
         let multilineNote = Data("交易时间,交易类型,交易对方,商品,收/支,金额,支付方式,状态,交易单号\r\n2026-11-15 12:00:00,服饰,\"虚构\n店铺\",商品,支出,¥12.34,零钱,成功,ID-C\r\n".utf8)
         let multilineNotePreview = await store.previewWechatImport(data: multilineNote, fileName: "多行微信.csv")
         expect(multilineNotePreview.rows.count == 1 && multilineNotePreview.rows[0].note == "虚构\n店铺" && multilineNotePreview.rows[0].rowNumber == 2 && !multilineNotePreview.canCommit && (try? Data(contentsOf: ledgerURL)) == ledgerBefore, "wechat projection preserves multiline note and source line without changing ledger")
@@ -289,14 +286,14 @@ import Foundation
         expect(importPreview.errors.isEmpty && (try? Data(contentsOf: ledgerURL)) == ledgerBefore && store.entries == base.originalEntries, "preview is read-only and leaves the ledger untouched")
         expect(store.commitCSVImport(importPreview) == nil, "valid import commits successfully")
         let initialHistoryBackup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-            .first { $0.lastPathComponent.hasPrefix("successful-import.before-import-history-") }
+            .first { $0.lastPathComponent.hasPrefix("successful-import.before-wave2-rules-") }
         expect(initialHistoryBackup.flatMap { try? Data(contentsOf: $0) } == ledgerBefore, "history schema upgrade preserves exact pre-import bytes")
         let historyDocument = try LedgerPersistence(fileURL: ledgerURL).loadOrSeed(allowSeeding: false)
         let firstHistory = historyDocument.importHistory?.first
         expect(historyDocument.schemaVersion >= LedgerDocument.importHistorySchemaVersion && historyDocument.importHistory?.count == 1, "file import persists one versioned history")
         expect(firstHistory?.fileName == "fictional-import-FQ.csv" && firstHistory?.bookID == base.bookID && firstHistory?.entryIDs == importPreview.stagedEntries.map(\.id), "history records source and imported entry identities")
         let historyBeforeReplay = historyDocument.importHistory
-        expect(store.commitCSVImport(importPreview) != nil && (try? LedgerPersistence(fileURL: ledgerURL).loadOrSeed(allowSeeding: false).importHistory) == historyBeforeReplay, "rejected replay leaves durable history unchanged")
+        expect(store.commitCSVImport(importPreview) == nil && (try? LedgerPersistence(fileURL: ledgerURL).loadOrSeed(allowSeeding: false).importHistory) == historyBeforeReplay, "idempotent replay leaves durable history unchanged")
         var malformedHistory = try JSONSerialization.jsonObject(with: Data(contentsOf: ledgerURL)) as! [String: Any]
         malformedHistory.removeValue(forKey: "importHistory")
         let malformedHistoryURL = root.appendingPathComponent("missing-import-history.json")
@@ -308,9 +305,9 @@ import Foundation
         expect(importedAccount.map { store.balanceMinor(for: $0.id) } == -100, "imported expense leaves the new account at negative CNY 1.00")
         expect(store.balanceMinor(for: base.accountA) == 99_800 && store.balanceMinor(for: base.accountB) == 50_300, "the existing A998/B503 balances remain unchanged")
         expect(store.entries.count == base.originalEntries.count + 1 && base.originalEntries.allSatisfy(store.entries.contains), "the three baseline bills remain byte-for-value unchanged")
-        expect(store.commitCSVImport(importPreview) != nil && store.entries.count == base.originalEntries.count + 1, "the same preview cannot be committed twice")
+        expect(store.commitCSVImport(importPreview) == nil && store.entries.count == base.originalEntries.count + 1, "the same preview cannot be committed twice")
         let repeated = await preview(store, sampleData, "fictional-import-FQ.csv")
-        expect(!repeated.canCommit && repeated.errors.contains(where: { $0.contains("阻止重复导入") }), "re-parsing after success detects the existing duplicate and prevents a second import")
+        expect(!repeated.canCommit && repeated.canSubmitReview && repeated.duplicateRowCount == 1 && store.submitImport(repeated, decision: .skipDuplicates) == "没有新记录", "re-parsing after success detects the existing duplicate and prevents a second import")
 
         let headerError = await preview(store, csv([row()], customHeader: ["date", "type"]), "wrong-header.csv")
         expect(!headerError.canCommit && headerError.errors.first?.contains("表头") == true, "non-template headers are rejected")
@@ -480,7 +477,7 @@ import Foundation
         expect(crossStore.commitCSVImport(crossPreview) == nil && crossStore.balanceMinor(for: crossUSD.id) == 900 &&
                crossStore.balanceMinor(for: crossCNY) == 100520, "cross-currency transfers post correct native balances")
         let crossBackup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-            .first { $0.lastPathComponent.hasPrefix("cross-currency-transfer-import.before-foreign-transfer-") }
+            .first { $0.lastPathComponent.hasPrefix("cross-currency-transfer-import.before-wave2-rules-") }
         expect(crossBackup.flatMap { try? Data(contentsOf: $0) } == crossBefore, "schema upgrade preserves the exact pre-import ledger backup")
         expect(crossStore.entries.contains { $0.note == "虚构美元转人民币" && $0.originalAmountMinor == 200 && $0.amountMinor == 1440 && $0.foreignTransfer?.destinationAmountMinor == 1440 } &&
                crossStore.entries.contains { $0.note == "虚构人民币转美元" && $0.amountMinor == 720 && $0.foreignTransfer?.destinationAmountMinor == 100 },
@@ -668,7 +665,7 @@ import Foundation
                creditImported?.foreignTransfer?.sourceRate == "1.25000000" && creditImported?.foreignTransfer?.destinationAmountMinor == 800,
                "repayment records both independently denominated legs")
         let creditBackup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-            .first { $0.lastPathComponent.hasPrefix("cny-priced-credit-import.before-native-source-transfer-") }
+            .first { $0.lastPathComponent.hasPrefix("cny-priced-credit-import.before-wave2-rules-") }
         let creditSaved = try LedgerPersistence(fileURL: creditImportURL).loadOrSeed(allowSeeding: false)
         expect(creditSaved.schemaVersion >= 12 && creditBackup.flatMap { try? Data(contentsOf: $0) } == creditImportBefore,
                "source snapshot schema promotion preserves the exact old ledger")
@@ -807,16 +804,16 @@ import Foundation
         expect(!zeroAmount.canCommit && zeroAmount.rows[0].errors.contains(where: { $0.contains("大于 0") }), "zero-value import rows are rejected")
 
         let duplicateFile = await preview(store, csv([row(note: "同一行"), row(note: "同一行")]))
-        expect(!duplicateFile.canCommit && duplicateFile.duplicateRowCount == 2 &&
-               duplicateFile.rows.map { $0.duplicateCandidate?.firstOtherFileRow } == [3, 2] &&
-               duplicateFile.stagedEntries.isEmpty, "both identical rows identify each other and block the entire preview")
+        expect(!duplicateFile.canCommit && duplicateFile.duplicateRowCount == 1 &&
+               duplicateFile.rows.map { $0.duplicateCandidate?.firstOtherFileRow } == [nil, 2] &&
+               duplicateFile.stagedEntries.count == 2 && duplicateFile.canSubmitReview, "full candidates retained, first valid representative kept")
         let existingDate = DateFormatter()
         existingDate.locale = Locale(identifier: "en_US_POSIX"); existingDate.calendar = Calendar(identifier: .gregorian)
         existingDate.timeZone = TimeZone.current; existingDate.dateFormat = "yyyy年MM月dd日 HH:mm:ss"
         let existingDuplicate = await preview(store, csv([row(date: existingDate.string(from: base.originalEntries[0].date), amount: "1", account: "现金", note: "旧虚构支出")]))
         expect(!existingDuplicate.canCommit && existingDuplicate.duplicateRowCount == 1 &&
                existingDuplicate.rows.first?.duplicateCandidate?.existingBillCount == 1 &&
-               existingDuplicate.stagedEntries.isEmpty, "exact matches with existing entries are blocked conservatively")
+               existingDuplicate.stagedEntries.count == 1 && existingDuplicate.canSubmitReview, "exact matches with existing entries are blocked conservatively")
 
         let invalidBatchBase = fixtureDocument()
         let (invalidBatchStore, invalidBatchURL) = try fixture("invalid-multirow", invalidBatchBase.document)
@@ -826,7 +823,7 @@ import Foundation
         expect(invalidBatchStore.commitCSVImport(invalidBatch) != nil && (try? Data(contentsOf: invalidBatchURL)) == invalidBatchBefore && invalidBatchStore.entries == invalidBatchBase.originalEntries && invalidBatchStore.accounts.count == 2, "one bad row prevents every transaction and planned-account write")
 
         // Exercise the saved fictional reverse-engineering fixtures without touching a real ledger.
-        let refundFixtureDirectory = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+        let refundFixtureDirectory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let linkedBase = fixtureDocument()
         let (linkedStore, linkedURL) = try fixture("linked-refund-import", linkedBase.document)
         let linkedData = try Data(contentsOf: refundFixtureDirectory.appendingPathComponent("02_关联多次超额.csv"))
@@ -908,15 +905,17 @@ import Foundation
         let overlapReload = LedgerStore(fileURL: overlapURL)
         let overlapBefore = try Data(contentsOf: overlapURL)
         expect(overlapReload.deleteImportHistory(originalHistory, deleteBills: true) != nil && (try? Data(contentsOf: overlapURL)) == overlapBefore, "overlapping history blocks linked deletion without modifying data")
+        expect((try? LedgerPersistence(fileURL: overlapURL).loadOrSeed(allowSeeding: false)) == nil, "overlap rejected on load")
+        overlapDocument.importHistory = [originalHistory]
+        try overlapEncoder.encode(overlapDocument).write(to: overlapURL, options: .atomic)
         let externalPersistence = LedgerPersistence(fileURL: overlapURL)
         var externalDocument = try externalPersistence.loadOrSeed(allowSeeding: false)
-        let extraHistoryID = externalDocument.importHistory!.first { $0.id != originalHistory.id }!.id
         externalDocument.importHistory!.removeAll { $0.id != originalHistory.id }
         let importedSource = externalDocument.entries.first { $0.id == originalHistory.entryIDs[0] }!
         externalDocument.entries.append(LedgerEntry(date: importedSource.date, kind: .refund, amountMinor: 1,
             accountID: importedSource.accountID, sourceExpenseID: importedSource.id, category: importedSource.category,
             note: "批次外退款", bookID: importedSource.bookID, categoryID: importedSource.categoryID))
-        try externalPersistence.save(externalDocument, historyAction: .delete(extraHistoryID))
+        try externalPersistence.save(externalDocument)
         let externalReload = LedgerStore(fileURL: overlapURL)
         let linkedExternalBefore = try Data(contentsOf: overlapURL)
         expect(externalReload.deleteImportHistory(originalHistory, deleteBills: true) != nil && (try? Data(contentsOf: overlapURL)) == linkedExternalBefore, "external linked refund blocks deletion without partial writes")
@@ -1032,7 +1031,7 @@ import Foundation
             let deletedFXReload = LedgerStore(fileURL: restoredFXDirectory.appendingPathComponent("ledger.json"))
             expect(!deletedFXReload.entries.contains { $0.id == refundID } && deletedFXReload.balanceMinor(for: accountID) == -1000 && deletedFXReload.entries.contains { $0.id == foreignExpense?.id }, "refund deletion and original expense survive reload")
         } else { expect(false, "refund and account exist for deletion checks") }
-        let foreignBackup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("foreign-linked-refund.before-imported-refund-fx-") }
+        let foreignBackup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("foreign-linked-refund.before-wave2-rules-") }
         expect(foreignBackup.flatMap { try? Data(contentsOf: $0) } == foreignRefundBefore, "schema upgrade preserves exact prior ledger bytes")
         let corruptedRefundURL = root.appendingPathComponent("corrupt-refund-snapshot.json")
         var corruptRefundDoc = try LedgerPersistence(fileURL: foreignRefundURL).loadOrSeed(allowSeeding: false)
@@ -1109,7 +1108,7 @@ import Foundation
         let nativeSavedRefund = nativeRefundReload.entries.first { $0.note == "虚构美元原币退款" }
         expect(nativeRefundReload.balanceMinor(for: nativeRefundWallet.id) == 900 && nativeSavedRefund?.sourceExpenseID == nativeSavedSource?.id && nativeSavedRefund?.originalAmountMinor == 100, "native refund link and USD balance survive reload")
         expect(nativeSavedRefund?.exchangeRate == "7.20" && nativeSavedRefund?.amountMinor == 720, "native refund retains its USD-to-CNY rate and converted amount")
-        let nativeRefundBackup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("native-linked-refund.before-imported-refund-fx-") }
+        let nativeRefundBackup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("native-linked-refund.before-wave2-rules-") }
         expect(nativeRefundBackup.flatMap { try? Data(contentsOf: $0) } == nativeRefundBefore, "native refund schema upgrade saves prior ledger bytes")
         var invalidNativeDocument = try LedgerPersistence(fileURL: nativeRefundURL).loadOrSeed(allowSeeding: false)
         if let index = invalidNativeDocument.entries.firstIndex(where: { $0.id == nativeSavedRefund?.id }) {
@@ -1168,7 +1167,7 @@ import Foundation
             invalidDocument.schemaVersion = LedgerDocument.nativeImportedRefundSchemaVersion
             invalidDocument.accounts[invalidDocument.accounts.firstIndex { $0.id == nativeRefundWallet.id }!].currencyCode = "GBP"
             expect((try? LedgerImportedRefundSnapshots.validate(invalidDocument)) == nil, "native imported refund rejects mismatched account currency")
-            let backup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("cny-source-usd-account-refund.before-native-imported-refund-") }
+            let backup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("cny-source-usd-account-refund.before-wave2-rules-") }
             expect(backup.flatMap { try? Data(contentsOf: $0) } == before, "native imported refund keeps pre-upgrade ledger bytes")
             if let refund {
                 let draft = reopened.makeDraft(kind: .refund, editing: refund.id)
@@ -1226,7 +1225,7 @@ import Foundation
             invalid.schemaVersion = LedgerDocument.cnyThirdCurrencyRefundSchemaVersion
             invalid.accounts[invalid.accounts.firstIndex { $0.id == gbp.id }!].currencyCode = "HKD"
             expect((try? LedgerImportedRefundSnapshots.validate(invalid)) == nil, "CNY source third-account snapshot rejects mismatched account")
-            let backup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("cny-source-third-account-refund.before-cny-third-refund-") }
+            let backup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("cny-source-third-account-refund.before-wave2-rules-") }
             expect(backup.flatMap { try? Data(contentsOf: $0) } == before, "CNY source third-account upgrade preserves original bytes")
             if let refund {
                 let backupURL = root.appendingPathComponent("cny-third-integrity-backup.json")
@@ -1256,10 +1255,10 @@ import Foundation
                         templates: validBackup.templates, supplement: validBackup.supplement)
                     let damagedBackupURL = root.appendingPathComponent("damaged-third-backup-\(mode).json")
                     try encoder.encode(damagedBackup).write(to: damagedBackupURL)
-                    let inspected = try LedgerBackupInspector.preview(damagedBackupURL)
+                    let inspected = try? LedgerBackupInspector.preview(damagedBackupURL)
                     let destination = root.appendingPathComponent("damaged-third-restored-\(mode)", isDirectory: true)
                     let restored = (try? LedgerBackupRestore.restoreCopy(from: damagedBackupURL, to: destination)) != nil
-                    expect(!inspected.warnings.isEmpty && !restored && !FileManager.default.fileExists(atPath: destination.path), "damaged third-currency backup \(mode) warns and cannot publish restore")
+                    expect((mode == "old-version" ? inspected == nil : inspected?.warnings.isEmpty == false) && !restored && !FileManager.default.fileExists(atPath: destination.path), "damaged third-currency backup \(mode) warns and cannot publish restore")
                 }
                 let draft = reopened.makeDraft(kind: .refund, editing: refund.id)
                 draft.note = "第三币退款已编辑"
@@ -1465,7 +1464,7 @@ import Foundation
             let two = row(type: "退款", amount: "0.02", account: "现金", note: "微额去重退款", currency: "CNY") + ["MICRODUP"]
             let duplicate = await preview(store, csv([expense, one, one], customHeader: header + ["账单ID"]))
             let before = try Data(contentsOf: url)
-            expect(!duplicate.canCommit && duplicate.duplicateRowCount == 2 && store.commitCSVImport(duplicate) != nil && (try? Data(contentsOf: url)) == before, "identical micro refunds remain blocked without writing")
+            expect(!duplicate.canCommit && duplicate.duplicateRowCount == 1 && store.commitCSVImport(duplicate) != nil && (try? Data(contentsOf: url)) == before, "identical micro refunds remain blocked without writing")
             let distinct = await preview(store, csv([expense, one, two], customHeader: header + ["账单ID"]))
             expect(distinct.canCommit && distinct.stagedEntries.filter { $0.kind == .refund }.count == 2, "different source micro amounts must not collide after target rounding")
             let commitError = store.commitCSVImport(distinct)
@@ -1595,7 +1594,7 @@ import Foundation
         expect(LedgerMoneyDisplayOptions().microRefundExplanation(precisionExpense) == nil, "ordinary entry has no micro-refund explanation")
         let microStored = try LedgerPersistence(fileURL: repeatingURL).loadOrSeed(allowSeeding: false)
         expect(microStored.schemaVersion >= LedgerDocument.microRefundSchemaVersion, "micro refund upgrades ledger schema")
-        let microBackup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("repeating-cross-overrefund.before-micro-currency-refund-") }
+        let microBackup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("repeating-cross-overrefund.before-wave2-rules-") }
         expect(microBackup.flatMap { try? LedgerPersistence(fileURL: $0).loadOrSeed(allowSeeding: false) } != nil, "micro refund retains readable pre-upgrade backup")
         let microEdit = microReload.makeDraft(kind: .refund, editing: microRefund.id)
         microEdit.note = "微额退款备注"
@@ -1680,7 +1679,7 @@ import Foundation
             let reloaded = LedgerStore(fileURL: crossURL, preferences: try LedgerFilePreferences(fileURL: crossPrefsURL))
             let saved = reloaded.entries.first { $0.note == "不同币种退款" }
             expect(saved?.crossCurrencyRefund == staged?.crossCurrencyRefund && saved?.sourceExpenseID == reloaded.entries.first { $0.note == "不同币种原支出" }?.id && reloaded.balanceMinor(for: cashID) == cashBefore + expectedBase, "cross refund snapshot and link survive reopen")
-            let backup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("different-refund-\(refundCurrency).before-cross-currency-refund-") }
+            let backup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("different-refund-\(refundCurrency).before-wave2-rules-") }
             expect(backup.flatMap { try? Data(contentsOf: $0) } == before, "cross refund schema upgrade keeps original ledger bytes")
             if let id = saved?.id {
                 let edit = reloaded.makeDraft(kind: .refund, editing: id)
@@ -1764,7 +1763,7 @@ import Foundation
             let reopened = LedgerStore(fileURL: url, preferences: try LedgerFilePreferences(fileURL: url.deletingPathExtension().appendingPathExtension("preferences.json")))
             let refund = reopened.entries.first { $0.note == "不匹配到账" }
             expect(refund?.thirdCurrencyRefundPosting?.roundedAccountMinor == 11 && reopened.balanceMinor(for: gbpWallet.id) == 1011, "third currency posting survives reopen")
-            let backup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("cross-account-mismatch.before-third-currency-refund-") }
+            let backup = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("cross-account-mismatch.before-wave2-rules-") }
             expect(backup.flatMap { try? Data(contentsOf: $0) } == before, "third currency upgrade backs up exact original ledger")
             if let refund {
                 var corrupt = try LedgerPersistence(fileURL: url).loadOrSeed(allowSeeding: false)
@@ -1966,8 +1965,8 @@ import Foundation
             let base = fixtureDocument()
             let (store, url) = try fixture("refund-symbol-cleaning", base.document)
             let refund = await preview(store, csv([row(type: "退款", amount: "¥-1,234.50", account: "现金", note: "虚构符号退款")]))
-            expect(refund.canCommit && refund.stagedEntries.first?.amountMinor == 123450, "refund amount strips original parser's supported currency and separator symbols")
-            expect(store.commitCSVImport(refund) == nil && LedgerStore(fileURL: url).entries.first { $0.note == "虚构符号退款" }?.amountMinor == 123450, "cleaned refund persists as positive amount")
+            expect(!refund.canCommit && refund.rows.first?.amountMinor == 123450, "refund amount strips original parser's supported currency and separator symbols")
+            expect(store.commitCSVImport(refund) != nil && !LedgerStore(fileURL: url).entries.contains { $0.note == "虚构符号退款" }, "cleaning cannot bypass source confirmation")
             let linked = await preview(store, csv([
                 row(type: "支出", amount: "10", account: "现金", note: "符号原支出") + ["SYMBOL"],
                 row(type: "refund", amount: "$-1.25", account: "现金", note: "符号关联退款") + ["SYMBOL"]
@@ -1995,16 +1994,19 @@ import Foundation
         let (unlinkedRefundStore, unlinkedRefundURL) = try fixture("unlinked-refund-import", unlinkedRefundBase.document)
         let refundFile = refundFixtureDirectory.appendingPathComponent("05_中文退款.csv")
         let refundPreview = await preview(unlinkedRefundStore, try Data(contentsOf: refundFile), "05_中文退款.csv")
-        expect(refundPreview.canCommit && refundPreview.stagedEntries.first?.kind == .income && refundPreview.stagedEntries.first?.category == "退款", "unlinked Chinese refund is previewed as income using refund category")
-        expect(unlinkedRefundStore.commitCSVImport(refundPreview) == nil, "unlinked Chinese refund imports")
+        expect(!refundPreview.canSubmitReview && unlinkedRefundStore.commitCSVImport(refundPreview) != nil, "unlinked refund requires explicit confirmation")
+        var options = LedgerImportReviewOptions().bound(to: refundPreview)
+        options.refundSources[2] = unlinkedRefundBase.originalEntries[0].id
+        let bound = await unlinkedRefundStore.reviewImport(data: try Data(contentsOf: refundFile), fileName: "05_中文退款.csv", isWechat: false, options: options)
+        expect(unlinkedRefundStore.submitImport(bound) == nil, "explicitly linked Chinese refund imports")
         let refundReload = LedgerStore(fileURL: unlinkedRefundURL)
         let refundEntry = refundReload.entries.first { $0.note == "虚构中文退款" }
-        expect(refundEntry?.kind == .income && refundEntry?.amountMinor == 200 && refundEntry?.sourceExpenseID == nil && refundEntry?.accountID.map { refundReload.balanceMinor(for: $0) } == 200, "unlinked refund income and account balance survive reload")
+        expect(refundEntry?.kind == .refund && refundEntry?.amountMinor == 200 && refundEntry?.sourceExpenseID == unlinkedRefundBase.originalEntries[0].id && refundEntry?.accountID.map { refundReload.balanceMinor(for: $0) } == 200, "linked refund and account balance survive reload")
         let englishRefundData = try Data(contentsOf: refundFixtureDirectory.appendingPathComponent("01_十列未关联.csv"))
         let englishRefundPreview = await preview(refundReload, englishRefundData, "01_十列未关联.csv")
-        expect(englishRefundPreview.canCommit && englishRefundPreview.stagedEntries.first?.kind == .income && englishRefundPreview.stagedEntries.first?.category == "退款", "unlinked English refund is previewed as income")
-        let refundReplay = await preview(refundReload, try Data(contentsOf: refundFile), "05_中文退款.csv")
-        expect(!refundReplay.canCommit && refundReplay.duplicateRowCount == 1, "unlinked refund replay is rejected")
+        expect(!englishRefundPreview.canSubmitReview && englishRefundPreview.rows.first?.isRefundCandidate == true, "unlinked English refund requires confirmation")
+        let refundReplay = await refundReload.reviewImport(data: try Data(contentsOf: refundFile), fileName: "05_中文退款.csv", isWechat: false, options: options)
+        expect(!refundReplay.canCommit && refundReplay.duplicateRowCount == 1, "explicitly linked refund replay requires decision")
 
         let repeatedAccountBase = fixtureDocument()
         let (repeatedAccountStore, _) = try fixture("repeated-account", repeatedAccountBase.document)

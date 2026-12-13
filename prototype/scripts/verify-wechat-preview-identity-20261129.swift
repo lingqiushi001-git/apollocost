@@ -14,11 +14,19 @@ import Foundation
   let preview=await store.previewWechatImportForCommit(data:Data(text.utf8),fileName:"合成.csv")
   precondition(preview.canCommit && store.commitCSVImport(preview)==nil)
   let source=store.entries.first { $0.id == LedgerWechatFile.candidateEntryID("SOURCE-REFUND-CROSS") }!
+  precondition(source.importSourceKey == source.id.uuidString)
   precondition(preview.rows.first?.sourceTransactionID == "SOURCE-REFUND-CROSS", "confirmation must retain original source transaction ID")
   let second=text.components(separatedBy:"\r\n")[1].replacingOccurrences(of:"SOURCE-REFUND-CROSS",with:"DISTINCT-SAME-AMOUNT")
   let pair=text+second+"\r\n"
   let pairPreview=await store.previewWechatImport(data:Data(pair.utf8),fileName:"同额双交易.csv")
   precondition(pairPreview.rows.map(\.sourceTransactionID) == ["SOURCE-REFUND-CROSS","DISTINCT-SAME-AMOUNT"])
+  let financial = await store.previewWechatImportForCommit(data: Data(pair.utf8), fileName: "同额双交易.csv")
+  precondition(financial.duplicateRowCount == 1 && financial.canSubmitReview && financial.rows.last?.similarityHint != nil)
+  precondition(store.commitCSVImport(financial) != nil)
+  precondition(store.submitImport(financial, decision: .importAll) == nil)
+  let batch = store.importHistory.first { $0.id == financial.batchID }!
+  precondition(!batch.entryIDs.contains(source.id) && batch.rowMappings?.first?.isForcedReplica == true)
+  precondition(store.deleteImportHistory(batch, deleteBills: true) == nil && store.entries == [source])
   print("PASS original source IDs remain distinguishable in row previews")
  }
 }

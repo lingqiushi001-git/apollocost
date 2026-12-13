@@ -1,18 +1,21 @@
 import Foundation
 import CryptoKit
 
-struct LedgerCSVImportDuplicateCandidate {
+struct LedgerCSVImportDuplicateCandidate: Equatable {
     let firstOtherFileRow: Int?
     let otherFileRowCount: Int
     let existingBillCount: Int
 
+    var strong = false
+    var crossBook = false
+    var matchID: UUID? = nil
     var details: [String] {
         var reasons: [String] = []
         if let firstOtherFileRow {
-            reasons.append("同一文件另有 \(otherFileRowCount) 行账单字段相同，首个匹配为第 \(firstOtherFileRow) 行。")
+            reasons.append("文件内\(strong ? "同号" : "同字段")，匹配第 \(firstOtherFileRow) 行。")
         }
         if existingBillCount > 0 {
-            reasons.append("当前账本已有 \(existingBillCount) 笔账单字段相同。")
+            reasons.append("账本已有 \(existingBillCount) 笔\(strong ? "同号" : "同字段")账单。\(crossBook ? "含跨账本撞号，不能跨本关联退款。" : "")\(matchID.map { "匹配 " + $0.uuidString } ?? "")")
         }
         return reasons
     }
@@ -24,19 +27,21 @@ public struct LedgerImportReviewOptions: Sendable {
     public var categoryIDs: [Int: UUID] = [:]
     public var refundSources: [Int: UUID] = [:]
     private var reviewedHash: String?
+    private var reviewedZone: String?
     private var reviewedBookID: UUID?
     public init() {}
 
     /// Tie edited fields to the exact file and target book shown during review.
     public func bound(to preview: LedgerCSVImportPreview) -> Self {
         var copy = self
+        copy.reviewedZone = preview.context?.timeZoneID
         copy.reviewedHash = preview.sourceHash
         copy.reviewedBookID = preview.bookID
         return copy
     }
 
-    fileprivate func matches(hash: String, book: UUID) -> Bool {
-        if let reviewedHash { return hash == reviewedHash && book == reviewedBookID }
+    fileprivate func matches(hash: String, book: UUID, zone: String) -> Bool {
+        if let reviewedHash { return hash == reviewedHash && book == reviewedBookID && zone == reviewedZone }
         return refundSources.isEmpty
     }
 
@@ -64,7 +69,7 @@ public struct LedgerImportReviewOptions: Sendable {
     }
 }
 
-public struct LedgerCSVImportRowPreview: Identifiable {
+public struct LedgerCSVImportRowPreview: Identifiable, Equatable {
     public var id: Int { rowNumber }
     public var rowNumber: Int
     var kind: EntryKind?
@@ -80,9 +85,6 @@ public struct LedgerCSVImportRowPreview: Identifiable {
     public var isIncome: Bool { kind == .income }
     public var duplicateExplanation: String? {
         guard let duplicateCandidate else { return nil }
-        if sourceTransactionID != nil {
-            return duplicateCandidate.existingBillCount > 0 ? "账本中已有此交易单号。" : "文件中已出现此交易单号。"
-        }
         return duplicateCandidate.details.joined(separator: " ")
     }
     public internal(set) var isRefundCandidate = false
@@ -102,6 +104,13 @@ public struct LedgerCSVImportRowPreview: Identifiable {
     var refundAccountAmountMinor: Int64? = nil
     public var sourceHint: String? = nil
     public var sourceTransactionID: String? = nil
+    public internal(set) var logicalIndex = 0
+    public internal(set) var endLine = 0
+    public internal(set) var similarityHint: String?
+    public internal(set) var fingerprint: String?
+    public internal(set) var rebindHint: String?
+    var rebindID: UUID?
+    var sourceIndex: Int?
 }
 
 public struct LedgerCSVImportPreview: @unchecked Sendable {
@@ -123,19 +132,11 @@ public struct LedgerCSVImportPreview: @unchecked Sendable {
     var stagedRowNumbers: [Int] = []
     var sourceTransactionIDs: [String] = []
 
-    public var readyCount: Int { stagedEntries.count }
+    let context: LedgerImportContext?
+    public var validCount: Int { rows.filter { $0.errors.isEmpty }.count }
+    public var readyCount: Int { validCount - duplicateRowCount }
     public var canSubmitReview: Bool {
-        snapshotToken != nil && errors.isEmpty && !stagedEntries.isEmpty &&
-        stagedEntries.count == rows.filter { $0.duplicateCandidate == nil }.count
-    }
-
-    var reviewedSelection: Self {
-        Self(fileName: fileName, bookID: bookID, bookName: bookName,
-             rows: rows.filter { $0.duplicateCandidate == nil }, errors: errors, duplicateRowCount: 0,
-             newAccountNames: newAccountNames, newExpenseCount: newExpenseCount, newIncomeCount: newIncomeCount,
-             snapshotToken: snapshotToken, sourceHash: sourceHash, stagedAccounts: stagedAccounts,
-             stagedCategories: stagedCategories, stagedTags: stagedTags, stagedEntries: stagedEntries,
-             sourceTransactionIDs: sourceTransactionIDs)
+        snapshotToken != nil && errors.isEmpty && validCount > 0
     }
 
     var newTransferCount: Int { stagedEntries.filter { $0.kind == .transfer }.count }
@@ -152,7 +153,7 @@ public struct LedgerCSVImportPreview: @unchecked Sendable {
     static func failure(fileName: String, bookID: UUID? = nil, bookName: String? = nil, message: String, sourceHash: String = "") -> LedgerCSVImportPreview {
         LedgerCSVImportPreview(fileName: fileName, bookID: bookID, bookName: bookName, rows: [], errors: [message], duplicateRowCount: 0,
                                newAccountNames: [], newExpenseCount: 0, newIncomeCount: 0, snapshotToken: nil,
-                               sourceHash: sourceHash, stagedAccounts: [], stagedCategories: [], stagedTags: [], stagedEntries: [])
+                               sourceHash: sourceHash, stagedAccounts: [], stagedCategories: [], stagedTags: [], stagedEntries: [], context: nil)
     }
 }
 
@@ -168,6 +169,8 @@ struct LedgerCSVImportSnapshot: @unchecked Sendable {
     let timeZoneID: String
     let currencyRates: [String: String]
     let ratePreferencesVerified: Bool
+    var rateRevision: Data? = nil
+    var batchID = UUID()
 }
 
 public enum LedgerCSVImport {
@@ -181,8 +184,9 @@ public enum LedgerCSVImport {
     /// Builds a read-only projection by default; the opt-in ordinary path
     /// requires known success status and source identity before shared commit.
     static func makeWechatPreview(data: Data, fileName: String, snapshot: LedgerCSVImportSnapshot, handleTransfers: Bool = true, prepareOrdinary: Bool = false, refundSources: [Int: UUID] = [:], review: LedgerImportReviewOptions? = nil) -> LedgerCSVImportPreview {
+        guard data.count <= maximumFileBytes else { return .failure(fileName: fileName, message: "微信文件超过 5 MiB 上限。") }
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        guard review?.matches(hash: hash, book: snapshot.bookID) != false else {
+        guard review?.matches(hash: hash, book: snapshot.bookID, zone: snapshot.timeZoneID) != false else {
             return .failure(fileName: fileName, bookID: snapshot.bookID, bookName: snapshot.bookName, message: "文件或账本已变化，请重新预览并选择映射。", sourceHash: hash)
         }
         let inspection: LedgerWechatFile.Inspection
@@ -237,14 +241,13 @@ public enum LedgerCSVImport {
             let amount = LedgerWechatFile.observedAmountText(value(5))
             let account = transfer?.from ?? (value(6) == "/" ? "零钱" : value(6))
             let destination = transfer?.to ?? ""
-            let note = value(2).replacingOccurrences(of: "\"", with: "").replacingOccurrences(of: "/", with: "")
-            let chosenCategory = refundSources[candidate.sourceLine].flatMap { id in snapshot.document.entries.first { $0.id == id }?.category }
-            var fields = [date, kind, amount, chosenCategory ?? candidate.categoryQuery ?? "", "", account, destination, note, "CNY", ""]
+            let note = value(2) == "/" ? "" : value(2)
+            var fields = [date, kind, amount, title.contains("退款") && prepareOrdinary ? "退款" : candidate.categoryQuery ?? "", "", account, destination, note, "CNY", ""]
             mappingIssues[candidate.sourceLine] = review?.apply(to: &fields, row: candidate.sourceLine, snapshot: snapshot)
             return fields
         }
         let template = makePreview(data: Data(), fileName: "wechat-projection.csv", snapshot: snapshot,
-                                   preparedRows: [shippedHeader] + mapped, rowLimit: maximumWechatRows, detectFieldDuplicates: !prepareOrdinary)
+                                   preparedRows: [shippedHeader] + mapped, rowLimit: maximumWechatRows)
         var rows = template.rows
         func originalLine(_ projectedLine: Int?) -> Int? {
             guard let projectedLine, (2..<(inspection.candidates.count + 2)).contains(projectedLine) else { return nil }
@@ -267,11 +270,10 @@ public enum LedgerCSVImport {
                 if !digits.isEmpty { accountNamesByDigits[digits, default: []].insert(nameKey(name)) }
             }
         }
-        let occurrences = Dictionary(grouping: inspection.candidates, by: { LedgerWechatFile.candidateEntryID($0.rawID) })
-        let conflictingIDs = Set(occurrences.compactMap { id, matches -> UUID? in
-            guard let id, let first = matches.first, matches.dropFirst().contains(where: { $0.fields != first.fields }) else { return nil }
-            return id
-        })
+        let projected = Dictionary(uniqueKeysWithValues: zip(template.stagedRowNumbers.map { $0 - 2 }, template.stagedEntries))
+        let fileExpenses = Dictionary(grouping: rows.indices.filter { projected[$0]?.kind == .expense }) {
+            LedgerWechatFile.candidateEntryID(inspection.candidates[$0].rawID)
+        }
         var resolvedRefunds: [Int: LedgerEntry] = [:]
         var selectedRefundTotals: [UUID: Decimal] = [:]
         for index in rows.indices where index < inspection.candidates.count {
@@ -283,23 +285,8 @@ public enum LedgerCSVImport {
                 rows[index].sourceHint = "疑似退款（待确认）"
             }
             rows[index].sourceRowNumber = originalLine(rows[index].sourceRowNumber)
-            if let duplicate = rows[index].duplicateCandidate {
-                rows[index].duplicateCandidate = LedgerCSVImportDuplicateCandidate(
-                    firstOtherFileRow: originalLine(duplicate.firstOtherFileRow),
-                    otherFileRowCount: duplicate.otherFileRowCount,
-                    existingBillCount: duplicate.existingBillCount)
-            }
             let candidate = inspection.candidates[index]
-            if review != nil, let id = LedgerWechatFile.candidateEntryID(candidate.rawID) {
-                let matching = occurrences[id] ?? []
-                if conflictingIDs.contains(id) {
-                    rows[index].errors.append("同一交易单号对应了不同字段，请核对原始文件。")
-                } else if existingEntryIDs.contains(id) || matching.first?.sourceLine != candidate.sourceLine {
-                    rows[index].duplicateCandidate = .init(firstOtherFileRow: matching.first { $0.sourceLine != candidate.sourceLine }?.sourceLine,
-                        otherFileRowCount: matching.count - 1, existingBillCount: existingEntryIDs.contains(id) ? 1 : 0)
-                    continue
-                }
-            }
+            rows[index].endLine = candidate.endLine
             rows[index].errors += mappingIssues[candidate.sourceLine] ?? []
             let ordinaryReady = prepareOrdinary && candidate.fields.count > 1 && ["支付成功", "收款成功"].contains(candidate.rawStatus.trimmingCharacters(in: .whitespacesAndNewlines)) &&
                 !["退款", "转账", "转入", "转出", "充值", "提现"].contains(where: { candidate.fields[1].contains($0) }) &&
@@ -312,7 +299,11 @@ public enum LedgerCSVImport {
                 }
             var refundReady = false
             if prepareOrdinary, let sourceID = refundSources[candidate.sourceLine] {
-                if let source = snapshot.document.entries.first(where: { $0.id == sourceID }),
+                let fileMatches = fileExpenses[sourceID] ?? []
+                let sourceIndex = fileMatches.count == 1 ? fileMatches.first : nil
+                let existing = snapshot.document.entries.filter { $0.id == sourceID }
+                if fileMatches.count <= 1, existing.count <= 1, existing.first.map({ $0.bookID == snapshot.bookID }) != false,
+                   let source = sourceIndex.flatMap({ projected[$0] }) ?? existing.first,
                    source.bookID == snapshot.bookID, source.kind == .expense, source.currencyCode == "CNY",
                    source.feeMinor == 0, source.discountMinor == 0, !source.isSplitGroupMember,
                    source.sourceExpenseID == nil, source.relatedLoanAccountID == nil, !source.isReimbursable,
@@ -324,24 +315,28 @@ public enum LedgerCSVImport {
                    let amount = rows[index].amountMinor, amount > 0,
                    let date = rows[index].date, date >= source.date,
                    let accountID = source.accountID,
-                   snapshot.document.accounts.contains(where: { $0.id == accountID && $0.currencyCode == "CNY" && snapshot.availableAccountIDs.contains($0.id) && nameKey($0.name) == nameKey(mapped[index][5]) }) {
-                    let linked = snapshot.document.entries.filter { $0.kind == .refund && $0.sourceExpenseID == sourceID }
+                   (snapshot.document.accounts + template.stagedAccounts).contains(where: {
+                       $0.id == accountID && $0.currencyCode == "CNY" && nameKey($0.name) == nameKey(mapped[index][5]) &&
+                           (snapshot.availableAccountIDs.contains(accountID) || sourceIndex != nil && template.stagedAccounts.contains { $0.id == accountID })
+                   }) {
+                    let linked = sourceIndex == nil ? snapshot.document.entries.filter { $0.kind == .refund && $0.sourceExpenseID == sourceID } : []
                     let simple = linked.allSatisfy { $0.currencyCode == "CNY" && $0.crossCurrencyRefund == nil && $0.importedRefundFX == nil && $0.thirdCurrencyRefundPosting == nil }
                     let already = linked.reduce(Decimal(0)) { $0 + Decimal($1.amountMinor) }
                     let proposed = (selectedRefundTotals[sourceID] ?? 0) + Decimal(amount)
                     if simple && already + proposed <= Decimal(source.amountMinor) {
                         selectedRefundTotals[sourceID] = proposed
                         resolvedRefunds[index] = source
+                        rows[index].sourceRowNumber = sourceIndex.map { inspection.candidates[$0].sourceLine }
                         rows[index].kind = .refund
                         rows[index].categoryName = source.category
-                        rows[index].sourceHint = "原消费：\(targetDate.string(from: source.date)) · \(source.note.isEmpty ? source.category : source.note) · \(source.id.uuidString)"
+                        rows[index].sourceHint = "原消费：\(targetDate.string(from: source.date)) · \(mapped[index][5]) · 实付 \(source.amountMinor) 分 · 已退 \(already) 分 · \(source.id.uuidString)"
                         rows[index].tagNames = source.tagIDs.compactMap { id in snapshot.document.tags.first { $0.id == id }?.name }
                         refundReady = true
                     } else { rows[index].errors.append("退款累计超过剩余可退金额，或原消费含不支持的退款换算。") }
                 } else { rows[index].errors.append("所选原消费、日期、到账账户或退款状态不符合当前支持范围。") }
             }
             rows[index].errors.append(contentsOf: candidate.issues.filter { issue in
-                if review != nil, issue.hasPrefix("文件内第九列标识重复") { return false }
+                if issue.hasPrefix("文件内第九列标识重复") { return false }
                 if (ordinaryReady || refundReady) && issue == "交易状态与账务含义尚需核对。" { return false }
                 if transferReady && ["交易状态与账务含义尚需核对。", "收支方向尚未识别，需人工确认。"].contains(issue) { return false }
                 return true
@@ -365,50 +360,33 @@ public enum LedgerCSVImport {
                 rows[index].errors.append("日期对应的时间不晚于 1970-01-01 00:00 UTC，请核对时区和原始日期。")
             }
             if let candidateID = LedgerWechatFile.candidateEntryID(inspection.candidates[index].rawID) {
-                if existingEntryIDs.contains(candidateID) {
+                if !prepareOrdinary && existingEntryIDs.contains(candidateID) {
                     rows[index].errors.append("候选编号已存在，请核对现有账单。")
                 }
             } else {
                 rows[index].errors.append("交易编号为空，无法核对来源身份。")
             }
         }
-        let projectionErrors = rows.isEmpty ? template.errors : []
-        let included = rows.indices.filter { review == nil || rows[$0].duplicateCandidate == nil }
-        let historyLimitErrors = review != nil && included.count > 5000 ? ["单个导入批次最多写入 5000 笔，请拆分文件。"] : []
-        let errors = historyLimitErrors + inspection.warnings + projectionErrors + included.map { rows[$0] }.flatMap { row in
-            row.errors.map { "第 \(row.rowNumber) 行：\($0)" } + (row.duplicateCandidate?.details.map { "第 \(row.rowNumber) 行：\($0)" } ?? [])
-        } + (prepareOrdinary ? [] : ["微信账单暂不支持提交。"])
-        var entries: [LedgerEntry] = prepareOrdinary ? [] : template.stagedEntries
-        // Invalid projected rows never receive staged entries.
-        let validProjected = template.stagedRowNumbers.map { $0 - 2 }
-        let projected = Dictionary(uniqueKeysWithValues: zip(validProjected, template.stagedEntries))
-        if prepareOrdinary && errors.isEmpty {
-            for index in included {
-                guard var entry = projected[index], let id = LedgerWechatFile.candidateEntryID(inspection.candidates[index].rawID) else { continue }
-                entry.id = id
-                if let source = resolvedRefunds[index] {
-                    entry.kind = .refund
-                    entry.sourceExpenseID = source.id
-                    entry.categoryID = source.categoryID
-                    entry.category = source.category
-                    entry.tagIDs = source.tagIDs
-                }
-                entries.append(entry)
+        var entries: [Int: LedgerEntry] = [:]
+        for index in rows.indices {
+            guard var entry = projected[index],
+                  let id = LedgerWechatFile.candidateEntryID(inspection.candidates[index].rawID) else { continue }
+            entry.id = id
+            entry.importSourceKey = id.uuidString
+            if let source = resolvedRefunds[index] {
+                entry.kind = .refund
+                entry.sourceExpenseID = refundSources[rows[index].rowNumber]
+                entry.categoryID = source.categoryID
+                entry.category = source.category
+                entry.tagIDs = source.tagIDs
             }
+            entries[index] = entry
         }
-        let ready = prepareOrdinary && errors.isEmpty && entries.count == included.count
-        let accountIDs = Set(entries.flatMap { [$0.accountID, $0.fromAccountID, $0.toAccountID].compactMap { $0 } })
-        let accounts = template.stagedAccounts.filter { accountIDs.contains($0.id) }
-        let usedTags = Set(entries.flatMap(\.tagIDs))
-        var usedCategories = Set(entries.compactMap(\.categoryID))
-        for category in template.stagedCategories.reversed() where usedCategories.contains(category.id) {
-            if let parent = category.parentID { usedCategories.insert(parent) }
-        }
-        return LedgerCSVImportPreview(fileName: fileName, bookID: template.bookID, bookName: template.bookName,
-            rows: rows, errors: errors, duplicateRowCount: rows.filter { $0.duplicateCandidate != nil }.count,
-            newAccountNames: accounts.map(\.name), newExpenseCount: entries.filter { $0.kind == .expense }.count,
-            newIncomeCount: entries.filter { $0.kind == .income }.count, snapshotToken: ready ? template.snapshotToken : nil, sourceHash: hash,
-            stagedAccounts: ready ? accounts : [], stagedCategories: ready ? template.stagedCategories.filter { usedCategories.contains($0.id) } : [], stagedTags: ready ? template.stagedTags.filter { usedTags.contains($0.id) } : [], stagedEntries: ready ? entries : [], sourceTransactionIDs: ready ? included.map { inspection.candidates[$0].rawID } : [])
+        guard !rows.isEmpty else { return .failure(fileName: fileName, message: template.errors.joined(), sourceHash: hash) }
+        return classify(snapshot: snapshot, token: template.snapshotToken, hash: hash, fileName: fileName,
+                        subtype: .wechat, rows: rows, entries: entries, accounts: template.stagedAccounts,
+                        categories: template.stagedCategories, tags: template.stagedTags,
+                        review: review, refundSources: refundSources, readOnly: !prepareOrdinary)
     }
 
     static func crossTransfer(amount: Int64, currency: String, from: LedgerAccount, to: LedgerAccount,
@@ -463,6 +441,7 @@ public enum LedgerCSVImport {
     private struct ParseResult {
         let rows: [[String]]
         let error: String?
+        var ranges: [ClosedRange<Int>] = []
     }
 
     static func snapshotToken(document: LedgerDocument, bookID: UUID) -> String? {
@@ -484,7 +463,8 @@ public enum LedgerCSVImport {
     }
 
     private static func makePreview(data: Data, fileName: String, snapshot: LedgerCSVImportSnapshot,
-                                    preparedRows: [[String]]?, rowLimit: Int, detectFieldDuplicates: Bool = true, review: LedgerImportReviewOptions? = nil) -> LedgerCSVImportPreview {
+                                    preparedRows: [[String]]?, rowLimit: Int, review: LedgerImportReviewOptions? = nil) -> LedgerCSVImportPreview {
+        guard data.count <= maximumFileBytes else { return .failure(fileName: fileName, message: "文件超过 5 MiB 上限。") }
         let sourceHash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         let bookID = snapshot.bookID
         guard let book = snapshot.document.books.first(where: { $0.id == bookID && !$0.isArchived }) else {
@@ -495,13 +475,14 @@ public enum LedgerCSVImport {
         func failure(_ message: String) -> LedgerCSVImportPreview {
             .failure(fileName: fileName, bookID: bookID, bookName: book.name, message: message, sourceHash: sourceHash)
         }
-        guard review?.matches(hash: sourceHash, book: bookID) != false else {
+        guard review?.matches(hash: sourceHash, book: bookID, zone: snapshot.timeZoneID) != false else {
             return failure("文件或账本已变化，请重新预览并选择映射。")
         }
         guard book.currencyCode == "CNY" else { return failure("\(format) 导入目前仅支持人民币账本。") }
         guard isWorkbook || fileName.lowercased().hasSuffix(".csv") else { return failure("请选择 CSV 或 XLSX 文件。") }
-        guard data.count <= maximumFileBytes else { return failure("\(format) 文件超过 5 MiB 上限。") }
 
+
+        var ranges: [ClosedRange<Int>] = []
         let rows: [[String]]
         if let preparedRows {
             rows = preparedRows
@@ -511,6 +492,7 @@ public enum LedgerCSVImport {
         } else {
             let parsed = parseRFC4180(data)
             if let message = parsed.error { return failure(message) }
+            ranges = parsed.ranges
             rows = parsed.rows
         }
         guard let header = rows.first else { return failure("\(format) 缺少表头。") }
@@ -540,7 +522,7 @@ public enum LedgerCSVImport {
                 let id = normalizedBillID(fields.remove(at: idColumn))
                 let kind = fields[1].trimmingCharacters(in: .whitespacesAndNewlines)
                 if kind == "支出" && !id.isEmpty && !seenExpenseIDs.insert(id).inserted {
-                    return failure("存在重复的支出账单 ID：\(id)，请修改后重新导入。")
+                    return failure("存在重复的支出账单 ID，请修改后重新导入。")
                 }
             }
         }
@@ -555,10 +537,6 @@ public enum LedgerCSVImport {
         let visibleAccounts = allAccounts.filter { snapshot.availableAccountIDs.contains($0.id) }
         let activeAccounts = allAccounts.filter { $0.bookID == bookID || $0.sharedAcrossBooks == true }
         let categories = snapshot.document.categories.filter { $0.bookID == bookID }
-        let existingEntries = snapshot.document.entries.filter { $0.bookID == bookID }
-        let existingMatches = existingEntries.reduce(into: [String: Int]()) { counts, entry in
-            counts[entryFingerprint(entry), default: 0] += 1
-        }
         let activeAccountKeys = Dictionary(grouping: activeAccounts, by: { nameKey($0.name) })
         let allAccountKeys = Dictionary(grouping: allAccounts, by: { nameKey($0.name) })
         let selectableIDs = Set(visibleAccounts.map(\.id))
@@ -569,13 +547,13 @@ public enum LedgerCSVImport {
         var orderedNewAccounts: [LedgerAccount] = []
         var newCategories: [LedgerCategory] = []
         var newTags: [LedgerTag] = []
-        var validRows: [(rowNumber: Int, entry: LedgerEntry, fingerprint: String)] = []
-        var fileMatches = [String: [Int]]()
+        var validRows: [(rowNumber: Int, entry: LedgerEntry)] = []
         var previews: [LedgerCSVImportRowPreview] = []
 
         let nextSortValue = (allAccounts.map(\.sortOrder).max() ?? -1).addingReportingOverflow(1)
         for (offset, rawFields) in sourceRows.enumerated() {
             let rowNumber = offset + 2
+            let line = ranges.isEmpty ? rowNumber : ranges[offset + 1].lowerBound
             var fields = rawFields
             var rowErrors: [String] = []
             func addError(_ message: String) { if !rowErrors.contains(message) { rowErrors.append(message) } }
@@ -586,7 +564,7 @@ public enum LedgerCSVImport {
                 continue
             }
             if let idColumn { fields.remove(at: idColumn) }
-            rowErrors += review?.apply(to: &fields, row: rowNumber, snapshot: snapshot) ?? []
+            rowErrors += review?.apply(to: &fields, row: line, snapshot: snapshot) ?? []
 
             let dateText = fields[0].trimmingCharacters(in: .whitespacesAndNewlines)
             let typeText = fields[1].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -770,9 +748,7 @@ public enum LedgerCSVImport {
                     originalAmountMinor: currency == "CNY" ? nil : amount)
                 candidateEntry.tagIDs = selectedTagIDs
                 candidateEntry.foreignTransfer = crossLeg
-                let fingerprint = entryFingerprint(candidateEntry)
-                validRows.append((rowNumber, candidateEntry, fingerprint))
-                fileMatches[fingerprint, default: []].append(rowNumber)
+                validRows.append((rowNumber, candidateEntry))
             }
             previews.append(LedgerCSVImportRowPreview(rowNumber: rowNumber, kind: kind, amountMinor: amount,
                 date: date, categoryName: categoryName, accountName: kind == .transfer ? "\(accountName.isEmpty ? "外部账户" : accountName) → \(secondaryAccount.isEmpty ? "外部账户" : secondaryAccount)" : accountName, note: note,
@@ -787,9 +763,10 @@ public enum LedgerCSVImport {
 
         // Resolve source references after reading every row, so file order does not
         // silently change which expense a refund refers to.
-        if let idColumn {
+        do {
             var expenseByID: [String: (entry: LedgerEntry, rowNumber: Int)] = [:]
             for row in validRows where row.entry.kind == .expense {
+                guard let idColumn else { continue }
                 let raw = sourceRows[row.rowNumber - 2]
                 let key = normalizedBillID(raw[idColumn])
                 if !key.isEmpty { expenseByID[key] = (row.entry, row.rowNumber) }
@@ -798,10 +775,24 @@ public enum LedgerCSVImport {
                 let rowNumber = validRows[index].rowNumber
                 let raw = sourceRows[rowNumber - 2]
                 var base = raw
-                let key = normalizedBillID(base.remove(at: idColumn))
+                let key = idColumn.map { normalizedBillID(base.remove(at: $0)) } ?? ""
                 let type = base[1].trimmingCharacters(in: .whitespacesAndNewlines)
-                guard type == "退款" || type.lowercased() == "refund", let matched = expenseByID[key] else { continue }
-                let source = matched.entry
+                guard type == "退款" || type.lowercased() == "refund" else { continue }
+                let line = ranges.isEmpty ? rowNumber : ranges[rowNumber - 1].lowerBound
+                let matched = expenseByID[key]
+                let external = review?.refundSources[line].flatMap { id -> LedgerEntry? in
+                    let matches = snapshot.document.entries.filter { $0.id == id }
+                    guard matches.count == 1, let source = matches.first, source.bookID == bookID, source.kind == .expense,
+                          !source.isReimbursable, !source.isSplitGroupMember, !source.isRecurringOwned, !source.isInstallmentOwned,
+                          source.relatedLoanAccountID == nil, source.sourceExpenseID == nil,
+                          source.date <= validRows[index].entry.date else { return nil }
+                    return source
+                }
+                previews[rowNumber - 2].isRefundCandidate = matched == nil
+                guard let source = matched?.entry ?? external else {
+                    previews[rowNumber - 2].errors.append("请明确选择同账本的原消费。")
+                    continue
+                }
                 let accountID = validRows[index].entry.accountID
                 let account = (allAccounts + orderedNewAccounts).first { $0.id == accountID }
                 if let error = validRows[index].entry.captureRefundCurrency(for: source, account: account,
@@ -814,14 +805,12 @@ public enum LedgerCSVImport {
                 validRows[index].entry.categoryID = source.categoryID
                 validRows[index].entry.category = source.category
                 validRows[index].entry.tagIDs = source.tagIDs
-                validRows[index].fingerprint = entryFingerprint(validRows[index].entry)
+                if matched == nil { previews[rowNumber - 2].sourceHint = "已选择原消费 \(source.id.uuidString)" }
                 previews[rowNumber - 2].kind = .refund
                 previews[rowNumber - 2].categoryName = source.category
-                previews[rowNumber - 2].sourceRowNumber = matched.rowNumber
+                previews[rowNumber - 2].sourceRowNumber = matched?.rowNumber
                 previews[rowNumber - 2].tagNames = source.tagIDs.compactMap { id in (availableTags + newTags).first { $0.id == id }?.name }
             }
-            fileMatches.removeAll()
-            for row in validRows { fileMatches[row.fingerprint, default: []].append(row.rowNumber) }
         }
 
         // Refund account validation is deferred until a linked expense can
@@ -845,52 +834,18 @@ public enum LedgerCSVImport {
             previews[row.rowNumber - 2].refundAccountAmountMinor = amount
         }
 
-        // Resolve groups after parsing so both the first row and every later
-        // identical row stay visible for review. No row is inferred to be first-party.
-        var stagedEntries: [LedgerEntry] = []
-        var stagedRowNumbers: [Int] = []
-        var duplicateRowCount = 0
-        for row in validRows {
-            let group = fileMatches[row.fingerprint] ?? []
-            let existing = existingMatches[row.fingerprint] ?? 0
-            let repeatedInFile = group.count > 1 && (review == nil || group.first != row.rowNumber)
-            if detectFieldDuplicates && (repeatedInFile || existing > 0) {
-                duplicateRowCount += 1
-                previews[row.rowNumber - 2].duplicateCandidate = LedgerCSVImportDuplicateCandidate(
-                    firstOtherFileRow: group.first { $0 != row.rowNumber }, otherFileRowCount: group.count - 1,
-                    existingBillCount: existing)
-            } else {
-                stagedEntries.append(row.entry)
-                stagedRowNumbers.append(row.rowNumber)
+        if !ranges.isEmpty {
+            for i in previews.indices {
+                previews[i].rowNumber = ranges[i + 1].lowerBound
+                previews[i].endLine = ranges[i + 1].upperBound
+                if let source = previews[i].sourceRowNumber { previews[i].sourceRowNumber = ranges[source - 1].lowerBound }
             }
         }
-        if review != nil {
-            let kept = Set(stagedEntries.map(\.id))
-            for row in validRows where row.entry.sourceExpenseID.map({ !kept.contains($0) }) == true && previews[row.rowNumber - 2].duplicateCandidate == nil {
-                previews[row.rowNumber - 2].errors.append("关联的原消费已被跳过，请核对退款来源。")
-            }
-        }
-        let stagedAccountIDs = Set(stagedEntries.flatMap { [$0.accountID, $0.fromAccountID, $0.toAccountID].compactMap { $0 } })
-        let usedNewAccounts = orderedNewAccounts.filter { stagedAccountIDs.contains($0.id) }
-        var usedCategoryIDs = Set(stagedEntries.compactMap(\.categoryID))
-        for category in newCategories.reversed() where usedCategoryIDs.contains(category.id) {
-            if let parentID = category.parentID { usedCategoryIDs.insert(parentID) }
-        }
-        let usedCategories = newCategories.filter { usedCategoryIDs.contains($0.id) }
-        let usedTagIDs = Set(stagedEntries.flatMap(\.tagIDs))
-        let usedTags = newTags.filter { usedTagIDs.contains($0.id) }
-        let errors = previews.flatMap { row in
-            var messages = row.errors.map { "第 \(row.rowNumber) 行：\($0)" }
-            if review == nil, let candidate = row.duplicateCandidate {
-                messages.append("第 \(row.rowNumber) 行待人工辨别，已阻止重复导入。" + candidate.details.joined())
-            }
-            return messages
-        }
-        return LedgerCSVImportPreview(fileName: fileName, bookID: bookID, bookName: book.name, rows: previews,
-            errors: errors, duplicateRowCount: duplicateRowCount, newAccountNames: usedNewAccounts.map(\.name),
-            newExpenseCount: stagedEntries.filter { $0.kind == .expense }.count,
-            newIncomeCount: stagedEntries.filter { $0.kind == .income }.count,
-            snapshotToken: token, sourceHash: sourceHash, stagedAccounts: usedNewAccounts, stagedCategories: usedCategories, stagedTags: usedTags, stagedEntries: stagedEntries, stagedRowNumbers: stagedRowNumbers)
+        let byIndex = Dictionary(uniqueKeysWithValues: validRows.map { ($0.rowNumber - 2, $0.entry) })
+        return classify(snapshot: snapshot, token: token, hash: sourceHash, fileName: fileName,
+                        subtype: isWorkbook ? .xlsx : .template, rows: previews, entries: byIndex,
+                        accounts: orderedNewAccounts, categories: newCategories, tags: newTags, review: review,
+                        refundSources: review?.refundSources ?? [:], projection: preparedRows != nil)
     }
 
     private static func nameKey(_ value: String) -> String { value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -908,38 +863,16 @@ public enum LedgerCSVImport {
         return formatter
     }
 
-    static func entryFingerprint(_ entry: LedgerEntry) -> String {
-        let dateBits = entry.date.timeIntervalSince1970.bitPattern
-        let refundSource: String
-        let fingerprintAmount: Int64
-        let fingerprintCurrency: String
-        if let cross = entry.crossCurrencyRefund {
-            refundSource = cross.sourceCurrency + ":" + String(cross.sourceMinor)
-            fingerprintAmount = cross.sourceMinor
-            fingerprintCurrency = cross.sourceCurrency
-        } else if let foreign = entry.importedRefundFX {
-            refundSource = foreign.sourceCurrencyCode + ":" + String(foreign.sourceAmountMinor)
-            fingerprintAmount = foreign.sourceAmountMinor
-            fingerprintCurrency = foreign.sourceCurrencyCode
-        } else {
-            refundSource = ""
-            fingerprintAmount = entry.originalAmountMinor ?? entry.amountMinor
-            fingerprintCurrency = entry.currencyCode
-        }
-        return [entry.bookID?.uuidString ?? "", entry.kind.rawValue, String(dateBits), String(fingerprintAmount),
-                entry.categoryID?.uuidString ?? "", entry.accountID?.uuidString ?? "", entry.fromAccountID?.uuidString ?? "", entry.toAccountID?.uuidString ?? "", fingerprintCurrency,
-                LedgerWechatFile.normalizedCSV(entry.note, stripBOM: false), entry.tagIDs.map(\.uuidString).sorted().joined(separator: ","), String(entry.discountMinor),
-                String(entry.feeMinor), entry.isReimbursable ? "1" : "0", entry.excludeFromBudget ? "1" : "0",
-                entry.excludeFromIncomeExpense ? "1" : "0", !entry.isSplitGroupMember ? "0" : "1", refundSource].joined(separator: "|")
-    }
-
     private static func parseRFC4180(_ data: Data) -> ParseResult {
         guard data.count <= maximumFileBytes else { return ParseResult(rows: [], error: "CSV 文件超过 5 MiB 上限。") }
-        guard let text = String(data: data, encoding: .utf8) else { return ParseResult(rows: [], error: "CSV 必须使用有效 UTF-8 编码。") }
+        // Foundation string decoders can silently strip a BOM from each cell.
+        guard let text = LedgerWechatFile.strictUTF8(data) else { return ParseResult(rows: [], error: "CSV 必须使用有效 UTF-8 编码。") }
         let bytes = Array(LedgerWechatFile.normalizedCSV(text).utf8)
         guard !bytes.isEmpty else { return ParseResult(rows: [], error: "CSV 文件为空。") }
 
         var records: [[String]] = []
+        var ranges: [ClosedRange<Int>] = []
+        var line = 1, start = 1
         var row: [String] = []
         var field: [UInt8] = []
         var inQuotes = false
@@ -947,18 +880,18 @@ public enum LedgerCSVImport {
         var recordStarted = false
         var index = 0
 
-        func fieldString(_ data: [UInt8]) -> String? { String(bytes: data, encoding: .utf8) }
         func addByte(_ byte: UInt8) throws {
             field.append(byte)
             if field.count > maximumFieldBytes { throw NSError(domain: "ApolloCost.CSV", code: 1, userInfo: [NSLocalizedDescriptionKey: "CSV 单元格超过 16 KiB 上限。"] ) }
         }
         func finishField() throws {
-            guard let value = fieldString(field) else { throw NSError(domain: "ApolloCost.CSV", code: 2, userInfo: [NSLocalizedDescriptionKey: "CSV 单元格不是有效 UTF-8。"] ) }
+            let value = String(decoding: field, as: UTF8.self)
             guard row.count < shippedHeader.count + 1 else { throw NSError(domain: "ApolloCost.CSV", code: 3, userInfo: [NSLocalizedDescriptionKey: "CSV 数据列超过允许的 11 列。"] ) }
             row.append(value); field.removeAll(keepingCapacity: true); afterQuote = false; recordStarted = true
         }
         func finishRecord() throws {
             try finishField()
+            ranges.append(start...line)
             records.append(row); row.removeAll(keepingCapacity: true); recordStarted = false
             guard records.count <= maximumRows + 1 else { throw NSError(domain: "ApolloCost.CSV", code: 4, userInfo: [NSLocalizedDescriptionKey: "CSV 数据行超过 5000 行上限。"] ) }
         }
@@ -973,10 +906,11 @@ public enum LedgerCSVImport {
                         }
                         inQuotes = false; afterQuote = true; index += 1; continue
                     }
+                    if byte == 0x0A { line += 1 }
                     try addByte(byte); index += 1; continue
                 }
 
-                if byte == 0x0A { try finishRecord(); index += 1; continue }
+                if byte == 0x0A { try finishRecord(); line += 1; start = line; index += 1; continue }
                 if byte == 0x2C { try finishField(); index += 1; continue }
                 if afterQuote { throw csvError("双引号结束后只能接逗号、换行或文件结尾。") }
                 if byte == 0x22 {
@@ -987,7 +921,7 @@ public enum LedgerCSVImport {
             }
             guard !inQuotes else { throw csvError("CSV 引号未闭合。") }
             if recordStarted || !row.isEmpty || !field.isEmpty || afterQuote { try finishRecord() }
-            return ParseResult(rows: records, error: nil)
+            return ParseResult(rows: records, error: nil, ranges: ranges)
         } catch {
             return ParseResult(rows: [], error: error.localizedDescription)
         }

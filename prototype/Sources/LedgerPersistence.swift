@@ -657,6 +657,7 @@ public enum LedgerBackupExporter {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try LedgerImportHistory.validate(backup.ledger)
         try LedgerSplitGroup.validate(backup.ledger.entries)
         let data = try encoder.encode(backup)
         guard data.count <= LedgerBackupInspector.maximumBackupBytes else { throw CocoaError(.fileWriteOutOfSpace) }

@@ -4,7 +4,7 @@ set -euo pipefail
 script_dir="${0:A:h}"
 project_dir="${script_dir:h}"
 app_path="$project_dir/.build/ApolloCost.app"
-module_cache="$project_dir/.build/module-cache"
+module_cache="${APOLLOCOST_BUILD_DIR:-$project_dir/.build}/module-cache"
 
 if (( $# )); then
   if [[ "$#" != 2 || "$1" != "--portable-preview" || "$2" != /*.app || -e "$2" || -L "$2" ]]; then
@@ -50,6 +50,7 @@ xcrun swiftc \
   "$project_dir/Sources/LedgerZipArchive.swift" \
   "$project_dir/Sources/LedgerExcelExport.swift" \
   "$project_dir/Sources/LedgerCSVImport.swift" \
+  "$project_dir/Sources/LedgerImportDecision.swift" \
   "$project_dir/Sources/LedgerWechatFile.swift" \
   "$project_dir/Sources/LedgerAttachments.swift" \
   "$project_dir/Sources/LedgerStore.swift" "$project_dir"/Sources/LedgerStore+*.swift \

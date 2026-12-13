@@ -446,6 +446,7 @@ public struct LedgerDocument: Codable, Equatable {
         recurringPlans = try values.decodeIfPresent([LedgerRecurringPlan].self, forKey: .recurringPlans)
         screenshotImportReceipts = try values.decodeIfPresent([LedgerScreenshotImportReceipt].self, forKey: .screenshotImportReceipts)
         importHistory = try values.decodeIfPresent([LedgerImportHistory].self, forKey: .importHistory)
+        try LedgerImportHistory.validate(self)
     }
 
     public static func starter() -> LedgerDocument {
@@ -590,8 +591,8 @@ public struct LedgerSavingsMovement: Codable, Identifiable, Equatable {
 
 enum LedgerImportHistoryAction {
     case preserve
-    case append(UUID)
-    case delete(UUID)
+    case append(UUID), appendGroup(UUID)
+    case delete(UUID), deleteGroup(UUID)
 }
 
 /// File import history is written together with the entries it identifies.
@@ -603,40 +604,166 @@ public struct LedgerImportHistory: Codable, Equatable, Identifiable {
     public let createdAt: Date
     public let entryIDs: [UUID]
 
+    public internal(set) var sourceSubtype: LedgerImportSubtype?
+    public internal(set) var sourceHash: String?
+    public internal(set) var decision: LedgerImportDecision?
+    public internal(set) var validCount: Int?
+    public internal(set) var duplicateCount: Int?
+    public internal(set) var duplicateIndices: [Int]?
+    public internal(set) var rowMappings: [LedgerImportRowMapping]?
+    public internal(set) var operationID: UUID?
+    var binding: String?
+    public internal(set) var decisionDigest: String?
+
+    var batchID: UUID { operationID ?? id }
+
+    static func allocate(originals: [(UUID, Int)], wechat: Bool, book: UUID, batch: UUID,
+                         document: LedgerDocument) throws -> [(id: UUID, counter: Int?)] {
+        var occupied = Set(document.entries.map(\.id))
+        let live = occupied
+        for entry in document.entries {
+            if let key = entry.importSourceKey, let id = UUID(uuidString: key) { occupied.insert(id) }
+        }
+        for record in document.importHistory ?? [] {
+            occupied.formUnion(record.entryIDs)
+            for row in record.rowMappings ?? [] where live.contains(row.actualEntryID) && row.sourceKey != nil {
+                occupied.insert(row.originalCandidateID)
+            }
+        }
+        let reserved = Set(originals.map { $0.0 })
+        return try originals.map { original, index in
+            if occupied.insert(original).inserted { return (original, nil) }
+            guard wechat else { throw LedgerImportFailure("流水编号冲突，请重新预览。") }
+            for counter in 0..<16 {
+                let id = LedgerImportDigest.replicaID(bookID: book, batchID: batch, original: original, index: index, counter: counter)
+                if !reserved.contains(id), occupied.insert(id).inserted { return (id, counter) }
+            }
+            throw LedgerImportFailure("连续 16 个副本编号冲突，整批未导入。")
+        }
+    }
+
     static func validate(_ document: LedgerDocument) throws {
-        if document.schemaVersion < LedgerDocument.importHistorySchemaVersion {
+        let version = document.schemaVersion
+        let marked = document.entries.filter { $0.importSourceKey != nil }
+        guard marked.allSatisfy({ entry in
+            guard version >= LedgerDocument.wave2RulesSchemaVersion, let key = entry.importSourceKey,
+                  let id = UUID(uuidString: key) else { return false }
+            return id.uuidString == key && id.uuid.6 >> 4 == 8 && id.uuid.8 >> 6 == 2
+        }) else { throw InvalidHistory() }
+        if version < LedgerDocument.importHistorySchemaVersion {
             guard document.importHistory == nil else { throw InvalidHistory() }
             return
         }
         guard let records = document.importHistory, records.count <= 10_000,
               Set(records.map(\.id)).count == records.count else { throw InvalidHistory() }
+        let live = Dictionary(grouping: document.entries, by: \.id)
+        var reserved = Set<UUID>()
+        var previous: UUID?
+        var seen = Set<UUID>()
         for record in records {
             guard !record.fileName.isEmpty, record.fileName.utf8.count <= 1024,
                   ["csv", "xlsx"].contains(record.sourceType), record.createdAt.timeIntervalSince1970.isFinite,
                   !record.entryIDs.isEmpty, record.entryIDs.count <= 5000,
-                  Set(record.entryIDs).count == record.entryIDs.count else { throw InvalidHistory() }
+                  record.entryIDs.allSatisfy({ reserved.insert($0).inserted }) else { throw InvalidHistory() }
+            if previous != record.batchID {
+                guard seen.insert(record.batchID).inserted else { throw InvalidHistory() }
+                previous = record.batchID
+            }
+        }
+        for (batch, group) in Dictionary(grouping: records, by: \.batchID) {
+            let first = group[0]
+            if first.sourceSubtype == nil {
+                guard group.count == 1, first.operationID == nil, first.sourceHash == nil, first.decision == nil,
+                      first.validCount == nil, first.duplicateCount == nil, first.duplicateIndices == nil,
+                      first.rowMappings == nil, first.binding == nil, first.decisionDigest == nil else { throw InvalidHistory() }
+                continue
+            }
+            guard version >= LedgerDocument.wave2RulesSchemaVersion, first.id == batch,
+                  let subtype = first.sourceSubtype, let hash = first.sourceHash, let choice = first.decision,
+                  let n = first.validCount, let k = first.duplicateCount, let duplicates = first.duplicateIndices,
+                  let binding = first.binding, isDigest(binding), isDigest(hash),
+                  first.sourceType == (subtype == .xlsx ? "xlsx" : "csv"),
+                  (1...(subtype == .wechat ? 8000 : 5000)).contains(n), (0...n).contains(k), duplicates.count == k,
+                  duplicates == Set(duplicates).sorted(), duplicates.allSatisfy({ (1...n).contains($0) }),
+                  group.count == (first.operationID == nil ? 1 : 2), group.count == 1 || first.entryIDs.count == 5000
+            else { throw InvalidHistory() }
+            var mappings: [LedgerImportRowMapping] = []
+            for part in group {
+                guard part.bookID == first.bookID, part.createdAt == first.createdAt, part.fileName == first.fileName,
+                      part.sourceType == first.sourceType, let rows = part.rowMappings, rows.map(\.actualEntryID) == part.entryIDs
+                else { throw InvalidHistory() }
+                guard first.sourceSubtype == part.sourceSubtype, first.sourceHash == part.sourceHash, first.decision == part.decision,
+                      first.validCount == part.validCount, first.duplicateCount == part.duplicateCount,
+                      first.duplicateIndices == part.duplicateIndices, first.binding == part.binding,
+                      first.decisionDigest == part.decisionDigest, first.operationID == part.operationID else { throw InvalidHistory() }
+                mappings += rows
+            }
+            let excluded = Set(choice == .skipDuplicates ? duplicates : [])
+            guard mappings.map(\.logicalIndex) == (1...n).filter({ !excluded.contains($0) }),
+                  first.decisionDigest == LedgerImportDigest.decision(binding, batch: batch, book: first.bookID,
+                    source: hash, subtype: subtype, choice: choice, count: n, duplicates: duplicates, mappings: mappings)
+            else { throw InvalidHistory() }
+            for row in mappings {
+                let entries = live[row.actualEntryID] ?? []
+                guard isDigest(row.fingerprint), entries.count <= 1,
+                      entries.allSatisfy({ $0.importSourceKey == row.sourceKey }),
+                      row.sourceKey == (subtype == .wechat ? row.originalCandidateID.uuidString : nil),
+                      row.isForcedReplica == (row.collisionCounter != nil) else { throw InvalidHistory() }
+                if let counter = row.collisionCounter {
+                    guard subtype == .wechat, (0..<16).contains(counter), row.actualEntryID != row.originalCandidateID,
+                          LedgerImportDigest.replicaID(bookID: first.bookID, batchID: batch, original: row.originalCandidateID,
+                            index: row.logicalIndex, counter: counter) == row.actualEntryID else { throw InvalidHistory() }
+                } else if row.actualEntryID != row.originalCandidateID { throw InvalidHistory() }
+            }
         }
     }
+
+    private static func isDigest(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
     static func validateTransition(from previous: LedgerDocument, to next: LedgerDocument,
                                    action: LedgerImportHistoryAction) throws {
         try validate(previous)
         try validate(next)
         let old = previous.importHistory ?? []
         let new = next.importHistory ?? []
+        let before = Set(previous.entries.map(\.id))
+        let after = Set(next.entries.map(\.id))
+        let prior = Dictionary(grouping: previous.entries, by: \.id)
+        var allowed = Set<UUID>()
         switch action {
         case .preserve:
             guard old == new else { throw InvalidHistory() }
-        case .append(let id):
-            guard new.count == old.count + 1, Array(new.dropLast()) == old,
-                  let appended = new.last, appended.id == id else { throw InvalidHistory() }
-            let before = Set(previous.entries.map(\.id))
-            let imported = Set(appended.entryIDs)
-            guard before.isDisjoint(with: imported),
-                  next.entries.filter({ imported.contains($0.id) && $0.bookID == appended.bookID }).count == imported.count else {
+        case .append(let id), .appendGroup(let id):
+            let parts = Array(new.dropFirst(old.count))
+            guard new.starts(with: old), let first = parts.first, first.id == id,
+                  parts.allSatisfy({ $0.batchID == id }), let subtype = first.sourceSubtype else { throw InvalidHistory() }
+            if case .append = action { guard parts.count == 1 else { throw InvalidHistory() } }
+            else if parts.count != 2 { throw InvalidHistory() }
+            let rows = parts.flatMap { $0.rowMappings ?? [] }
+            let expected = try allocate(originals: rows.map { ($0.originalCandidateID, $0.logicalIndex) },
+                wechat: subtype == .wechat, book: first.bookID, batch: id, document: previous)
+            allowed = Set(rows.map(\.actualEntryID))
+            let inserted = Array(next.entries.dropFirst(previous.entries.count))
+            guard next.entries.starts(with: previous.entries), inserted.map(\.id) == rows.map(\.actualEntryID),
+                  LedgerCSVImport.historyFingerprints(inserted, in: next) == rows.map(\.fingerprint),
+                  zip(rows, expected).allSatisfy({ $0.actualEntryID == $1.id && $0.collisionCounter == $1.counter }),
+                  before.isDisjoint(with: allowed), after == before.union(allowed),
+                  next.entries.filter({ allowed.contains($0.id) && $0.bookID == first.bookID }).count == allowed.count else {
                 throw InvalidHistory()
             }
-        case .delete(let id):
-            guard old.contains(where: { $0.id == id }), new == old.filter({ $0.id != id }) else { throw InvalidHistory() }
+        case .delete(let id), .deleteGroup(let id):
+            let removed = old.filter { $0.batchID == id }
+            if case .delete = action { guard removed.count == 1 else { throw InvalidHistory() } }
+            else if removed.count != 2 { throw InvalidHistory() }
+            let ids = Set(removed.flatMap(\.entryIDs))
+            guard new == old.filter({ $0.batchID != id }), after == before || after == before.subtracting(ids) else { throw InvalidHistory() }
+        }
+        let retained = Set(old.flatMap(\.entryIDs))
+        for entry in next.entries where !allowed.contains(entry.id) {
+            guard !retained.contains(entry.id) || before.contains(entry.id),
+                  prior[entry.id]?.first?.importSourceKey == entry.importSourceKey else { throw InvalidHistory() }
         }
     }
     private struct InvalidHistory: LocalizedError {

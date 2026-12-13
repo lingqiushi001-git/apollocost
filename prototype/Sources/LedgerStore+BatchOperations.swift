@@ -645,6 +645,7 @@ extension LedgerStore {
             total = sum.partialValue
             var row = base
             row.id = previous?.id ?? UUID()
+            row.importSourceKey = previous?.importSourceKey
             row.createdAt = previous?.createdAt ?? base.updatedAt
             row.splitGroupID = groupID
             row.splitLineIndex = groupID == nil ? nil : index
