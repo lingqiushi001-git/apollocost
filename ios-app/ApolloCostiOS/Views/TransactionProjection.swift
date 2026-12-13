@@ -113,3 +113,51 @@ private struct TransactionComponentDetail: View {
         return true
     }
 }
+
+/// Selection always refers to a leaf, including when its card is collapsed.
+struct PaymentRows: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    let rows: [TransactionRow]
+    let entries: [LedgerEntry]
+    @Binding var selection: Set<LedgerSearchEntryIdentity>?
+    let selectable: Set<LedgerSearchEntryIdentity>
+    var search = false
+    let open: (TransactionRow) -> Void
+
+    var body: some View {
+        let groups = LedgerSplitGroup.projections(matching: rows.map(\.entry), in: entries)
+        ForEach(rows) { row in
+            if let id = row.entry.splitGroupID, let group = groups[id] {
+                if row.entry.id == group.members.first?.id {
+                    DisclosureGroup {
+                        ForEach(group.members) { member in
+                            VStack(alignment: .leading, spacing: 0) {
+                                leaf(.init(entry: member))
+                                Text(controller.store.splitLineDescription(member))
+                                    .font(.caption2).foregroundStyle(.secondary).padding(.bottom, 6)
+                            }
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(row.entry.category + " · " + (search ? group.hitLabel : "组合付款 \(group.members.count) 户"))
+                                .font(.subheadline.bold())
+                            Text(group.summary).font(.caption).monospacedDigit()
+                        }.padding(.vertical, 12)
+                    }
+                    if !search { Divider() }
+                }
+            } else {
+                leaf(row)
+                if !search && row.id != rows.last?.id { Divider().padding(.leading, 48) }
+            }
+        }
+    }
+
+    @ViewBuilder private func leaf(_ row: TransactionRow) -> some View {
+        BatchSelectableRow(selection: $selection, row: row, selectable: selectable, showDate: search) { open(row) }
+        if search, row.entry.bookID != controller.store.activeBookID,
+           let name = controller.store.books.first(where: { $0.id == row.entry.bookID })?.name {
+            Text(name).font(.caption2).foregroundStyle(.secondary).padding(.leading, 48)
+        }
+    }
+}

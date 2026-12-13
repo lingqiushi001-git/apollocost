@@ -53,18 +53,10 @@ struct LedgerSearchView: View {
                     ContentUnavailableView("没有匹配的账单", systemImage: "magnifyingglass",
                                            description: Text("试试其他关键词或调整筛选条件。"))
                 } else {
-                    List(rows) { row in
-                        VStack(alignment: .leading, spacing: 0) {
-                            BatchSelectableRow(selection: $batchSelection, row: row, selectable: selectable, showDate: true) {
-                                open(row)
-                            }
-                            if row.entry.bookID != store.activeBookID,
-                               let name = document.books.first(where: { $0.id == row.entry.bookID })?.name {
-                                Text(name).font(.caption2).foregroundStyle(theme.muted)
-                                    .padding(.leading, batchSelection == nil ? 48 : 78).padding(.bottom, 4)
-                            }
-                        }
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    List {
+                        PaymentRows(rows: rows, entries: document.entries, selection: $batchSelection,
+                                    selectable: selectable, search: true, open: open)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                     }
                     .listStyle(.plain)
                     .scrollDismissesKeyboard(.interactively)
@@ -630,10 +622,7 @@ struct LedgerBillRow: View {
             let destination = entry.toAccountID.map { store.accountName($0) } ?? "外部账户"
             return source + " → " + destination
         }
-        if !entry.splitLines.isEmpty {
-            let names = entry.splitLines.compactMap(\.accountID).map { store.accountName($0) }
-            if !names.isEmpty { return names.joined(separator: "、") }
-        }
+        if entry.isSplitGroupMember { return "组合付款 · " + store.accountName(entry.accountID) }
         return store.accountName(entry.accountID)
     }
 
@@ -736,6 +725,7 @@ struct LedgerBillDetail: View {
         let entry: LedgerEntry
         let selection: LedgerSearchBatchSelection
         let refundCount: Int
+        let members: [LedgerEntry]
     }
 
     private func confirmDeletion(of entry: LedgerEntry) {
@@ -748,16 +738,22 @@ struct LedgerBillDetail: View {
             return
         }
         let refundCount = store.entries.filter { $0.kind == .refund && $0.sourceExpenseID == entry.id && $0.bookID == entry.bookID }.count
-        deletion = DeletionConfirmation(entry: entry, selection: snapshot, refundCount: refundCount)
+        deletion = DeletionConfirmation(entry: entry, selection: snapshot, refundCount: refundCount, members: store.splitMembers(of: entry))
     }
 
-    private func delete(_ confirmation: DeletionConfirmation) {
+    private func delete(_ confirmation: DeletionConfirmation, entireGroup: Bool = false) {
         let store = controller.store
         let identity = LedgerSearchEntryIdentity(confirmation.entry)
         guard controller.canWrite(bookID: identity.bookID),
               confirmation.selection.writeIDs(visibleSelection: [identity], activeBookID: store.activeBookID,
                                               entries: store.entries) == [identity.entryID] else {
             error = "账单或关联凭证已变化，请重新核对后再删除。"
+            return
+        }
+        if confirmation.entry.isSplitGroupMember {
+            guard confirmation.members == store.splitMembers(of: confirmation.entry) else { error = "组合付款已变化，请重新核对。"; return }
+            error = store.deleteSplitPayment(confirming: confirmation.entry, entireGroup: entireGroup)
+            if error == nil { dismiss() }
             return
         }
         store.pendingDeleteID = identity.entryID
@@ -775,6 +771,7 @@ struct LedgerBillDetail: View {
 
     private func allowsTemplate(_ entry: LedgerEntry) -> Bool {
         let store = controller.store
+        if entry.isSplitGroupMember { return controller.canWrite(bookID: entry.bookID) && store.recordPreferencesSnapshot.templateShortcutsEnabled != false }
         guard let bookID = entry.bookID, controller.canWrite(bookID: bookID),
               store.recordPreferencesSnapshot.templateShortcutsEnabled ?? true,
               !entry.isReimbursable || entry.reimbursementAmountMinor == 0,
@@ -820,7 +817,7 @@ struct LedgerBillDetail: View {
                                 row("转出账户", entry.fromAccountID.map { controller.store.accountName($0) } ?? "外部账户")
                                 row("转入账户", entry.toAccountID.map { controller.store.accountName($0) } ?? "外部账户")
                                 if let leg = entry.foreignTransfer { row("实际到账", LedgerCurrency.display(leg.destinationAmountMinor, code: leg.destinationCurrencyCode)) }
-                            } else if entry.splitLines.isEmpty { row("账户", controller.store.accountName(entry.accountID)) }
+                            } else { row("账户", controller.store.accountName(entry.accountID)) }
                             if let loanID = entry.relatedLoanAccountID {
                                 row("关联合同", controller.store.accountName(loanID))
                             }
@@ -838,10 +835,11 @@ struct LedgerBillDetail: View {
                                 row("标签", controller.store.tags.filter { entry.tagIDs.contains($0.id) }.map(\.name).joined(separator: "、"))
                             }
                         }
-                        if !entry.attachmentPaths.isEmpty {
+                        let paths = controller.store.splitMembers(of: entry).first?.attachmentPaths ?? entry.attachmentPaths
+                        if !paths.isEmpty {
                             Section("图片附件") {
                                 HStack {
-                                    ForEach(entry.attachmentPaths, id: \.self) { path in
+                                    ForEach(paths, id: \.self) { path in
                                         Button { preview = .init(id: path) } label: {
                                             LedgerPhotoPreview(storage: controller.store.imageStorage, selection: .existing(path))
                                                 .frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 10))
@@ -871,7 +869,7 @@ struct LedgerBillDetail: View {
                     if let entry, controller.store.canEditInstallmentOwnerMetadata(for: entry) {
                         Button("账单属性") { installmentEditor = entry }
                     } else if let entry, entry.kind != .balanceAdjustment, entry.kind != .refund, allowsStandardChanges(entry) {
-                        Button("编辑") {
+                        Button(entry.isSplitGroupMember ? "编辑整组" : "编辑") {
                             editor = LedgerRecordPresentation(draft: controller.store.makeDraft(kind: entry.kind, editing: entryID))
                         }
                     }
@@ -881,12 +879,17 @@ struct LedgerBillDetail: View {
         .confirmationDialog(deletion?.entry.kind == .refund ? "撤销本笔退款？" : "删除这笔账单？",
                             isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
                             titleVisibility: .visible, presenting: deletion) { confirmation in
-            Button(confirmation.entry.kind == .refund ? "撤销本笔退款" : "删除账单", role: .destructive) {
+            if confirmation.entry.isSplitGroupMember {
+                Button("删除整组", role: .destructive) { delete(confirmation, entireGroup: true) }
+            }
+            Button(confirmation.entry.isSplitGroupMember ? "仅删此笔" : confirmation.entry.kind == .refund ? "撤销本笔退款" : "删除账单", role: .destructive) {
                 delete(confirmation)
             }
             Button("取消", role: .cancel) {}
         } message: { confirmation in
-            if confirmation.entry.kind == .expense, confirmation.refundCount > 0 {
+            if let group = controller.store.splitSummary(for: confirmation.entry) {
+                Text(group.summary + "。有退款或报销凭证的子单须先撤销凭证。")
+            } else if confirmation.entry.kind == .expense, confirmation.refundCount > 0 {
                 Text("关联的 \(confirmation.refundCount) 笔退款也将一并删除。")
             }
         }

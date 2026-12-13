@@ -44,6 +44,7 @@ date: 2026-12-13
 - **产品蓝图**：[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)
 - **iOS 1.0 信息架构与交互重塑定案**：[IOS_1.0_IA_AND_UX_REDESIGN.md](./IOS_1.0_IA_AND_UX_REDESIGN.md)（L0 全局底栏与 L1 账本首页已于 2026-12-13 定案）
 - **核心业务规则、数据模型与商业化详设** [APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md](./APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md) 汇总组合付款迁移、短款报销分摊、导入去重、周期补记与会员分层方案，并列出 17 项规则的实施波次与验收条件。
+- **Wave 2 锁定设计与分片执行计划**：[WAVE2_EXECUTION_PLAN.md](./WAVE2_EXECUTION_PLAN.md)（Slice 1–2：Schema v45 / R05 / R06 已验收固化；待续跑 Slice 3–5：R12 / R13 / 终审）
 - **远期大版本规划与 Backlog 沉淀**：[APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md](./APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md)（共同记账/共享账本、投资记账与双向资金联动及待办收口）
 - **功能清单与分期规划**：[APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md](./APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md)
 - **阶段总结与交接**：

@@ -258,7 +258,7 @@ public enum LedgerAccountValuation {
                   fx.sourceAmountMinor > 0, LedgerCurrency.convert(fx.sourceAmountMinor, rate: fx.rateToCNY) == entry.amountMinor,
                   entry.originalAmountMinor == nil, entry.exchangeRate == nil, entry.sourceExpenseID != nil,
                   entry.fromAccountID == nil, entry.toAccountID == nil, entry.feeMinor == 0, entry.feeAccountID == nil,
-                  entry.discountMinor == 0, entry.discountAccountID == nil, entry.splitLines.isEmpty,
+                  entry.discountMinor == 0, entry.discountAccountID == nil, !entry.isSplitGroupMember,
                   entry.relatedLoanAccountID == nil, !entry.isReimbursable, entry.reimbursementStatus == .none,
                   entry.reimbursementAmountMinor == 0, !entry.isReimbursementAdjustment else { return nil }
             if let posting = entry.thirdCurrencyRefundPosting {
@@ -279,7 +279,7 @@ public enum LedgerAccountValuation {
                (entry.crossCurrencyRefund.map { $0.isValid(supportedCurrencies: LedgerCurrency.codes) && $0.targetCurrency == entry.currencyCode && $0.targetRateToCNY == rate && $0.roundedTargetMinor == original && $0.baseMinor == entry.amountMinor } == true)), entry.amountMinor > 0,
               entry.fromAccountID == nil, entry.toAccountID == nil, entry.feeMinor == 0,
               entry.feeAccountID == nil, entry.discountMinor == 0, entry.discountAccountID == nil,
-              entry.splitLines.isEmpty,
+              !entry.isSplitGroupMember,
               (entry.kind == .refund ? entry.sourceExpenseID != nil : entry.sourceExpenseID == nil),
               entry.relatedLoanAccountID == nil,
               !entry.isReimbursable, entry.reimbursementStatus == .none, entry.reimbursementAmountMinor == 0,
@@ -300,7 +300,7 @@ public enum LedgerAccountValuation {
               entry.amountMinor > 0, transfer.destinationAmountMinor > 0,
               entry.accountID == nil, entry.feeMinor == 0, entry.feeAccountID == nil,
               entry.discountMinor == 0, entry.discountAccountID == nil, entry.originalFeeMinor == nil, entry.originalDiscountMinor == nil,
-              entry.splitLines.isEmpty, entry.attachmentPaths.isEmpty, entry.location == nil,
+              !entry.isSplitGroupMember, entry.attachmentPaths.isEmpty, entry.location == nil,
               entry.sourceExpenseID == nil, entry.relatedLoanAccountID == nil,
               !entry.isReimbursable, entry.reimbursementStatus == .none, entry.reimbursementAmountMinor == 0,
               entry.reimbursementBatchID == nil, entry.reimbursementAllocations == nil, entry.reimbursementSettled == nil,
@@ -358,7 +358,7 @@ public enum LedgerAccountValuation {
               entry.discountMinor == 0, entry.discountAccountID == nil,
               entry.originalDiscountMinor == nil, entry.foreignTransfer == nil, entry.categoryID == nil,
               document.books.contains(where: { $0.id == entry.bookID && $0.currencyCode == "CNY" }),
-              entry.splitLines.isEmpty, entry.tagIDs.isEmpty, entry.attachmentPaths.isEmpty, entry.location == nil,
+              !entry.isSplitGroupMember, entry.tagIDs.isEmpty, entry.attachmentPaths.isEmpty, entry.location == nil,
               entry.sourceExpenseID == nil, entry.relatedLoanAccountID == nil,
               !entry.isReimbursable, entry.reimbursementStatus == .none, entry.reimbursementAmountMinor == 0,
               entry.reimbursementBatchID == nil, entry.reimbursementAllocations == nil, entry.reimbursementSettled == nil,
@@ -432,7 +432,7 @@ public enum LedgerAccountValuation {
                   account.bookID == entry.bookID || account.sharedAcrossBooks == true || entry.retainsPosting(to: account.id),
                   document.books.contains(where: { $0.id == entry.bookID && $0.currencyCode == "CNY" }),
                   entry.fromAccountID == nil, entry.toAccountID == nil, entry.feeMinor == 0, entry.feeAccountID == nil,
-                  entry.splitLines.isEmpty, validTags, validImages,
+                  !entry.isSplitGroupMember, validTags, validImages,
                   images.isEmpty || account.bookID == entry.bookID, entry.location == nil,
                   entry.sourceExpenseID == nil, entry.relatedLoanAccountID == nil,
                   !entry.isReimbursable, entry.reimbursementStatus == .none, entry.reimbursementAmountMinor == 0,
@@ -470,7 +470,7 @@ public enum LedgerAccountValuation {
             guard LedgerCurrency.codes.contains(account.currencyCode), account.openingCurrencyCode.map(LedgerCurrency.codes.contains) ?? true else { return "账户币种无法识别。" }
             if account.currencyCode == "CNY" { continue }
             let rows = document.entries.filter { entry in
-                [entry.accountID, entry.fromAccountID, entry.toAccountID, entry.feeAccountID, entry.discountAccountID].contains(account.id) || entry.splitLines.contains { $0.accountID == account.id }
+                [entry.accountID, entry.fromAccountID, entry.toAccountID, entry.feeAccountID, entry.discountAccountID].contains(account.id)
             }
             guard account.kind != .credit, account.kind != .loan,
                   rows.allSatisfy({ $0.kind == .balanceAdjustment || nativePostingAmount($0, account: account) != nil }) else { return "外币账户包含尚未支持换算的交易，已停止写入。" }

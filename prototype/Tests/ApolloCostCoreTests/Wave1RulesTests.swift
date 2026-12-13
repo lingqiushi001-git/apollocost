@@ -14,7 +14,7 @@ struct Wave1RulesTests {
     private func open(_ prepare: (inout LedgerDocument) -> Void = { _ in }) throws -> LedgerStore {
         let first = LedgerBook(name: "主账本")
         let second = LedgerBook(name: "出差", sortOrder: 1)
-        var document = LedgerDocument(schemaVersion: 44, books: [first, second],
+        var document = LedgerDocument(schemaVersion: LedgerDocument.currentSchemaVersion, books: [first, second],
             accounts: [first, second].flatMap { book in
                 ["现金", "钱包"].enumerated().map { index, name in
                     LedgerAccount(name: name, openingBalanceMinor: 5000, bookID: book.id, sortOrder: index)
@@ -52,7 +52,7 @@ struct Wave1RulesTests {
     @Test func zeroCashReopensSearchableAndTransferEndpointsAreDistinct() throws {
         defer { cleanup() }
         let store = try open()
-        #expect(LedgerDocument.currentSchemaVersion == 44)
+        #expect(LedgerDocument.currentSchemaVersion == 45)
         let account = store.accounts[0].id
         let balance = store.balanceMinor(for: account)
         for kind: EntryKind in [.income, .expense, .transfer] {

@@ -671,7 +671,7 @@ import Foundation
         let original = try requiredEntry(store.entries.first)
         let firstDisk = try Data(contentsOf: path)
         let firstPrefs = try Data(contentsOf: preferenceURL)
-        let originalLines = EntrySplitDraft.editingLines(original)
+        let originalLines = store.makeDraft(kind: .expense, editing: original.id).splitLines
         let otherSession = try open()
         let otherExpected = try requiredEntry(otherSession.entries.first)
         try check(store.updateSplitPayment(originalLines, total: 300, confirming: original) == nil &&
@@ -683,8 +683,8 @@ import Foundation
             "the first confirmed allocation edit succeeds")
         let selected = try requiredEntry(store.entries.first)
         let winner = try Data(contentsOf: path)
-        try check(selected.id == original.id && selected.splitLines == original.splitLines &&
-            selected.discountMinor == 75 && selected.expensePaidMinor == 225,
+        try check(selected.id == original.id && store.splitMembers(of: selected).map(\.id) == originalLines.map(\.id) &&
+            selected.discountMinor == 75 && selected.expensePaidMinor == 125,
             "updated discount retains original split allocation IDs and gross amounts")
 
         var stale = originalLines

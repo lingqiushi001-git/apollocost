@@ -81,7 +81,15 @@ import Foundation
             case "wrong-book": bad.entries[r].bookID = other.id
             default: break
             }
-            let path = root.appendingPathComponent(mode+".json");try LedgerPersistence(fileURL:path).save(bad)
+            let path = root.appendingPathComponent(mode+".json")
+            if ["grouped", "wrong-book"].contains(mode) {
+                do { try LedgerPersistence(fileURL: path).save(bad); preconditionFailure(mode) }
+                catch CocoaError.fileReadCorruptFile {
+                    check(!FileManager.default.fileExists(atPath: path.path), "reject invalid v45 receipt: " + mode)
+                }
+                continue
+            }
+            try LedgerPersistence(fileURL: path).save(bad)
             let blocked = LedgerStore(fileURL:path); blocked.selectBook(book.id);let original = try Data(contentsOf:path)
             check(blocked.updateReplicaReimbursementReceipt(receiptID:receipt.id,amountText:"12",accountID:account,date:receipt.date,note:receipt.note) != nil && (try? Data(contentsOf:path)) == original, "unsupported linked state leaves disk exact: "+mode)
         }

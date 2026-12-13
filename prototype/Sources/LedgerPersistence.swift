@@ -176,6 +176,8 @@ public struct LedgerBackupDocument: Codable {
         self.format = format
         self.schemaVersion = schemaVersion
         self.createdAt = createdAt
+        var ledger = ledger
+        ledger.requireAllocationSchema()
         self.ledger = ledger
         self.filters = filters
         self.templates = templates
@@ -328,6 +330,8 @@ public enum LedgerBackupInspector {
             try LedgerImportHistory.validate(ledger)
             try LedgerRetainedAccountPostings.validate(ledger)
             try LedgerImportedRefundSnapshots.validate(ledger)
+            try LedgerSplitGroup.validate(ledger.entries)
+            try LedgerReimbursementAllocationSnapshot.validate(ledger)
         }
         catch { warnings.append(error.localizedDescription) }
         if let error = LedgerAccountValuation.validationError(in: ledger) { warnings.append(error) }
@@ -359,11 +363,11 @@ public enum LedgerBackupInspector {
         if ledger.entries.contains(where: { entry in
             let ids = [entry.accountID, entry.fromAccountID, entry.toAccountID,
                        entry.feeMinor > 0 ? entry.feeAccountID : nil,
-                       entry.discountMinor > 0 ? entry.discountAccountID : nil] + entry.splitLines.map(\.accountID)
+                       entry.discountMinor > 0 ? entry.discountAccountID : nil]
             return ids.compactMap { $0 }.contains(where: { !accounts.contains($0) })
         }) { warnings.append("部分流水引用的账户不存在。") }
         if ledger.entries.contains(where: { entry in
-            ([entry.categoryID] + entry.splitLines.map(\.categoryID)).compactMap { $0 }.contains { !categories.contains($0) }
+            ([entry.categoryID]).compactMap { $0 }.contains { !categories.contains($0) }
         }) ||
            ledger.categories.contains(where: { $0.parentID.map { !categories.contains($0) } ?? false }) {
             warnings.append("部分流水或分类引用的分类不存在。")
@@ -381,8 +385,8 @@ public enum LedgerBackupInspector {
         let crossBookEntry = ledger.entries.contains { entry in
             let accountIDs = [entry.accountID, entry.fromAccountID, entry.toAccountID,
                               entry.feeMinor > 0 ? entry.feeAccountID : nil,
-                              entry.discountMinor > 0 ? entry.discountAccountID : nil] + entry.splitLines.map(\.accountID)
-            let categoryIDs = [entry.categoryID] + entry.splitLines.map(\.categoryID)
+                              entry.discountMinor > 0 ? entry.discountAccountID : nil]
+            let categoryIDs = [entry.categoryID]
             let sourceInOtherBook = entry.sourceExpenseID.map {
                 entryIDs.contains($0) && !entryIdentities.contains(.init(bookID: entry.bookID, entryID: $0))
             } ?? false
@@ -435,7 +439,7 @@ public enum LedgerBackupInspector {
         }
         if templates.contains(where: { template in
             let entry = template.entry
-            return ![EntryKind.expense, .income, .transfer].contains(entry.kind) ||
+            return entry.isSplitGroupMember || entry.splitLineIndex != nil || ![EntryKind.expense, .income, .transfer].contains(entry.kind) ||
                 template.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || template.name.count > 60 ||
                 entry.currencyCode != "CNY" ||
                 entry.installmentPlanID != nil || entry.installmentTermID != nil || entry.installmentComponent != nil ||
@@ -450,7 +454,7 @@ public enum LedgerBackupInspector {
             let entry = template.entry
             let accountIDs = [entry.accountID, entry.fromAccountID, entry.toAccountID,
                               entry.feeMinor > 0 ? entry.feeAccountID : nil,
-                              entry.discountMinor > 0 ? entry.discountAccountID : nil] + entry.splitLines.map(\.accountID)
+                              entry.discountMinor > 0 ? entry.discountAccountID : nil] + template.splitLines.map(\.accountID)
             return accountIDs.compactMap { $0 }.contains { id in
                 guard let account = accountByID[id], let ownerBookID = account.bookID else { return true }
                 return !books.contains(ownerBookID)
@@ -459,7 +463,7 @@ public enum LedgerBackupInspector {
             warnings.append("部分模板引用的账户不存在。")
         }
         if templates.contains(where: { template in
-            ([template.entry.categoryID] + template.entry.splitLines.map(\.categoryID))
+            ([template.entry.categoryID] + template.splitLines.map(\.categoryID))
                 .compactMap { $0 }.contains { id in
                     guard let category = categoryByID[id] else { return true }
                     return !books.contains(category.bookID)
@@ -479,8 +483,8 @@ public enum LedgerBackupInspector {
             let entry = template.entry
             let accountIDs = [entry.accountID, entry.fromAccountID, entry.toAccountID,
                               entry.feeMinor > 0 ? entry.feeAccountID : nil,
-                              entry.discountMinor > 0 ? entry.discountAccountID : nil] + entry.splitLines.map(\.accountID)
-            let categoryIDs = [entry.categoryID] + entry.splitLines.map(\.categoryID)
+                              entry.discountMinor > 0 ? entry.discountAccountID : nil] + template.splitLines.map(\.accountID)
+            let categoryIDs = [entry.categoryID] + template.splitLines.map(\.categoryID)
             return accountIDs.compactMap { $0 }.contains {
                 accountByID[$0].map { $0.sharedAcrossBooks != true && $0.bookID != template.bookID } ?? false
             } || categoryIDs.compactMap { $0 }.contains {
@@ -653,6 +657,7 @@ public enum LedgerBackupExporter {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try LedgerSplitGroup.validate(backup.ledger.entries)
         let data = try encoder.encode(backup)
         guard data.count <= LedgerBackupInspector.maximumBackupBytes else { throw CocoaError(.fileWriteOutOfSpace) }
         let decoder = JSONDecoder()
@@ -660,6 +665,7 @@ public enum LedgerBackupExporter {
         let decoded = try decoder.decode(LedgerBackupDocument.self, from: data)
         guard decoded.format == "ApolloCostBackup",
               (1...LedgerBackupDocument.currentSchemaVersion).contains(decoded.schemaVersion),
+              (1...LedgerDocument.currentSchemaVersion).contains(decoded.ledger.schemaVersion),
               decoded.schemaVersion < 2 || decoded.templates != nil,
               decoded.schemaVersion < 3 || decoded.supplement != nil else {
             throw NSError(domain: "ApolloCost.Backup", code: 1,
@@ -671,6 +677,8 @@ public enum LedgerBackupExporter {
         try LedgerImportHistory.validate(decoded.ledger)
         try LedgerRetainedAccountPostings.validate(decoded.ledger)
         try LedgerImportedRefundSnapshots.validate(decoded.ledger)
+        try LedgerSplitGroup.validate(decoded.ledger.entries)
+        try LedgerReimbursementAllocationSnapshot.validate(decoded.ledger)
         _ = try LedgerBackupTemplateCodec.encode(decoded.templates ?? [])
         if decoded.schemaVersion >= 3 {
             let inspected = try LedgerBackupInspector.preview(decoded)
@@ -1045,7 +1053,8 @@ public final class LedgerPersistence {
         guard let data = try readCurrentData() else {
             guard allowSeeding else { throw CocoaError(.fileReadNoSuchFile) }
             loadedRevision = .missing
-            let document = try seed()
+            var document = try seed()
+            document.requireAllocationSchema()
             try save(document)
             return document
         }
@@ -1065,6 +1074,8 @@ public final class LedgerPersistence {
         try LedgerImportHistory.validate(document)
         try LedgerRetainedAccountPostings.validate(document)
         try LedgerImportedRefundSnapshots.validate(document)
+        try LedgerSplitGroup.validate(document.entries)
+        try LedgerReimbursementAllocationSnapshot.validate(document)
         loadedRevision = Revision(data)
 
         if document.schemaVersion < LedgerDocument.baseSchemaVersion {
@@ -1090,6 +1101,12 @@ public final class LedgerPersistence {
         replacingEntireLedger: Bool = false,
         validatingCompanion: () throws -> Void = {}
     ) throws {
+        guard (1...LedgerDocument.currentSchemaVersion).contains(document.schemaVersion) else {
+            throw PersistenceError.unsupportedSchema(document.schemaVersion)
+        }
+        var document = document
+        document.requireAllocationSchema()
+        try LedgerSplitGroup.validate(document.entries)
         try LedgerInstallmentLedger.validate(document)
         try LedgerRecurringLedger.validate(document)
         try LedgerExternalEntryMarkers.validate(document)
@@ -1098,6 +1115,7 @@ public final class LedgerPersistence {
         try LedgerImportHistory.validate(document)
         try LedgerRetainedAccountPostings.validate(document)
         try LedgerImportedRefundSnapshots.validate(document)
+        try LedgerReimbursementAllocationSnapshot.validate(document)
         let directory = fileURL.deletingLastPathComponent()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1114,14 +1132,24 @@ public final class LedgerPersistence {
         try LedgerExternalEntryMarkers.validate(durableCandidate)
         try LedgerImportHistory.validate(durableCandidate)
         try LedgerImportedRefundSnapshots.validate(durableCandidate)
+        try LedgerSplitGroup.validate(durableCandidate.entries)
+        try LedgerReimbursementAllocationSnapshot.validate(durableCandidate)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try LedgerDirectoryLock.withLock(at: directory, exclusive: true) {
             let existingData = try readCurrentData()
             try verifyRevision(of: existingData)
             try validatingCompanion()
             var previousImages = Set<String>()
-            if let existingData, !replacingEntireLedger {
-                let previous = try decoder.decode(LedgerDocument.self, from: existingData)
+            let previousLedger = try existingData.map { try decoder.decode(LedgerDocument.self, from: $0) }
+            if let version = previousLedger?.schemaVersion, !(1...LedgerDocument.currentSchemaVersion).contains(version) {
+                throw PersistenceError.unsupportedSchema(version)
+            }
+            if let previous = previousLedger, !replacingEntireLedger {
+                if previous.schemaVersion >= LedgerDocument.wave2RulesSchemaVersion,
+                   durableCandidate.schemaVersion < previous.schemaVersion {
+                    throw PersistenceError.unsupportedSchema(durableCandidate.schemaVersion)
+                }
+                try LedgerReimbursementAllocationSnapshot.validateTransition(from: previous, to: durableCandidate)
                 try LedgerInstallmentLedger.validateTransition(
                     from: previous, to: durableCandidate,
                     allowPlanRemoval: allowingInstallmentPlanRemoval,
@@ -1202,8 +1230,8 @@ public final class LedgerPersistence {
             let entry = template.entry
             let accountIDs = [entry.accountID, entry.fromAccountID, entry.toAccountID, entry.relatedLoanAccountID,
                               entry.feeMinor > 0 ? entry.feeAccountID : nil,
-                              entry.discountMinor > 0 ? entry.discountAccountID : nil] + entry.splitLines.map(\.accountID)
-            let categoryIDs = [entry.categoryID] + entry.splitLines.map(\.categoryID)
+                              entry.discountMinor > 0 ? entry.discountAccountID : nil] + template.splitLines.map(\.accountID)
+            let categoryIDs = [entry.categoryID] + template.splitLines.map(\.categoryID)
             let invalidAccount = accountIDs.compactMap { $0 }.contains { id in
                 if losesAccountAccess(id, in: book) { return true }
                 guard let old = affectedAccounts[id], let current = accounts[id] else { return false }

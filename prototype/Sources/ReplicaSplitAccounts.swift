@@ -34,7 +34,7 @@ struct ReplicaSplitAccountsPanel: View {
     }
     private var surface: Color { scheme == .dark ? Color(white: 0.11) : Color(nsColor: .textBackgroundColor) }
     private var available: [LedgerAccount] {
-        store.accounts.filter { !$0.isArchived && (includesHidden || !$0.isHidden) && $0.selectableForRecords != false && $0.bookID == (bookID ?? store.activeBookID) && (state.query.isEmpty || $0.name.localizedCaseInsensitiveContains(state.query)) }.sorted { $0.sortOrder < $1.sortOrder }
+        store.accounts.filter { !$0.isArchived && (includesHidden || !$0.isHidden) && $0.selectableForRecords != false && ($0.bookID == (bookID ?? store.activeBookID) || $0.sharedAcrossBooks == true) && (!state.combination || $0.currencyCode == "CNY") && (state.query.isEmpty || $0.name.localizedCaseInsensitiveContains(state.query)) }.sorted { $0.sortOrder < $1.sortOrder }
     }
     private var total: Int64? {
         var sum: Int64 = 0
@@ -56,7 +56,7 @@ struct ReplicaSplitAccountsPanel: View {
                     Spacer(minLength: 0)
                     Button(state.combination ? "确定" : "添加账户") {
                         if !state.combination { add(); return }
-                        guard let total, state.lines.count >= 2 else { state.error = "组合付款至少需要两个账户，且每笔金额须大于0。"; return }
+                        guard let total, !state.lines.isEmpty else { state.error = "组合付款至少需要两个账户，且每笔金额须大于0。"; return }
                         state.error = confirm(state.lines, total)
                     }.font(.system(size: 13, weight: .semibold)).foregroundStyle(.blue).frame(width: 65, alignment: .trailing).accessibilityLabel(state.combination ? "确认组合账户" : "添加账户")
                 }.padding(.horizontal, 16).frame(height: 39).padding(.top, 5)
@@ -79,6 +79,9 @@ struct ReplicaSplitAccountsPanel: View {
                     }
                 }
                 HStack(spacing: 6) { Image(systemName: "magnifyingglass"); TextField("请输入账户名称", text: $state.query).textFieldStyle(.plain) }.font(.system(size: 13)).padding(.horizontal, 10).frame(height: 28).background(Color.primary.opacity(0.05), in: Capsule()).padding(.horizontal, 10).padding(.bottom, 7)
+                if state.combination, let impact = store.splitPaymentImpact(state.lines) {
+                    Text(impact).font(.caption).foregroundStyle(.orange).padding(.horizontal, 12).padding(.bottom, 5)
+                }
                 if let error = state.error { Text(interface[error]).font(.system(size: 11)).foregroundStyle(.red).padding(.horizontal, 12).padding(.bottom, 5) }
                 ScrollView {
                     VStack(spacing: 0) {
@@ -119,6 +122,20 @@ struct ReplicaSplitAccountsPanel: View {
                     if hasDiscount { Text("优惠：¥" + line.discountText).font(.system(size: 9)).foregroundStyle(.secondary).padding(.horizontal, 2).background(Color.primary.opacity(0.05), in: Capsule()) }
                 }
             }.accessibilityLabel("编辑组合分配" + account.name).accessibilityValue("¥" + line.amountText + (hasDiscount ? "，优惠¥" + line.discountText : ""))
+            if let index = state.lines.firstIndex(where: { $0.id == line.id }), index > 0 {
+                Button { state.lines.swapAt(index, index - 1) } label: { Image(systemName: "arrow.left") }.accessibilityLabel("向前移动账户")
+            }
+            Menu {
+                ForEach(available.filter { candidate in !state.lines.contains { $0.accountID == candidate.id } }) { target in
+                    Button(target.name) {
+                        if let index = state.lines.firstIndex(where: { $0.id == line.id }) {
+                            state.lines[index].accountID = target.id
+                            state.error = nil
+                        }
+                    }
+                }
+            } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("更换付款账户")
             Button { state.lines.removeAll { $0.id == line.id }; state.error = nil } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(.secondary) }.accessibilityLabel("移除组合账户" + account.name)
         }.padding(.horizontal, 6).padding(.vertical, 3).background(Color.primary.opacity(0.035), in: Capsule())
     }

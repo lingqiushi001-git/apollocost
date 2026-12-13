@@ -805,7 +805,7 @@ private struct ReplicaCategoryBulkEditor: View {
         var filter = LedgerSearchFilter();filter.bookIDs = Set([categoryBookID].compactMap { $0 })
         let names = Set(choices.filter { state.selected.contains($0.id) }.map(\.name))
         filter.entryIDs = Set(store.searchDocument.entries.filter { entry in
-            entry.bookID == categoryBookID && entry.kind == kind && (entry.categoryID.map(state.selected.contains) == true || entry.splitLines.contains { $0.categoryID.map(state.selected.contains) == true } || (entry.categoryID == nil && names.contains(entry.category)))
+            entry.bookID == categoryBookID && entry.kind == kind && (entry.categoryID.map(state.selected.contains) == true || (entry.categoryID == nil && names.contains(entry.category)))
         }.map(\.id));return filter
     }
     private var confirmationTitle: String {

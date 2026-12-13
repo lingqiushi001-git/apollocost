@@ -168,6 +168,9 @@ struct ReimbursementCenterView: View {
         return HStack {
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.note.isEmpty ? row.category : row.note).lineLimit(2)
+                if row.isSplitGroupMember {
+                    Text("组合付款 · " + store.accountName(row.accountID)).font(.caption).foregroundStyle(theme.accentText)
+                }
                 Text(row.date, format: .dateTime.year().month().day()).font(.caption).foregroundStyle(theme.muted)
                 if allBooks {
                     Text((document.books.first { $0.id == row.bookID }?.name ?? "账本") +
@@ -334,7 +337,9 @@ private struct ClaimRecordView: View {
                 }
             }.listRowBackground(theme.card)
         }
-        if canWrite {
+        if canWrite && rows.contains(where: { $0.reimbursementAllocationSnapshot?.priorReceiptIDs.contains(row.id) == true }) {
+            Text("请先撤销后续收款，再处理这张凭证。").foregroundStyle(theme.muted)
+        } else if canWrite {
             Section {
                 Button("修改报销凭证") { open(row.claimSourceIDs, completed: true, receipt: row) }
                 Button(row.isGroupedReimbursementReceipt ? "撤销整组报销" : "撤销报销", role: .destructive) {
@@ -390,7 +395,7 @@ private struct ClaimEditor: View {
     }
     private var canSplit: Bool {
         guard isSingle, let row = sources.first else { return false }
-        return row.currencyCode == "CNY" && row.originalAmountMinor == nil && row.splitLines.isEmpty
+        return row.currencyCode == "CNY" && row.originalAmountMinor == nil
     }
     var body: some View {
         NavigationStack {
@@ -409,6 +414,9 @@ private struct ClaimEditor: View {
                             Text($0.name).tag(Optional($0.id))
                         }
                     }
+                    if account == nil {
+                        Text("仅记录收款，不改变账户余额。").font(.footnote).foregroundStyle(theme.muted)
+                    }
                     DatePicker("报销时间", selection: $date)
                     if isSingle || request.receipt != nil { TextField("报销备注", text: $note, axis: .vertical) }
                 }.listRowBackground(theme.card)
@@ -421,29 +429,13 @@ private struct ClaimEditor: View {
                                 Text("直接结案").tag(Optional(ReimbursementRemainderPolicy.closeRemainder))
                             }
                         }
-                        Text(!canSplit ? "外币或组合付款只能直接结案，差额计入支出。"
-                             : policy == .keepPending ? "差额将生成新的待报销支出。"
+                        Text(!canSplit ? "外币只能直接结案，差额计入支出。"
+                             : policy == .keepPending ? "保留原支出，余款可继续报销。"
                              : policy == .closeRemainder ? "原支出将结案，差额计入支出。" : "选择差额留待下次报销，或计入本次支出。")
                             .font(.footnote).foregroundStyle(theme.muted)
                     }.listRowBackground(theme.card)
-                } else if !isSingle && request.receipt == nil {
-                    Section {
-                        Text("将按消费时间从早到晚分摊实收金额，同组支出一并结案，差额计入收支。")
-                            .font(.footnote).foregroundStyle(theme.muted)
-                        if let preview = store.previewReimbursementAllocations(selection: request.selection, amountText: amount) {
-                            DisclosureGroup("查看逐笔分摊") {
-                                ForEach(preview) { item in
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        LabeledContent(item.source.note.isEmpty ? item.source.category : item.source.note,
-                                                       value: Money.display(item.receivedMinor))
-                                        Text("应报 " + Money.display(item.eligibleMinor) + " · " +
-                                             item.source.date.formatted(date: .abbreviated, time: .shortened))
-                                            .font(.caption).foregroundStyle(theme.muted)
-                                    }
-                                }
-                            }
-                        }
-                    }.listRowBackground(theme.card)
+                } else if !isSingle || request.receipt != nil {
+                    allocationSection
                 }
                 if let error { Section { Text(error).foregroundStyle(theme.expense) } }
             }
@@ -458,12 +450,42 @@ private struct ClaimEditor: View {
             }
         }.tint(theme.accentText)
     }
+    private var allocationSection: some View {
+        Section(request.receipt == nil ? "本次分摊规则" : "沿用原凭证规则") {
+            let receipt = request.receipt
+            let rule = receipt.map { $0.reimbursementAllocationSnapshot?.policy ?? .init() } ?? request.selection.policy
+            Text(rule.ruleDescription).font(.subheadline.weight(.medium))
+            if let receipt {
+                LabeledContent("原实收", value: Money.display(receipt.amountMinor))
+            } else {
+                Text("所选支出一并结案，差额计入收支。").font(.footnote).foregroundStyle(theme.muted)
+            }
+            if let preview = store.previewReimbursementAllocations(selection: request.selection, amountText: amount, editing: receipt) {
+                ForEach(preview) { item in
+                    VStack(alignment: .leading, spacing: 5) {
+                        LabeledContent(item.source.note.isEmpty ? item.source.category : item.source.note,
+                                       value: "待报 " + Money.display(item.eligibleMinor))
+                        Text(item.source.date, format: .dateTime.year().month().day().hour().minute())
+                            .font(.caption).foregroundStyle(theme.muted)
+                        Text(item.comparisonText(original: receipt)).font(.footnote).monospacedDigit()
+                    }
+                }
+            } else {
+                Text("请核对金额，或关闭后重新打开以刷新预览。").font(.footnote).foregroundStyle(theme.expense)
+            }
+        }.listRowBackground(theme.card)
+    }
+
     private func save() {
         let ids = request.selection.expenseIDs
         guard controller.canWrite(bookID: request.bookID),
               request.selection == store.captureReimbursementSelection(expenseIDs: ids, completed: request.selection.completed)
-        else { error = "账本或关联账单已变化，请关闭后重新核对。"; return }
+        else { error = "报销规则或关联账单已变化，请关闭后刷新预览。"; return }
         if let receipt = request.receipt {
+            guard store.previewReimbursementAllocations(selection: request.selection, amountText: amount, editing: receipt) != nil else {
+                error = "无法还原本次分摊，请核对实收或先撤销后续收款。"
+                return
+            }
             error = store.updateReplicaReimbursementReceipt(receiptID: receipt.id, amountText: amount, accountID: account,
                                                            date: date, note: note, expectedSelection: request.selection)
         } else {
@@ -490,7 +512,7 @@ private struct ClaimRevocation: ViewModifier {
                 if error == nil { onSaved() }
             }
             Button("取消", role: .cancel) {}
-        } message: { _ in Text("关联入账与差额单将一并移除。批量凭证中的所有原支出将恢复待报销。") }
+        } message: { _ in Text("撤销最近一次收款和对应差额，恢复本次核销前的待报余额。") }
     }
 }
 

@@ -93,8 +93,10 @@ import Foundation
         var foreign = original; foreign.currencyCode = "USD"; foreign.originalAmountMinor = 100; foreign.exchangeRate = "10"
         try rejectsConversion("foreign", source: foreign)
         var split = original
-        split.splitLines = [LedgerSplitLine(accountID: a, categoryID: clothes.id, category: clothes.name, amountMinor: 500), LedgerSplitLine(accountID: b, categoryID: clothes.id, category: clothes.name, amountMinor: 500)]
-        try rejectsConversion("split", source: split)
+        split.splitGroupID = UUID(); split.splitLineIndex = 0; split.amountMinor = 500
+        var sibling = split
+        sibling.id = UUID(); sibling.accountID = b; sibling.splitLineIndex = 1
+        try rejectsConversion("split", source: split, linked: [sibling])
         let refund = LedgerEntry(date: referenceDate, kind: .refund, amountMinor: 100, accountID: a, sourceExpenseID: original.id, category: "退款", note: "fictional linked refund", bookID: book)
         try rejectsConversion("linked-refund", source: original, linked: [refund])
         let feeTransfer = LedgerEntry(date: referenceDate, kind: .transfer, amountMinor: 1000, fromAccountID: a, toAccountID: b, feeMinor: 50, feeAccountID: a, category: "账户互转", note: "fictional fee", bookID: book)

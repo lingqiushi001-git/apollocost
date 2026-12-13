@@ -92,8 +92,18 @@ struct SplitPaymentEditor: View {
                     ForEach($lines) { $line in
                         VStack(alignment: .leading, spacing: 7) {
                             HStack {
-                                Text(controller.store.accountName(line.accountID)).font(.subheadline.bold())
+                                Menu {
+                                    ForEach(accounts.filter { candidate in !lines.contains { $0.accountID == candidate.id } }) { target in
+                                        Button(target.name) { line.accountID = target.id }
+                                    }
+                                } label: {
+                                    Label(controller.store.accountName(line.accountID), systemImage: "arrow.triangle.2.circlepath")
+                                        .font(.subheadline.bold())
+                                }.accessibilityHint("更换付款账户，保留本笔账单及凭证")
                                 Spacer()
+                                if let index = lines.firstIndex(where: { $0.id == line.id }), index > 0 {
+                                    Button("上移") { lines.swapAt(index, index - 1) }.buttonStyle(.borderless)
+                                }
                                 Button(role: .destructive) {
                                     lines.removeAll { $0.id == line.id }
                                 } label: { Image(systemName: "minus.circle") }
@@ -107,6 +117,9 @@ struct SplitPaymentEditor: View {
                             }
                         }.monospacedDigit()
                     }
+                }
+                if let impact = controller.store.splitPaymentImpact(lines) {
+                    Section("保存后的变化") { Text(impact).font(.subheadline).monospacedDigit() }
                 }
                 Section("添加付款账户") {
                     TextField("搜索账户", text: $query)
@@ -144,6 +157,7 @@ struct SplitPaymentEditor: View {
             guard let selected, accounts.contains(where: { $0.id == selected }) else { message = "请选择付款账户。"; return }
             draft.setSplitPayment(false, accounts: accounts)
             draft.splitLines = []
+            draft.discountAccountID = selected
             controller.store.selectRecordAccount(selected, draft: draft)
             dismiss()
         }

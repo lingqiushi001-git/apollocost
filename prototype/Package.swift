@@ -100,6 +100,8 @@ let package = Package(
                 "LedgerRecurring.swift",
                 "LedgerRecurringLedger.swift",
                 "LedgerRefundConversion.swift",
+                "LedgerReimbursementAllocation.swift",
+                "LedgerSplitGroup.swift",
                 "LedgerReimbursementDisplay.swift",
                 "LedgerScreenshotRecognition.swift",
                 "LedgerScreenshotSession.swift",

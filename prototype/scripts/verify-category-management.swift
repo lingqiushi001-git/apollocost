@@ -23,20 +23,24 @@ import Foundation
         let foreign = LedgerCategory(bookID: other.id, name: "另账分类", kind: .expense)
         let account = LedgerAccount(name: "实验账户", openingBalanceMinor: 10000, bookID: book.id)
         let entry = LedgerEntry(date: now, kind: .expense, amountMinor: 1200, accountID: account.id, category: child.name, note: "虚构分类检验", bookID: book.id, categoryID: child.id)
-        let split = LedgerEntry(date: now, kind: .expense, amountMinor: 200, category: "多分类", note: "虚构拆分", bookID: book.id, splitLines: [LedgerSplitLine(accountID: account.id, categoryID: child.id, category: child.name, amountMinor: 200)])
+        let second = LedgerAccount(name: "实验备用账户", openingBalanceMinor: 10000, bookID: book.id)
+        var split = LedgerEntry(date: now, kind: .expense, amountMinor: 200, accountID: account.id, category: child.name, note: "虚构拆分", bookID: book.id, categoryID: child.id)
+        split.splitGroupID = UUID(); split.splitLineIndex = 0
+        var sibling = split
+        sibling.id = UUID(); sibling.accountID = second.id; sibling.splitLineIndex = 1
         let legacy = LedgerEntry(date: now, kind: .expense, amountMinor: 100, accountID: account.id, category: transport.name, note: "旧格式虚构", bookID: book.id)
         book.categoryBudgets = [LedgerCategoryBudget(categoryID: unusedChild.id, amountMinor: 100)]
         book.periodBudgets = [LedgerPeriodBudget(cycle: .month, periodKey: "2026-11-01", totalMinor: 1000, categories: [LedgerCategoryBudget(categoryID: unused.id, amountMinor: 100)], excludedCategoryIDs: [unusedChild.id])]
-        let document = LedgerDocument(schemaVersion: 5, books: [book,other], accounts: [account], categories: [parent,child,transport,unused,unusedChild,foreign], tags: [], entries: [entry,split,legacy])
+        let document = LedgerDocument(schemaVersion: 5, books: [book,other], accounts: [account,second], categories: [parent,child,transport,unused,unusedChild,foreign], tags: [], entries: [entry,split,sibling,legacy])
         try LedgerPersistence(fileURL: path).save(document)
         let store = LedgerStore(fileURL: path); store.selectBook(book.id)
         let balance = store.balanceMinor(for: account.id)
         store.saveCategory(id: child.id, name: "虚构午餐", kind: .expense, parentID: parent.id, symbolName: "food_17", colorHex: "#FF8D27")
         check(store.taxonomyMessage == "分类已更新。", "category rename succeeds")
-        check(store.entries.first { $0.id == entry.id }?.category == "虚构午餐" && store.entries.first { $0.id == split.id }?.splitLines.first?.category == "虚构午餐", "rename updates both direct and split-line names")
+        check(store.entries.first { $0.id == entry.id }?.category == "虚构午餐" && store.entries.first { $0.id == split.id }?.category == "虚构午餐", "rename updates both direct and split-line names")
         check(store.balanceMinor(for: account.id) == balance, "rename preserves balance")
         let afterRename = try LedgerPersistence(fileURL: path).loadOrSeed()
-        check(afterRename.entries.allSatisfy { current in document.entries.contains { old in old.id == current.id && old.amountMinor == current.amountMinor && old.date == current.date && old.accountID == current.accountID && old.splitLines.map(\.amountMinor) == current.splitLines.map(\.amountMinor) } }, "rename preserves money, dates and account endpoints")
+        check(afterRename.entries.allSatisfy { current in document.entries.contains { old in old.id == current.id && old.amountMinor == current.amountMinor && old.date == current.date && old.accountID == current.accountID } }, "rename preserves money, dates and account endpoints")
         store.saveCategory(id: child.id, name: "虚构午餐", kind: .expense, parentID: transport.id, symbolName: "food_17", colorHex: "#FF8D27")
         check(store.categories.first { $0.id == child.id }?.parentID == transport.id && store.categories.first { $0.id == child.id }?.sortOrder == 0, "reparent appends existing category to target siblings")
         let hierarchyReload = LedgerStore(fileURL: path);hierarchyReload.selectBook(book.id)
@@ -92,7 +96,7 @@ import Foundation
         check(store.deleteUnusedCategory(unused.id) == nil, "primary deletion succeeds after unused child removed")
         let deleted = try LedgerPersistence(fileURL: path).loadOrSeed()
         check(!deleted.categories.contains { [unused.id,unusedChild.id].contains($0.id) }, "both unused identities removed")
-        check(deleted.books.first { $0.id == book.id }?.categoryBudgets?.isEmpty == true && deleted.books.first { $0.id == book.id }?.periodBudgets?.first?.categories.isEmpty == true && deleted.books.first { $0.id == book.id }?.periodBudgets?.first?.excludedCategoryIDs?.isEmpty == true, "deleted identities removed from all budget snapshots")
+        check(deleted.books.first { $0.id == book.id }?.categoryBudgets == nil && deleted.books.first { $0.id == book.id }?.periodBudgets?.first?.categories.isEmpty == true && deleted.books.first { $0.id == book.id }?.periodBudgets?.first?.excludedCategoryIDs?.isEmpty == true, "deleted identities removed from all budget snapshots")
         check(Dictionary(uniqueKeysWithValues: deleted.entries.map { ($0.id,$0) }) == Dictionary(uniqueKeysWithValues: afterRename.entries.map { ($0.id,$0) }) && deleted.accounts == document.accounts && deleted.books.first { $0.id == other.id } == other, "delete leaves finance and other book metadata unchanged")
         store.saveCategory(id: nil, name: "筛选保留", kind: .expense)
         let retained = store.categories.first { $0.name == "筛选保留" }!
@@ -121,7 +125,6 @@ import Foundation
         var bulkSeed = document
         let splitIndex = bulkSeed.entries.firstIndex { $0.id == split.id }!
         bulkSeed.entries[splitIndex].amountMinor = 300
-        bulkSeed.entries[splitIndex].splitLines.append(LedgerSplitLine(accountID: account.id, categoryID: transport.id, category: transport.name, amountMinor: 100))
         try LedgerPersistence(fileURL: bulkPath).save(bulkSeed)
         let bulk = LedgerStore(fileURL: bulkPath);bulk.selectBook(book.id)
         var bulkBaseline = try Data(contentsOf: bulkPath)
@@ -138,16 +141,16 @@ import Foundation
         check(bulk.deleteUnusedCategories([unused.id,parent.id,child.id]) != nil && (try? Data(contentsOf: bulkPath)) == bulkBaseline, "referenced member prevents partial deletion of unused peers")
         check(bulk.migrateCategoryRecords([child.id], to: transport.id) == nil, "category migration commits direct and selected split references")
         let migrated = try LedgerPersistence(fileURL: bulkPath).loadOrSeed()
-        check(migrated.entries.first { $0.id == entry.id }?.categoryID == transport.id && migrated.entries.first { $0.id == split.id }?.splitLines.first?.categoryID == transport.id, "migration updates the exact selected category identities")
-        check(migrated.entries.first { $0.id == split.id }?.splitLines.last == bulkSeed.entries[splitIndex].splitLines.last && Dictionary(uniqueKeysWithValues: migrated.categories.map { ($0.id,$0) }) == Dictionary(uniqueKeysWithValues: bulkSeed.categories.map { ($0.id,$0) }) && migrated.accounts == bulkSeed.accounts && bulk.balanceMinor(for: account.id) == bulkBalance, "migration preserves other split lines categories accounts and balance")
-        check(zip(migrated.entries,bulkSeed.entries).allSatisfy { current,old in current.id == old.id && current.amountMinor == old.amountMinor && current.date == old.date && current.accountID == old.accountID && current.splitLines.map(\.amountMinor) == old.splitLines.map(\.amountMinor) && current.sourceExpenseID == old.sourceExpenseID }, "migration retains all money dates source links and endpoints")
+        check(migrated.entries.first { $0.id == entry.id }?.categoryID == transport.id && migrated.entries.first { $0.id == split.id }?.categoryID == transport.id, "migration updates the exact selected category identities")
+        check(migrated.entries.first { $0.id == sibling.id }?.categoryID == transport.id && Dictionary(uniqueKeysWithValues: migrated.categories.map { ($0.id,$0) }) == Dictionary(uniqueKeysWithValues: bulkSeed.categories.map { ($0.id,$0) }) && migrated.accounts == bulkSeed.accounts && bulk.balanceMinor(for: account.id) == bulkBalance, "migration preserves other split lines categories accounts and balance")
+        check(zip(migrated.entries,bulkSeed.entries).allSatisfy { current,old in current.id == old.id && current.amountMinor == old.amountMinor && current.date == old.date && current.accountID == old.accountID && current.sourceExpenseID == old.sourceExpenseID }, "migration retains all money dates source links and endpoints")
         let migratedBytes = try Data(contentsOf: bulkPath)
         check(bulk.migrateCategoryRecords([foreign.id], to: transport.id) != nil && (try? Data(contentsOf: bulkPath)) == migratedBytes, "foreign source migration rejects without mutation")
         check(bulk.migrateCategoryRecords([child.id], to: transport.id) == nil && (try? Data(contentsOf: bulkPath)) == migratedBytes, "repeat empty migration is byte preserving")
         check(bulk.deleteUnusedCategories([unused.id,unusedChild.id]) == nil, "selected unused parent and child delete atomically")
         let bulkDeleted = try LedgerPersistence(fileURL: bulkPath).loadOrSeed()
         check(!bulkDeleted.categories.contains { [unused.id,unusedChild.id].contains($0.id) } && bulkDeleted.entries == migrated.entries && bulk.balanceMinor(for: account.id) == bulkBalance, "bulk deletion retains complete financial records")
-        check(bulkDeleted.books.first { $0.id == book.id }?.categoryBudgets?.isEmpty == true && bulkDeleted.books.first { $0.id == book.id }?.periodBudgets?.first?.excludedCategoryIDs?.isEmpty == true, "bulk deletion removes stale budget references")
+        check(bulkDeleted.books.first { $0.id == book.id }?.categoryBudgets == nil && bulkDeleted.books.first { $0.id == book.id }?.periodBudgets?.first?.excludedCategoryIDs?.isEmpty == true, "bulk deletion removes stale budget references")
         let bulkBeforeFailure = bulk.categories, bulkEntriesBeforeFailure = bulk.entries
         try FileManager.default.removeItem(at: bulkPath);try FileManager.default.createDirectory(at: bulkPath, withIntermediateDirectories: false)
         check(bulk.archiveCategories([parent.id]) != nil && bulk.categories == bulkBeforeFailure, "failed bulk archive restores all published categories")
@@ -168,13 +171,13 @@ import Foundation
 
         let legacySplitPath = rootURL.appendingPathComponent("legacy-split-fiction.json")
         var legacySplitSeed = document
-        let legacySplit = LedgerEntry(date: now, kind: .expense, amountMinor: 200, category: "多分类", note: "虚构旧格式拆分", bookID: book.id, splitLines: [LedgerSplitLine(accountID: account.id, category: unusedChild.name, amountMinor: 200)])
+        let legacySplit = LedgerEntry(date: now, kind: .expense, amountMinor: 200, accountID: account.id, category: unusedChild.name, note: "虚构无编号分类", bookID: book.id)
         legacySplitSeed.entries.append(legacySplit);try LedgerPersistence(fileURL: legacySplitPath).save(legacySplitSeed)
         let legacySplitStore = LedgerStore(fileURL: legacySplitPath);legacySplitStore.selectBook(book.id)
         let legacySplitBytes = try Data(contentsOf: legacySplitPath)
         check(legacySplitStore.deleteUnusedCategory(unusedChild.id) != nil && (try? Data(contentsOf: legacySplitPath)) == legacySplitBytes, "name-only legacy split reference protects single category deletion")
         check(legacySplitStore.deleteUnusedCategories([unused.id,unusedChild.id]) != nil && (try? Data(contentsOf: legacySplitPath)) == legacySplitBytes, "name-only legacy split reference blocks whole bulk deletion")
-        check(legacySplitStore.migrateCategoryRecords([unusedChild.id], to: transport.id) == nil && legacySplitStore.entries.first { $0.id == legacySplit.id }?.splitLines.first?.categoryID == transport.id && legacySplitStore.entries.first { $0.id == legacySplit.id }?.splitLines.first?.amountMinor == 200, "legacy split migration assigns destination identity without altering amount")
+        check(legacySplitStore.migrateCategoryRecords([unusedChild.id], to: transport.id) == nil && legacySplitStore.entries.first { $0.id == legacySplit.id }?.categoryID == transport.id && legacySplitStore.entries.first { $0.id == legacySplit.id }?.amountMinor == 200, "legacy split migration assigns destination identity without altering amount")
 
         let beforeFailure = store.categories
         try FileManager.default.removeItem(at: path); try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
@@ -219,20 +222,17 @@ import Foundation
         draft.splitLines = [.init(accountID: first.id, amountText: "1.50"), .init(accountID: second.id, amountText: "2.25")]
         try require(store.save(draft) == nil, "a two-account split can be saved through the record form")
         let saved = try persistence.loadOrSeed()
-        let original = saved.entries.first { $0.bookID == book.id }!
-        try require(original.categoryID == source.id && original.splitLines.map(\.categoryID) == [source.id, source.id],
-                    "a real split payment uses its category on the bill and both allocations")
+        let original = saved.entries.filter { $0.bookID == book.id }
+        try require(original.count == 2 && original.map(\.categoryID) == [source.id, source.id], "both members use the selected category")
         try require(store.migrateCategoryRecords([source.id], to: destination.id) == nil, "category migration commits")
-        var expected = original
-        expected.categoryID = destination.id
-        expected.category = destination.name
-        for index in expected.splitLines.indices {
-            expected.splitLines[index].categoryID = destination.id
-            expected.splitLines[index].category = destination.name
+        let expected = original.map { entry -> LedgerEntry in
+            var row = entry
+            row.categoryID = destination.id
+            row.category = destination.name
+            return row
         }
         let migrated = try persistence.loadOrSeed()
-        try require(migrated.entries.first { $0.id == original.id } == expected,
-                    "migration updates the main bill and each allocation while preserving all other fields")
+        try require(migrated.entries.filter { $0.bookID == book.id } == expected, "migration preserves member identities and amounts")
         try require(migrated.entries.first { $0.id == unchanged.id } == unchanged && migrated.accounts == saved.accounts &&
                     store.balanceMinor(for: first.id) == 850 && store.balanceMinor(for: second.id) == 1_775,
                     "both split balances and the other book are unchanged by migration")
@@ -243,7 +243,7 @@ import Foundation
                     "the old category can be deleted after all references have moved")
         let reopened = LedgerStore(fileURL: path, preferences: preferences)
         reopened.selectBook(book.id)
-        try require(reopened.entries == [expected] && !reopened.categories.contains { $0.id == source.id },
+        try require(reopened.entries == expected && !reopened.categories.contains { $0.id == source.id },
                     "restart retains the migrated split and does not restore its old category")
         let backup = path.deletingLastPathComponent().appendingPathComponent("fictional-split-backup.json")
         try require(reopened.exportBackup(to: backup) == nil &&

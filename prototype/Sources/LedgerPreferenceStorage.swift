@@ -208,6 +208,15 @@ public final class LedgerFilePreferences: NSObject, LedgerPreferenceStorage {
         return directory.path == parentURL.path
     }
 
+    /// Read the allocation rule and its disk revision in the same critical section.
+    func checkedAllocationPreference() throws -> (BatchReimbursementAllocationPolicy, Data?) {
+        lock.lock(); defer { lock.unlock() }
+        return try LedgerDirectoryLock.withLock(at: parentURL, exclusive: false) {
+            try verifyRevision()
+            return (typedSnapshot.recordPreferences.batchReimbursementAllocationPolicy, diskDigest.map { Data($0) })
+        }
+    }
+
     /// Capture a verified companion revision before preparing a ledger write.
     /// The caller must check it again while holding the shared directory lock.
     func checkedRevisionToken() throws -> Data? {

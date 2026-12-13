@@ -653,6 +653,7 @@ public enum LedgerScreenshotRowStatus {
 
     func normalizeEntryStorage(_ updated: inout LedgerDocument) {
         let previousVersion = updated.schemaVersion
+        updated.requireAllocationSchema()
         if updated.entries.contains(where: { $0.importedRefundFX != nil || ($0.kind == .refund && $0.currencyCode != "CNY") }) { updated.schemaVersion = max(updated.schemaVersion, LedgerDocument.importedRefundFXSchemaVersion) }
         if updated.entries.contains(where: { $0.crossCurrencyRefund != nil }) { updated.schemaVersion = max(updated.schemaVersion, LedgerDocument.crossCurrencyRefundSchemaVersion) }
         if updated.entries.contains(where: { $0.thirdCurrencyRefundPosting != nil }) { updated.schemaVersion = max(updated.schemaVersion, LedgerDocument.thirdCurrencyRefundSchemaVersion) }
@@ -888,7 +889,7 @@ public enum LedgerScreenshotRowStatus {
             if let accountID, !ids.contains(accountID) { return false }
             if let range, !(entry.date >= range.start && entry.date < range.end) { return false }
             if let categoryIDs {
-                let entryCategories = [entry.categoryID].compactMap { $0 } + entry.splitLines.compactMap(\.categoryID)
+                let entryCategories = [entry.categoryID].compactMap { $0 }
                 if !entryCategories.contains(where: categoryIDs.contains) { return false }
             }
             if let tagID, !entry.tagIDs.contains(tagID) { return false }
@@ -1969,17 +1970,31 @@ public enum LedgerScreenshotRowStatus {
 
     // A settled claim keeps its cash receipt when a later refund changes the net
     // expense. Its separate statistical difference must follow that new amount.
-    private static func refreshReplicaReimbursementAdjustments(for expenseIDs: Set<UUID>, entries: inout [LedgerEntry],
-                                                              categories: inout [LedgerCategory]) {
+    static func refreshReplicaReimbursementAdjustments(for expenseIDs: Set<UUID>, entries: inout [LedgerEntry],
+                                                              categories: inout [LedgerCategory]) -> Bool {
         let receipts = entries.filter { $0.kind == .income && !$0.claimSourceIDs.isDisjoint(with: expenseIDs) }
         for receipt in receipts {
-            let sources = entries.filter { receipt.claimSourceIDs.contains($0.id) && $0.kind == .expense }
-            guard let receiptBookID = receipt.bookID, !sources.isEmpty, sources.allSatisfy({ $0.reimbursementSettled == true }) else { continue }
-            let eligible = sources.reduce(Decimal(0)) { sum, source in
-                sum + Decimal(LedgerReimbursementDisplayOptions.eligible(source, entries: entries))
+            let sourceIDs = receipt.claimSourceIDs
+            let sources = entries.filter { sourceIDs.contains($0.id) && $0.kind == .expense }
+            guard let receiptBookID = receipt.bookID, !sources.isEmpty else { continue }
+            let snapshot = receipt.reimbursementAllocationSnapshot
+            let keep = snapshot?.current.remainderPolicy == .keepPending
+            guard keep || sources.allSatisfy({ $0.reimbursementSettled == true }) else { continue }
+            let priorIDs = Set(snapshot?.priorReceiptIDs ?? [])
+            let prior = entries.filter { priorIDs.contains($0.id) }
+            // Prior receipts consume only their own principal. A pending receipt
+            // cannot produce a shortfall expense for money still to be collected.
+            guard receipt.amountMinor > 0 else { return false }
+            var total: Int64 = 0
+            for source in sources {
+                var left = LedgerReimbursementDisplayOptions.eligible(source, entries: entries)
+                for earlier in prior { left -= min(left, earlier.claimAmount(for: source.id)) }
+                let applied = keep ? min(left, receipt.claimAmount(for: source.id)) : left
+                let next = total.addingReportingOverflow(applied)
+                guard applied >= 0, !next.overflow else { return false }
+                total = next.partialValue
             }
-            let delta = Decimal(receipt.amountMinor) - eligible
-            guard abs(delta) <= Decimal(Int64.max) else { continue }
+            let delta = receipt.amountMinor - total
             if delta == 0 {
                 entries.removeAll { $0.reimbursementAdjustmentReceiptID == receipt.id }
                 continue
@@ -1996,7 +2011,7 @@ public enum LedgerScreenshotRowStatus {
             let existing = entries.first { $0.reimbursementAdjustmentReceiptID == receipt.id }
             var adjustment = existing ?? LedgerEntry(date: receipt.date, kind: kind, amountMinor: 0, category: category.name, note: "", bookID: receiptBookID)
             adjustment.kind = kind
-            adjustment.amountMinor = NSDecimalNumber(decimal: abs(delta)).int64Value
+            adjustment.amountMinor = abs(delta)
             adjustment.date = (underpaid && single ? source.date : receipt.date).addingTimeInterval(1)
             adjustment.accountID = underpaid && single ? source.accountID : receipt.accountID
             let postingSource = underpaid && single ? source : receipt
@@ -2009,6 +2024,7 @@ public enum LedgerScreenshotRowStatus {
             if let index = entries.firstIndex(where: { $0.id == adjustment.id }) { entries[index] = adjustment }
             else { entries.append(adjustment) }
         }
+        return true
     }
 
     // A cross-book move still requires its verified two-cash-source shape.
@@ -2019,20 +2035,27 @@ public enum LedgerScreenshotRowStatus {
         return first == second ? lhs.id.uuidString < rhs.id.uuidString : first < second
     }
 
-    private static func reimbursementAllocations(amount: Int64, sources: [LedgerEntry],
-                                                  eligible: (LedgerEntry) -> Int64) -> [String: Int64] {
-        var remaining = amount
-        var allocations: [String: Int64] = [:]
-        for (index, source) in sources.enumerated() {
-            let share = index == sources.count - 1 ? remaining : min(remaining, eligible(source))
-            allocations[source.id.uuidString] = share
-            remaining -= share
+    private func allocationPlan(sources: [LedgerEntry], amount: Int64, policy: BatchReimbursementAllocationPolicy,
+                                editing receipt: LedgerEntry? = nil) -> ReimbursementAllocation? {
+        var inputs = [ReimbursementAllocation.Input]()
+        for source in sources {
+            guard let second = Int64(exactly: source.date.timeIntervalSince1970.rounded(.down)) else { return nil }
+            var eligible = remainingReimbursementMinor(for: source.id)
+            if let receipt {
+                eligible = LedgerReimbursementDisplayOptions.eligible(source, entries: entries)
+                for other in entries where other.id != receipt.id && other.isClaimIncome(for: source.id) {
+                    guard receipt.reimbursementAllocationSnapshot?.priorReceiptIDs.contains(other.id) == true else { return nil }
+                    eligible -= min(eligible, other.claimAmount(for: source.id))
+                }
+            }
+            inputs.append(.init(id: source.id, second: second, eligible: eligible))
         }
-        return allocations
+        return ReimbursementAllocation(inputs, amount: amount, policy: policy)
     }
 
     func validatedGroupedClaim(_ receipt: LedgerEntry, in document: LedgerDocument, forBookMove: Bool) -> (sources: [LedgerEntry], difference: LedgerEntry?)? {
         guard receipt.isGroupedReimbursementReceipt, let bookID = receipt.bookID,
+              receipt.reimbursementAllocationSnapshot?.matches(receipt) != false,
               let batchID = receipt.reimbursementBatchID,
               let allocations = receipt.reimbursementAllocations, allocations.count >= 2,
               !forBookMove || allocations.count == 2, receipt.claimSourceIDs.count == allocations.count,
@@ -2049,7 +2072,7 @@ public enum LedgerScreenshotRowStatus {
             row.bookID == bookID && row.currencyCode == "CNY" && row.originalAmountMinor == nil && row.exchangeRate == nil &&
             row.relatedLoanAccountID == nil && row.fromAccountID == nil && row.toAccountID == nil &&
             row.feeMinor == 0 && row.feeAccountID == nil && row.discountMinor == 0 && row.discountAccountID == nil &&
-            row.splitLines.isEmpty && row.tagIDs.isEmpty && row.attachmentPaths.isEmpty &&
+            !row.isSplitGroupMember && row.tagIDs.isEmpty && row.attachmentPaths.isEmpty &&
             !row.excludeFromBudget && !row.excludeFromIncomeExpense &&
             validEndpoint(row.accountID)
         }
@@ -2090,16 +2113,18 @@ public enum LedgerScreenshotRowStatus {
         guard let closure = validatedGroupedClaim(receipt, in: storedDocument, forBookMove: false) else { return "这笔报销入账含尚未支持的关联，暂不能修改。" }
         guard let amount = Money.parseMinorUnits(amountText), amount > 0 else { return "报销金额必须大于 0，最多输入两位小数。" }
         guard date.timeIntervalSince1970.isFinite else { return "报销日期无效。" }
-        if let accountID, !accounts.contains(where: {
-            $0.id == accountID && $0.kind != .loan && $0.currencyCode == "CNY" &&
-                (accountID == receipt.accountID || (!$0.isArchived && $0.selectableForRecords != false))
-        }) { return "请选择有效的人民币报销到账账户。" }
+        if let accountID, !reimbursementReceiptAccounts.contains(where: { $0.id == accountID }) { return "请选择有效的人民币报销到账账户。" }
         return saveReimbursementReceipt(receipt, sources: closure.sources, amount: amount, accountID: accountID, date: date, note: note)
     }
 
     func saveReimbursementReceipt(_ receipt: LedgerEntry, sources: [LedgerEntry], amount: Int64,
-                                          accountID: UUID?, date: Date, note: String) -> String? {
-        guard let bookID = receipt.bookID else { return "找不到凭证所属账本。" }
+                                  accountID: UUID?, date: Date, note: String,
+                                  expectedSelection: ReimbursementSelection? = nil) -> String? {
+        guard let bookID = receipt.bookID, activeBook?.isArchived == false,
+              date <= Date(), sources.allSatisfy({ $0.date <= date }) else { return "报销时间必须在原支出时间至当前时间之间。" }
+        guard let selection = captureReimbursementSelection(expenseIDs: receipt.claimSourceIDs, completed: true),
+              expectedSelection == nil || expectedSelection == selection,
+              selection.rows.contains(receipt) else { return "报销凭证已变化，请刷新预览。" }
         if receipt.amountMinor == amount && receipt.accountID == accountID && receipt.date == date && receipt.note == note {
             return confirmCurrentLedgerRevision()
         }
@@ -2111,16 +2136,31 @@ public enum LedgerScreenshotRowStatus {
         guard let index = rows.firstIndex(where: { $0.id == receipt.id }) else { return "找不到这笔报销入账。" }
         rows[index].amountMinor = amount; rows[index].accountID = accountID
         rows[index].date = date; rows[index].note = note; rows[index].updatedAt = Date()
-        if refreshDifference {
-            if receipt.isGroupedReimbursementReceipt {
-                rows[index].reimbursementAllocations = Self.reimbursementAllocations(amount: amount, sources: sources) {
-                    LedgerReimbursementDisplayOptions.eligible($0, entries: rows)
-                }
+        let original = receipt.reimbursementAllocationSnapshot
+        var revised: ReimbursementAllocation?
+        if receipt.amountMinor != amount {
+            guard let plan = allocationPlan(sources: sources, amount: amount, policy: original?.policy ?? .init(), editing: receipt) else {
+                return "无法还原凭证额度，请先撤销后续收款。"
             }
-            Self.refreshReplicaReimbursementAdjustments(for: receipt.claimSourceIDs, entries: &rows, categories: &bookCategories)
+            if receipt.isGroupedReimbursementReceipt { rows[index].reimbursementAllocations = plan.cash }
+            revised = plan
+        }
+        if revised != nil, original?.current.remainderPolicy == .keepPending, let source = receipt.sourceExpenseID {
+            Self.refreshReimbursement(for: source, in: &rows, preserveClosed: false)
+        }
+        if refreshDifference {
+            guard Self.refreshReplicaReimbursementAdjustments(for: receipt.claimSourceIDs, entries: &rows, categories: &bookCategories) else {
+                return "报销差额超出范围。"
+            }
+        }
+        if let revised, let receiptIndex = rows.firstIndex(where: { $0.id == receipt.id }) {
+            let adjustment = rows.first { $0.reimbursementAdjustmentReceiptID == receipt.id }
+            rows[receiptIndex].reimbursementAllocationSnapshot = .init(plan: revised,
+                remainder: original?.current.remainderPolicy ?? .closeRemainder,
+                adjustmentID: adjustment?.id, priorReceiptIDs: original?.priorReceiptIDs ?? [], replacing: original)
         }
         return commitReimbursementRows(rows, for: bookID, addingCategories: bookCategories.dropFirst(categories.count),
-                                       failurePrefix: "保存报销入账失败")
+                                       failurePrefix: "保存报销入账失败", selection: selection)
     }
 
     // BD runtime: the receipt's top-level Edit is disabled, but its date,
@@ -2135,16 +2175,23 @@ public enum LedgerScreenshotRowStatus {
             return updateReimbursementReceipt(receipt, confirming: expectedSelection, amountText: amountText,
                                               accountID: accountID, date: date, note: note)
         }
+        if let snapshot = receipt.reimbursementAllocationSnapshot,
+           (!snapshot.priorReceiptIDs.isEmpty || snapshot.current.remainderPolicy == .keepPending ||
+            entries.contains(where: { $0.isSplitGroupMember && receipt.claimSourceIDs.contains($0.id) })),
+           let selection = captureReimbursementSelection(expenseIDs: receipt.claimSourceIDs, completed: true) {
+            return updateReimbursementReceipt(receipt, confirming: selection, amountText: amountText,
+                                              accountID: accountID, date: date, note: note)
+        }
         if receipt.isGroupedReimbursementReceipt {
             return updateReplicaGroupedReimbursementReceipt(receipt, amountText: amountText, accountID: accountID, date: date, note: note)
         }
         guard receipt.isSingleSourceReimbursementReceipt, receipt.currencyCode == "CNY", receipt.originalAmountMinor == nil,
-              receipt.relatedLoanAccountID == nil, receipt.splitLines.isEmpty, receipt.tagIDs.isEmpty,
+              receipt.relatedLoanAccountID == nil, !receipt.isSplitGroupMember, receipt.tagIDs.isEmpty,
               receipt.feeMinor == 0, receipt.discountMinor == 0,
               let sourceID = receipt.sourceExpenseID,
               let source = entries.first(where: { $0.id == sourceID && $0.kind == .expense && $0.bookID == activeBookID }),
               source.isReimbursable, source.reimbursementSettled == true, source.reimbursementStatus == .completed,
-              source.currencyCode == "CNY", source.originalAmountMinor == nil, source.splitLines.isEmpty,
+              source.currencyCode == "CNY", source.originalAmountMinor == nil,
               source.relatedLoanAccountID == nil, source.reimbursementBatchID == nil, source.reimbursementAllocations == nil,
               source.feeMinor == 0, source.discountMinor == 0,
               entries.filter({ $0.isClaimIncome(for: sourceID) }).map(\.id) == [receiptID],
@@ -2155,22 +2202,11 @@ public enum LedgerScreenshotRowStatus {
         guard let amount = Money.parseMinorUnits(amountText), amount > 0 else { return "报销金额必须大于 0，最多输入两位小数。" }
         guard date.timeIntervalSince1970.isFinite else { return "报销日期无效。" }
         if let accountID {
-            guard let account = accounts.first(where: { $0.id == accountID }), account.currencyCode == "CNY", account.kind != .loan,
-                  accountID == receipt.accountID || (!account.isArchived && account.selectableForRecords != false) else {
+            guard reimbursementReceiptAccounts.contains(where: { $0.id == accountID }) else {
                 return "请选择有效的人民币报销到账账户。"
             }
         }
-        if receipt.amountMinor == amount && receipt.accountID == accountID && receipt.date == date && receipt.note == note {
-            return confirmCurrentLedgerRevision()
-        }
-        var rows = storedDocument.entries.filter { $0.bookID == activeBookID }
-        var bookCategories = categories
-        guard let index = rows.firstIndex(where: { $0.id == receiptID }) else { return "找不到这笔报销入账。" }
-        rows[index].amountMinor = amount; rows[index].accountID = accountID
-        rows[index].date = date; rows[index].note = note; rows[index].updatedAt = Date()
-        Self.refreshReplicaReimbursementAdjustments(for: [sourceID], entries: &rows, categories: &bookCategories)
-        return commitReimbursementRows(rows, for: activeBookID, addingCategories: bookCategories.dropFirst(categories.count),
-                                       failurePrefix: "保存报销入账失败")
+        return saveReimbursementReceipt(receipt, sources: [source], amount: amount, accountID: accountID, date: date, note: note)
     }
 
     public var reimbursementReceiptAccounts: [LedgerAccount] {
@@ -2182,15 +2218,21 @@ public enum LedgerScreenshotRowStatus {
         guard activeBook?.isArchived == false, selection.completed,
               selection == captureReimbursementSelection(expenseIDs: receipt.claimSourceIDs, completed: true),
               receipt.isReimbursementReceipt, receipt.currencyCode == "CNY", receipt.originalAmountMinor == nil,
-              receipt.relatedLoanAccountID == nil, receipt.splitLines.isEmpty,
+              receipt.relatedLoanAccountID == nil, !receipt.isSplitGroupMember,
               receipt.feeMinor == 0, receipt.discountMinor == 0,
               receipt.reimbursementAllocations?.count == receipt.claimSourceIDs.count || receipt.isSingleSourceReimbursementReceipt
         else { return "报销凭证或关联账单已变化，请重新打开后核对。" }
         let sources = entries.filter { receipt.claimSourceIDs.contains($0.id) }.sorted(by: Self.reimbursementSourceOrder)
         let relatedReceipts = entries.filter { !$0.claimSourceIDs.isDisjoint(with: receipt.claimSourceIDs) }
-        guard sources.count == receipt.claimSourceIDs.count, relatedReceipts.map(\.id) == [receipt.id],
-              sources.allSatisfy({ $0.kind == .expense && $0.isReimbursable && $0.isSettledReimbursement &&
-                  $0.reimbursementSettled == true && $0.reimbursementBatchID == receipt.reimbursementBatchID &&
+        let priorIDs = Set(receipt.reimbursementAllocationSnapshot?.priorReceiptIDs ?? [])
+        let keepsPending = receipt.reimbursementAllocationSnapshot?.current.remainderPolicy == .keepPending
+        guard sources.count == receipt.claimSourceIDs.count,
+              Set(relatedReceipts.map(\.id)) == priorIDs.union([receipt.id]),
+              relatedReceipts.count == priorIDs.count + 1,
+              receipt.reimbursementAllocationSnapshot?.matches(receipt) != false,
+              sources.allSatisfy({ $0.kind == .expense && $0.isReimbursable &&
+                  (keepsPending ? $0.reimbursementSettled != true : $0.isSettledReimbursement && $0.reimbursementSettled == true) &&
+                  $0.reimbursementBatchID == receipt.reimbursementBatchID &&
                   $0.bookID == receipt.bookID && !$0.isReimbursementAdjustment }),
               Set(entries.filter { $0.kind == .expense && receipt.reimbursementBatchID != nil &&
                   $0.reimbursementBatchID == receipt.reimbursementBatchID }.map(\.id)).isSubset(of: receipt.claimSourceIDs),
@@ -2205,7 +2247,8 @@ public enum LedgerScreenshotRowStatus {
         if let accountID, !reimbursementReceiptAccounts.contains(where: { $0.id == accountID }) {
             return "请选择可用的人民币收款账户。"
         }
-        return saveReimbursementReceipt(receipt, sources: sources, amount: amount, accountID: accountID, date: date, note: note)
+        return saveReimbursementReceipt(receipt, sources: sources, amount: amount, accountID: accountID, date: date,
+                                        note: note, expectedSelection: selection)
     }
 
     /// The mobile confirmation sheet binds the originating book and complete claim selection.
@@ -2248,8 +2291,9 @@ public enum LedgerScreenshotRowStatus {
               sourceExpense.reimbursementStatus == .pending || sourceExpense.reimbursementStatus == .partial else {
             return "这笔支出当前不在待报销状态。"
         }
-        if let expectedSelection, expectedSelection != captureReimbursementSelection(expenseIDs: [expenseID], completed: false) {
-            return "报销账单已变化，请重新打开后核对。"
+        guard let selection = captureReimbursementSelection(expenseIDs: [expenseID], completed: false),
+              expectedSelection == nil || expectedSelection == selection else {
+            return "报销规则或账单已变化，请刷新预览。"
         }
         let remainingMinor = remainingReimbursementMinor(for: expenseID)
         guard remainingMinor > 0 else { return "这笔支出没有剩余待报销金额。" }
@@ -2257,61 +2301,30 @@ public enum LedgerScreenshotRowStatus {
             return "报销金额必须大于 0，最多输入两位小数。"
         }
         if let accountID {
-            guard accounts.contains(where: { $0.id == accountID && !$0.isArchived && $0.currencyCode == "CNY" }) else { return "请选择有效的人民币报销到账账户。" }
+            guard reimbursementReceiptAccounts.contains(where: { $0.id == accountID }) else { return "请选择有效的人民币报销到账账户。" }
         } else if !splitsPendingRemainder { return "请选择有效的报销到账账户。" }
         let now = Date()
         guard date >= sourceExpense.date, date <= now else {
             return "报销日期必须在原支出日期至当前日期之间。"
         }
-        let reimbursedPart = min(amount, remainingMinor)
+        let keep = amount < remainingMinor && remainderPolicy == .keepPending
+        if keep && splitsPendingRemainder && (sourceExpense.currencyCode != "CNY" || sourceExpense.originalAmountMinor != nil) {
+            return "这笔账单包含外币，请先按原金额报销。"
+        }
+        guard let plan = allocationPlan(sources: [sourceExpense], amount: amount, policy: selection.policy) else {
+            return "无法分配报销金额，请核对待报余额。"
+        }
+        let settled = sourceExpense.reimbursementAmountMinor.addingReportingOverflow(keep ? amount : remainingMinor)
+        guard !settled.overflow else { return "报销合计超出范围。" }
         var updatedExpense = sourceExpense
-        updatedExpense.reimbursementAmountMinor += reimbursedPart
         updatedExpense.updatedAt = now
-        if amount >= remainingMinor {
-            updatedExpense.reimbursementStatus = .completed
-        } else if remainderPolicy == .closeRemainder {
-            updatedExpense.reimbursementStatus = .closed
-        } else {
-            updatedExpense.reimbursementStatus = .partial
-        }
-
-        // Stage 2 matches the original: completing part of a claim retains this
-        // identity and creates a separate pending expense. Existing legacy callers
-        // retain their pre-reconstruction partial-record semantics.
-        var pendingRemainder: LedgerEntry?
-        if splitsPendingRemainder && amount < remainingMinor && remainderPolicy == .keepPending {
-            guard sourceExpense.splitLines.isEmpty, sourceExpense.currencyCode == "CNY", sourceExpense.originalAmountMinor == nil else {
-                return "这笔账单包含外币或分账，请先按原金额报销。"
-            }
-            let difference = remainingMinor - amount
-            updatedExpense.amountMinor -= difference
-            // Both split amounts differ from the original typed amount. Keeping
-            // its search representation would make each persisted row invalid.
-            updatedExpense.priceSearchRepresentation = nil
-            updatedExpense.reimbursementStatus = .completed
-            var remainder = sourceExpense
-            remainder.id = UUID();remainder.amountMinor = difference
-            remainder.priceSearchRepresentation = nil
-            remainder.discountMinor = 0;remainder.discountAccountID = nil
-            remainder.feeMinor = 0;remainder.feeAccountID = nil
-            remainder.retainAccountPostings(Set(sourceExpense.retainedAccountPostingIDs ?? []))
-            remainder.reimbursementAmountMinor = 0;remainder.reimbursementStatus = .pending
-            remainder.reimbursementSettled = nil;remainder.reimbursementBatchID = nil
-            remainder.createdAt = now;remainder.updatedAt = now
-            pendingRemainder = remainder
-        }
-
-        if splitsPendingRemainder {
-            updatedExpense.reimbursementSettled = true
-            updatedExpense.reimbursementAmountMinor = sourceExpense.reimbursementAmountMinor + (pendingRemainder == nil ? remainingMinor : amount)
-            updatedExpense.reimbursementStatus = .completed
-        }
+        updatedExpense.reimbursementSettled = keep ? nil : true
+        updatedExpense.reimbursementStatus = keep ? .partial : .completed
+        updatedExpense.reimbursementAmountMinor = settled.partialValue
 
         let incomeCategory = reimbursementSystemCategory(kind: .income, bookID: activeBookID)
         let categoryIsNew = !categories.contains(where: { $0.id == incomeCategory.id })
-        let overageMinor = max(0, amount - remainingMinor)
-        var note = suppliedNote ?? "报销：\(sourceExpense.category)"
-        if overageMinor > 0 && !splitsPendingRemainder { note += "（登记时超额 \(Money.display(overageMinor))）" }
+        let note = suppliedNote ?? "报销：\(sourceExpense.category)"
         var income = LedgerEntry(
             date: date,
             kind: .income,
@@ -2332,17 +2345,21 @@ public enum LedgerScreenshotRowStatus {
         var rows = storedDocument.entries.filter { $0.bookID == activeBookID }
         guard let expenseIndex = rows.firstIndex(where: { $0.id == expenseID }) else { return "找不到当前账本中的原支出。" }
         rows[expenseIndex] = updatedExpense
-        if let pendingRemainder { rows.append(pendingRemainder) }
-        rows.append(income)
-        if splitsPendingRemainder && pendingRemainder == nil && amount != remainingMinor {
+        let prior = rows.filter { $0.isClaimIncome(for: expenseID) }.map(\.id)
+        var adjustmentID: UUID?
+        if !keep && amount != remainingMinor {
             let underpaid = amount < remainingMinor
             var adjustment = LedgerEntry(date: (underpaid ? sourceExpense.date : date).addingTimeInterval(1), kind: underpaid ? .expense : .income, amountMinor: underpaid ? remainingMinor - amount : amount - remainingMinor, accountID: underpaid ? sourceExpense.accountID : accountID, category: underpaid ? sourceExpense.category : incomeCategory.name, note: suppliedNote.flatMap { $0.isEmpty ? nil : $0 } ?? sourceExpense.note, bookID: activeBookID, categoryID: underpaid ? sourceExpense.categoryID : incomeCategory.id, createdAt: now, updatedAt: now)
             adjustment.reimbursementAdjustmentReceiptID = income.id
+            adjustmentID = adjustment.id
             rows.append(adjustment)
         }
+        income.reimbursementAllocationSnapshot = .init(plan: plan, remainder: keep ? .keepPending : .closeRemainder,
+                                                      adjustmentID: adjustmentID, priorReceiptIDs: prior)
+        rows.append(income)
         let newCategories = categoryIsNew ? [incomeCategory] : []
         return commitReimbursementRows(rows, for: activeBookID, addingCategories: newCategories[...],
-                                       failurePrefix: "保存报销失败")
+                                       failurePrefix: "保存报销失败", selection: selection)
     }
 
     public struct ReimbursementSelection: Equatable {
@@ -2350,6 +2367,8 @@ public enum LedgerScreenshotRowStatus {
         public let expenseIDs: Set<UUID>
         public let completed: Bool
         public let pendingTotalMinor: Int64?
+        public let policy: BatchReimbursementAllocationPolicy
+        fileprivate let preferenceRevision: Data?
         fileprivate let rows: [LedgerEntry]
     }
 
@@ -2357,7 +2376,22 @@ public enum LedgerScreenshotRowStatus {
         public let source: LedgerEntry
         public let eligibleMinor: Int64
         public let receivedMinor: Int64
+        public let selfPaidMinor: Int64
+        public let overageMinor: Int64
+        public let policy: BatchReimbursementAllocationPolicy
         public var id: UUID { source.id }
+
+        public func comparisonText(original receipt: LedgerEntry?) -> String {
+            func summary(_ received: Int64, _ paid: Int64, _ excess: Int64) -> String {
+                "实收 " + Money.display(received) + (excess > 0 ? " · 超额 " + Money.display(excess) : " · 自付 " + Money.display(paid))
+            }
+            let result = summary(receivedMinor, selfPaidMinor, overageMinor)
+            guard let receipt else { return result }
+            let old = receipt.claimAmount(for: id)
+            let original = receipt.reimbursementAllocationSnapshot?.lines.first { $0.sourceID == id }?.eligibleMinor ?? eligibleMinor
+            let selfPaid = receipt.reimbursementAllocationSnapshot?.current.remainderPolicy == .keepPending ? 0 : max(0, original - old)
+            return summary(old, selfPaid, max(0, old - original)) + " → " + result
+        }
     }
 
     func pendingReimbursementAmounts(_ sources: [LedgerEntry]) -> (total: Int64, byID: [UUID: Int64])? {
@@ -2372,19 +2406,39 @@ public enum LedgerScreenshotRowStatus {
         return (total, byID)
     }
 
-    public func previewReimbursementAllocations(selection: ReimbursementSelection,
-                                                 amountText: String) -> [ReimbursementAllocationPreview]? {
-        guard !selection.completed, selection.bookID == activeBookID,
+    public func previewReimbursementAllocations(selection: ReimbursementSelection, amountText: String,
+                                                 editing receipt: LedgerEntry? = nil,
+                                                 remainderPolicy: ReimbursementRemainderPolicy = .closeRemainder)
+        -> [ReimbursementAllocationPreview]? {
+        guard selection.completed == (receipt != nil),
+              selection == captureReimbursementSelection(expenseIDs: selection.expenseIDs, completed: selection.completed),
               let amount = Money.parseMinorUnits(amountText), amount > 0 else { return nil }
         let sources = entries.filter { selection.expenseIDs.contains($0.id) }.sorted(by: Self.reimbursementSourceOrder)
-        guard sources.count == selection.expenseIDs.count,
-              sources.allSatisfy({ $0.bookID == activeBookID && $0.currencyCode == "CNY" && $0.originalAmountMinor == nil &&
-                  [.pending, .partial].contains($0.reimbursementStatus) }),
-              let eligible = pendingReimbursementAmounts(sources) else { return nil }
-        let shares = Self.reimbursementAllocations(amount: amount, sources: sources) { eligible.byID[$0.id] ?? 0 }
-        return sources.map { source in
-            ReimbursementAllocationPreview(source: source, eligibleMinor: eligible.byID[source.id] ?? 0,
-                                          receivedMinor: shares[source.id.uuidString] ?? 0)
+        guard sources.count == selection.expenseIDs.count else { return nil }
+        let policy: BatchReimbursementAllocationPolicy
+        let lines: [LedgerReimbursementAllocationSnapshot.Line]
+        if let receipt {
+            guard receipt.claimSourceIDs == selection.expenseIDs, selection.rows.contains(receipt) else { return nil }
+            policy = receipt.reimbursementAllocationSnapshot?.policy ?? .init()
+            if amount == receipt.amountMinor, let original = receipt.reimbursementAllocationSnapshot {
+                lines = original.lines
+            } else {
+                guard let plan = allocationPlan(sources: sources, amount: amount, policy: policy, editing: receipt) else { return nil }
+                lines = plan.lines
+            }
+        } else {
+            policy = selection.policy
+            guard sources.allSatisfy({ $0.currencyCode == "CNY" && $0.originalAmountMinor == nil }),
+                  let plan = allocationPlan(sources: sources, amount: amount, policy: policy) else { return nil }
+            lines = plan.lines
+        }
+        let keep = sources.count == 1 && (receipt?.reimbursementAllocationSnapshot?.current.remainderPolicy ?? remainderPolicy) == .keepPending
+        let byID = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
+        return lines.compactMap { line in
+            guard let source = byID[line.sourceID] else { return nil }
+            return ReimbursementAllocationPreview(source: source, eligibleMinor: line.eligibleMinor,
+                receivedMinor: line.receivedMinor, selfPaidMinor: keep ? 0 : line.eligibleMinor - line.principalMinor,
+                overageMinor: line.overageMinor, policy: policy)
         }
     }
 
@@ -2406,42 +2460,62 @@ public enum LedgerScreenshotRowStatus {
         guard storageUsable, activeBook?.isArchived == false, let bookID = activeBookID, !expenseIDs.isEmpty else { return nil }
         let sources = entries.filter { expenseIDs.contains($0.id) && $0.bookID == bookID && $0.kind == .expense && $0.isReimbursable }
         guard sources.allSatisfy({ !$0.isInstallmentOwned && !$0.isRecurringOwned }), sources.count == expenseIDs.count, sources.allSatisfy({
-            completed ? $0.isSettledReimbursement : [.pending, .partial].contains($0.reimbursementStatus)
+            completed ? ($0.isSettledReimbursement || $0.reimbursementStatus == .partial) : [.pending, .partial].contains($0.reimbursementStatus)
         }) else { return nil }
+        guard Set(sources.map(\.id)) == expenseIDs else { return nil }
         let batches = completed ? Set(sources.compactMap(\.reimbursementBatchID)) : []
         let memberIDs = expenseIDs.union(entries.filter {
             $0.kind == .expense && $0.reimbursementBatchID.map(batches.contains) == true
         }.map(\.id))
         let receipts = Set(entries.filter { $0.kind == .income && !$0.claimSourceIDs.isDisjoint(with: memberIDs) }.map(\.id))
+        guard !completed || !receipts.isEmpty else { return nil }
         let related = entries.filter {
             memberIDs.contains($0.id) || receipts.contains($0.id)
                 || $0.reimbursementAdjustmentReceiptID.map(receipts.contains) == true
                 || ($0.kind == .refund && $0.sourceExpenseID.map(memberIDs.contains) == true)
         }.sorted { $0.id.uuidString < $1.id.uuidString }
         let total = completed ? nil : pendingReimbursementAmounts(sources)?.total
-        return ReimbursementSelection(bookID: bookID, expenseIDs: expenseIDs, completed: completed, pendingTotalMinor: total, rows: related)
+        guard completed || (total != nil && sources.allSatisfy({ remainingReimbursementMinor(for: $0.id) > 0 })) else { return nil }
+        let policy: BatchReimbursementAllocationPolicy
+        var revision: Data?
+        do {
+            if let scoped = preferences as? LedgerFilePreferences {
+                guard scoped.sharesDirectory(with: fileURL) else { return nil }
+                (policy, revision) = try scoped.checkedAllocationPreference()
+            } else {
+                let data = preferences.data(forKey: LedgerLocalPreferenceSnapshot.recordPreferencesKey)
+                let values = try data.map { try JSONDecoder().decode(LedgerLocalPreferenceSnapshot.RecordValues.self, from: $0) } ?? .init()
+                try LedgerLocalPreferenceSnapshot.validate(values)
+                policy = values.batchReimbursementAllocationPolicy
+            }
+        } catch { return nil }
+        return ReimbursementSelection(bookID: bookID, expenseIDs: expenseIDs, completed: completed,
+                                      pendingTotalMinor: total, policy: policy, preferenceRevision: revision, rows: related)
     }
 
     public func applyReplicaBatchReimbursement(expenseIDs: Set<UUID>, accountID: UUID?, date: Date, amountText: String? = nil, remainderPolicy: ReimbursementRemainderPolicy = .closeRemainder, expectedSelection: ReimbursementSelection? = nil) -> String? {
         guard storageUsable, let activeBookID, !expenseIDs.isEmpty else { return "请选择待报销账单。" }
-        if let expectedSelection, expectedSelection != captureReimbursementSelection(expenseIDs: expenseIDs, completed: false) {
-            return "所选报销账单已变化，请重新核对后提交。"
+        guard let selection = captureReimbursementSelection(expenseIDs: expenseIDs, completed: false),
+              expectedSelection == nil || selection == expectedSelection else {
+            return "报销规则或账单已变化，或合计超出范围，请刷新预览。"
         }
         // Ledger dates are persisted at whole-second precision. Sort using the
         // same precision before and after a reload so allocations remain stable.
         let sources = entries.filter { expenseIDs.contains($0.id) }.sorted(by: Self.reimbursementSourceOrder)
         guard sources.allSatisfy({ !$0.isInstallmentOwned && !$0.isRecurringOwned }), sources.count == expenseIDs.count, sources.allSatisfy({ $0.kind == .expense && $0.isReimbursable && $0.bookID == activeBookID && [.pending, .partial].contains($0.reimbursementStatus) && remainingReimbursementMinor(for: $0.id) > 0 }) else { return "部分账单已不在待报销状态。" }
         guard sources.allSatisfy({ $0.currencyCode == "CNY" && $0.originalAmountMinor == nil }) else { return "请先分别处理外币账单。" }
-        if let accountID, !selectableAccounts(for: accountID).contains(where: { $0.id == accountID && !$0.isArchived && $0.currencyCode == "CNY" }) { return "请选择有效的人民币报销到账账户。" }
+        if let accountID, !reimbursementReceiptAccounts.contains(where: { $0.id == accountID }) { return "请选择有效的人民币报销到账账户。" }
         guard date <= Date(), sources.allSatisfy({ $0.date <= date }) else { return "报销时间必须在原支出时间至当前时间之间。" }
         guard let (total, eligible) = pendingReimbursementAmounts(sources) else { return "报销合计超出范围。" }
         guard let amount = amountText.map(Money.parseMinorUnits) ?? total, amount > 0 else { return "报销金额必须大于0，最多输入两位小数。" }
         if sources.count == 1 {
-            return applyReimbursement(expenseID: sources[0].id, amountText: Money.inputString(amount), date: date, accountID: accountID, remainderPolicy: remainderPolicy, note: "", splitsPendingRemainder: true)
+            return applyReimbursement(expenseID: sources[0].id, amountText: Money.inputString(amount), date: date, accountID: accountID, remainderPolicy: remainderPolicy, note: "", splitsPendingRemainder: true, expectedSelection: selection)
         }
         // Allocations identify every source, including members with no cash allocation.
         // Settlement totals are independent from the aggregate actual receipt.
-        let allocations = Self.reimbursementAllocations(amount: amount, sources: sources) { eligible[$0.id] ?? 0 }
+        guard let plan = allocationPlan(sources: sources, amount: amount, policy: selection.policy) else {
+            return "报销分摊失败，请核对待报余额。"
+        }
         var rows = storedDocument.entries.filter { $0.bookID == activeBookID }
         var newCategories: [LedgerCategory] = []
         let batchID = UUID(), now = Date()
@@ -2449,33 +2523,41 @@ public enum LedgerScreenshotRowStatus {
         for index in rows.indices where expenseIDs.contains(rows[index].id) {
             guard let source = sources.first(where: { $0.id == rows[index].id }),
                   let remaining = eligible[source.id] else { return "部分账单已不在待报销状态。" }
-            rows[index].reimbursementAmountMinor = source.reimbursementAmountMinor + remaining
+            let settled = source.reimbursementAmountMinor.addingReportingOverflow(remaining)
+            guard !settled.overflow else { return "报销合计超出范围。" }
+            rows[index].reimbursementAmountMinor = settled.partialValue
             rows[index].reimbursementSettled = true
             rows[index].reimbursementStatus = .completed
             rows[index].reimbursementBatchID = batchID
             rows[index].updatedAt = now
         }
         var receipt = LedgerEntry(date: date, kind: .income, amountMinor: amount, accountID: accountID, sourceExpenseID: sources[0].id, category: category.name, note: "", bookID: activeBookID, categoryID: category.id, createdAt: now, updatedAt: now)
-        receipt.reimbursementBatchID = batchID;receipt.reimbursementAllocations = allocations
-        rows.append(receipt)
+        receipt.reimbursementBatchID = batchID
+        receipt.reimbursementAllocations = plan.cash
+        let prior = rows.filter { !$0.claimSourceIDs.isDisjoint(with: expenseIDs) }.map(\.id)
+        var adjustmentID: UUID?
         if !categories.contains(where: { $0.id == category.id }) { newCategories.append(category) }
         if amount != total {
             let underpaid = amount < total
             let adjustmentCategory = underpaid ? reimbursementSystemCategory(kind: .expense, bookID: activeBookID) : category
             var adjustment = LedgerEntry(date: date.addingTimeInterval(1), kind: underpaid ? .expense : .income, amountMinor: underpaid ? total - amount : amount - total, accountID: accountID, category: adjustmentCategory.name, note: "", bookID: activeBookID, categoryID: adjustmentCategory.id, createdAt: now, updatedAt: now)
             adjustment.reimbursementAdjustmentReceiptID = receipt.id
+            adjustmentID = adjustment.id
             rows.append(adjustment)
             if !categories.contains(where: { $0.id == adjustmentCategory.id }),
                !newCategories.contains(where: { $0.id == adjustmentCategory.id }) {
                 newCategories.append(adjustmentCategory)
             }
         }
+        receipt.reimbursementAllocationSnapshot = .init(plan: plan, remainder: .closeRemainder,
+                                                       adjustmentID: adjustmentID, priorReceiptIDs: prior)
+        rows.append(receipt)
         return commitReimbursementRows(rows, for: activeBookID, addingCategories: newCategories[...],
-                                       failurePrefix: "保存报销失败")
+                                       failurePrefix: "保存报销失败", selection: selection)
     }
 
     public func cancelReplicaReimbursement(expenseIDs: Set<UUID>, expectedSelection: ReimbursementSelection? = nil) -> String? {
-        guard storageUsable, let activeBookID, !expenseIDs.isEmpty else { return "请选择已报销账单。" }
+        guard storageUsable, activeBook?.isArchived == false, let activeBookID, !expenseIDs.isEmpty else { return "请选择已报销账单。" }
         if let expectedSelection, expectedSelection != captureReimbursementSelection(expenseIDs: expenseIDs, completed: true) {
             return "所选报销账单已变化，请重新核对后提交。"
         }
@@ -2490,7 +2572,18 @@ public enum LedgerScreenshotRowStatus {
         }
         let affected = Set(members.map(\.id))
         guard affected.count == members.count else { return "发现重号的关联报销账单，无法取消报销。" }
-        let receipts = Set(rows.filter { $0.kind == .income && !$0.claimSourceIDs.isDisjoint(with: affected) }.map(\.id))
+        let linked = rows.filter { $0.kind == .income && !$0.claimSourceIDs.isDisjoint(with: affected) }
+        let priorIDs = Set(linked.flatMap { $0.reimbursementAllocationSnapshot?.priorReceiptIDs ?? [] })
+        let latest = linked.filter { !priorIDs.contains($0.id) }
+        // Exactly one final receipt per source. Never delete an unrelated earlier receipt.
+        let resolvedIDs = latest.flatMap { $0.claimSourceIDs }
+        guard resolvedIDs.count == affected.count, Set(resolvedIDs) == affected else {
+            return "无法唯一定位本次收款，请检查关联凭证。"
+        }
+        let receipts = Set(latest.map(\.id))
+        guard !rows.contains(where: { !receipts.isDisjoint(with: $0.reimbursementAllocationSnapshot?.priorReceiptIDs ?? []) }) else {
+            return "请先撤销有关联的后续报销凭证。"
+        }
         rows.removeAll { receipts.contains($0.id) || $0.reimbursementAdjustmentReceiptID.map(receipts.contains) == true }
         for id in affected {
             if let index = rows.firstIndex(where: { $0.id == id && $0.kind == .expense }) {
@@ -2499,20 +2592,25 @@ public enum LedgerScreenshotRowStatus {
             }
             Self.refreshReimbursement(for: id, in: &rows, preserveClosed: false)
         }
-        return commitReimbursementRows(rows, for: activeBookID, failurePrefix: "取消报销失败",
+        return commitReimbursementRows(rows, for: activeBookID, failurePrefix: "取消报销失败", selection: expectedSelection,
                                        balanceError: "取消报销后的账户余额超出范围。")
     }
 
     func commitReimbursementRows(_ rows: [LedgerEntry], for bookID: UUID,
                                          addingCategories: ArraySlice<LedgerCategory> = [],
                                          failurePrefix: String,
+                                         selection: ReimbursementSelection? = nil,
                                          balanceError: String = "报销后的账户余额超出可保存范围，或账户币种不匹配。") -> String? {
         var document = storedDocument
         replaceRecordRows(rows, for: bookID, in: &document)
         document.categories.append(contentsOf: addingCategories)
         guard accountDocumentFitsAssetTotals(document) else { return balanceError }
         do {
-            try commitRecordDocument(document, bookID: bookID)
+            try commitRecordDocument(document, bookID: bookID) {
+                if let selection, let scoped = preferences as? LedgerFilePreferences {
+                    try scoped.verifyRevisionTokenUnderDirectoryLock(selection.preferenceRevision)
+                }
+            }
             return nil
         } catch {
             return "\(failurePrefix)：\(error.localizedDescription)"
@@ -2565,7 +2663,9 @@ public enum LedgerScreenshotRowStatus {
         var categories = self.categories
         let count = categories.count
         Self.refreshReimbursement(for: source.id, in: &rows)
-        Self.refreshReplicaReimbursementAdjustments(for: [source.id], entries: &rows, categories: &categories)
+        guard Self.refreshReplicaReimbursementAdjustments(for: [source.id], entries: &rows, categories: &categories) else {
+            return "报销差额超出范围。"
+        }
         replaceRecordRows(rows, for: book.id, in: &document)
         document.categories.append(contentsOf: categories.dropFirst(count))
         normalizeEntryStorage(&document)
@@ -2590,7 +2690,9 @@ public enum LedgerScreenshotRowStatus {
         var bookCategories = document.categories.filter { $0.bookID == activeBookID }
         let storedCategoryCount = bookCategories.count
         Self.refreshReimbursement(for: expenseID, in: &rows)
-        Self.refreshReplicaReimbursementAdjustments(for: [expenseID], entries: &rows, categories: &bookCategories)
+        guard Self.refreshReplicaReimbursementAdjustments(for: [expenseID], entries: &rows, categories: &bookCategories) else {
+            return "报销差额超出范围。"
+        }
         replaceRecordRows(rows, for: activeBookID, in: &document)
         document.categories.append(contentsOf: bookCategories.dropFirst(storedCategoryCount))
         guard accountDocumentFitsAssetTotals(document) else { return "取消退款后的账户余额超出范围。" }
@@ -2856,14 +2958,7 @@ public enum LedgerScreenshotRowStatus {
                 if let paid = entry.foreignExpensePaidMinor {
                     return balance - (entry.accountID == accountID ? paid : 0)
                 }
-                let debitMinor: Int64
-                if entry.splitLines.isEmpty {
-                    debitMinor = entry.accountID == accountID ? movement : 0
-                } else {
-                    debitMinor = entry.splitLines
-                        .filter { $0.accountID == accountID }
-                        .reduce(Int64(0)) { $0 + $1.amountMinor }
-                }
+                let debitMinor = entry.accountID == accountID ? movement : 0
                 var result = balance - debitMinor
                 if entry.discountAccountID == accountID { result += entry.discountMinor }
                 return result
@@ -2963,7 +3058,7 @@ public enum LedgerScreenshotRowStatus {
         let accountIDs: [UUID?]
         switch entry.kind {
         case .expense, .income, .refund:
-            accountIDs = [entry.accountID, entry.discountAccountID] + entry.splitLines.map(\.accountID)
+            accountIDs = [entry.accountID, entry.discountAccountID]
         case .transfer:
             accountIDs = [entry.fromAccountID, entry.toAccountID, entry.feeAccountID, entry.discountAccountID]
         case .balanceAdjustment:
@@ -3034,7 +3129,7 @@ public enum LedgerScreenshotRowStatus {
             let linkedIDs = Set([
                 entry.accountID, entry.fromAccountID, entry.toAccountID,
                 entry.feeAccountID, entry.discountAccountID
-            ].compactMap { $0 } + entry.splitLines.compactMap(\.accountID))
+            ].compactMap { $0 } + splitMembers(of: entry).compactMap(\.accountID))
             accountsForDraft = storedDocument.accounts.filter { account in
                 guard account.bookID == activeBookID || account.sharedAcrossBooks == true ||
                       entry.retainsPosting(to: account.id) else { return false }
@@ -3047,6 +3142,13 @@ public enum LedgerScreenshotRowStatus {
         let preferred = defaultAccountID ?? ([EntryKind.expense, .income].contains(kind) ? retained : nil)
         let draft = EntryDraft(kind: kind, accounts: accountsForDraft, editing: entry, defaultAccountID: preferred,
                                requestedEditingID: entryID)
+        if let entry, entry.isSplitGroupMember {
+            let members = splitMembers(of: entry)
+            draft.splitSnapshot = members
+            let lines = members.map { EntrySplitDraft(id: $0.id, accountID: $0.accountID,
+                amountText: Money.inputString($0.amountMinor), discountText: Money.inputString($0.discountMinor)) }
+            _ = draft.applySplitPayment(lines, total: members.reduce(0) { $0 + $1.amountMinor })
+        }
         if let entry, let category = categories.first(where: {
             $0.id == entry.categoryID && $0.bookID == entry.bookID && $0.kind == entry.kind && $0.isOrdinaryEntryCategory
         }) {
@@ -3245,6 +3347,8 @@ public enum LedgerScreenshotRowStatus {
     /// companion settings and files are preserved. Archive templates and filters
     /// are checked before replacing any of their referenced financial records.
     public func replaceLocalLedger(with document: LedgerDocument) -> String? {
+        var document = document
+        document.requireAllocationSchema()
         guard allowsLocalReplacement, storageUsable, filterStorageUsable, templateStorageUsable,
               assetGroupOrderStorageUsable else { return "当前本地账本无法安全重置。" }
         guard let first = document.books.filter({ !$0.isArchived }).min(by: { $0.sortOrder < $1.sortOrder })
@@ -3290,6 +3394,14 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
+    public var batchReimbursementAllocationPolicy: BatchReimbursementAllocationPolicy {
+        recordPreferencesSnapshot.batchReimbursementAllocationPolicy
+    }
+
+    public func updateBatchReimbursementAllocationPolicy(_ policy: BatchReimbursementAllocationPolicy) -> String? {
+        updateRecordPreferences { $0.batchReimbursementAllocationPolicy = policy }
+    }
+
     public var showsRefundReceipts: Bool { recordPreferencesSnapshot.showsRefundReceipts ?? true }
     public var showsReimbursementReceipts: Bool { recordPreferencesSnapshot.showsReimbursementReceipts ?? true }
     public var pendingReimbursementAllDates: Bool { recordPreferencesSnapshot.pendingReimbursementAllDates ?? false }
@@ -3321,7 +3433,9 @@ public enum LedgerScreenshotRowStatus {
             var values = try preferences.data(forKey: key).map {
                 try JSONDecoder().decode(LedgerLocalPreferenceSnapshot.RecordValues.self, from: $0)
             } ?? .init()
+            try LedgerLocalPreferenceSnapshot.validate(values)
             edit(&values)
+            try LedgerLocalPreferenceSnapshot.validate(values)
             let bytes = try JSONEncoder().encode(values)
             guard preferences.set(bytes, forKey: key) else {
                 return preferences.lastErrorMessage ?? "本地设置保存失败。"
@@ -3396,7 +3510,7 @@ public enum LedgerScreenshotRowStatus {
     public func batchMoveRecords(entryIDs: Set<UUID>, to targetBookID: UUID) -> String? {
         guard storageUsable, let sourceBookID = activeBookID else { return "本地数据未能读取，当前不能移动账单。" }
         // Move only the selected records and their verified relationships in the persisted ledger.
-        var document = storedDocument
+        let document = storedDocument
         guard !entryIDs.isEmpty else { return "请先选择流水。" }
         let selected = document.entries.filter { entryIDs.contains($0.id) && $0.bookID == sourceBookID }
         guard selected.count == entryIDs.count,
@@ -3408,6 +3522,10 @@ public enum LedgerScreenshotRowStatus {
                 : "分期本金和利息暂不支持跨账本移动。"
         }
         if targetBookID == sourceBookID { return nil }
+        if selected.contains(where: \.isSplitGroupMember) {
+            if let error = splitSelectionError(entryIDs) { return error }
+            return moveSplitGroups(selected, to: targetBookID)
+        }
         guard selected.allSatisfy({ $0.foreignTransfer == nil }) else { return "跨币种转账暂不支持批量迁移账本。" }
         guard source.currencyCode == "CNY", target.currencyCode == "CNY" else { return "不同本位币账本的批量迁移暂未开放。" }
         // BA/BF/BH runtime: a selected settled expense carries its single receipt
@@ -3438,7 +3556,7 @@ public enum LedgerScreenshotRowStatus {
                   receipt.amountMinor > 0, receipt.currencyCode == "CNY", receipt.originalAmountMinor == nil,
                   receipt.accountID != nil, receipt.fromAccountID == nil, receipt.toAccountID == nil,
                   receipt.feeMinor == 0, receipt.feeAccountID == nil, receipt.discountMinor == 0, receipt.discountAccountID == nil,
-                  receipt.relatedLoanAccountID == nil, receipt.splitLines.isEmpty, receipt.tagIDs.isEmpty,
+                  receipt.relatedLoanAccountID == nil, !receipt.isSplitGroupMember, receipt.tagIDs.isEmpty,
                   !receipt.isReimbursable, receipt.reimbursementStatus == .none, receipt.reimbursementAmountMinor == 0,
                   receipt.reimbursementBatchID == nil, receipt.reimbursementAllocations == nil, !receipt.isReimbursementAdjustment,
                   !document.entries.contains(where: { $0.sourceExpenseID == receipt.id }) else { continue }
@@ -3457,7 +3575,7 @@ public enum LedgerScreenshotRowStatus {
                       difference.sourceExpenseID == nil, difference.relatedLoanAccountID == nil,
                       difference.fromAccountID == nil, difference.toAccountID == nil,
                       difference.feeMinor == 0, difference.feeAccountID == nil, difference.discountMinor == 0, difference.discountAccountID == nil,
-                      difference.splitLines.isEmpty, difference.tagIDs.isEmpty,
+                      !difference.isSplitGroupMember, difference.tagIDs.isEmpty,
                       !difference.isReimbursable, difference.reimbursementStatus == .none, difference.reimbursementAmountMinor == 0,
                       difference.reimbursementBatchID == nil, difference.reimbursementAllocations == nil,
                       !document.entries.contains(where: { $0.sourceExpenseID == difference.id || $0.isClaimIncome(for: difference.id) }) else { continue }
@@ -3476,14 +3594,14 @@ public enum LedgerScreenshotRowStatus {
                 !document.entries.contains { $0.sourceExpenseID == entry.id }
             let completedClaim = completedClaimReceipts[entry.id] != nil || groupedClaimSources.contains(entry.id)
             let unsettled = (entry.isReimbursable ? entry.kind == .expense && entry.reimbursementStatus == .pending && entry.reimbursementBatchID == nil && entry.reimbursementAllocations?.isEmpty != false && !document.entries.contains { $0.sourceExpenseID == entry.id } : entry.reimbursementStatus == .none) && entry.reimbursementAmountMinor == 0 && !document.entries.contains { ($0.sourceExpenseID == entry.id && $0.kind != .refund) || $0.isClaimIncome(for: entry.id) }
-            return [.expense, .income, .transfer].contains(entry.kind) && entry.amountMinor >= 0 && entry.discountMinor >= 0 && entry.discountMinor <= entry.amountMinor && entry.feeMinor >= 0 && entry.sourceExpenseID == nil && entry.relatedLoanAccountID == nil && !entry.isReimbursementAdjustment && entry.splitLines.isEmpty && (completedClaim || unsettled) && (plainCurrency || foreignOrdinary)
+            return [.expense, .income, .transfer].contains(entry.kind) && entry.amountMinor >= 0 && entry.discountMinor >= 0 && entry.discountMinor <= entry.amountMinor && entry.feeMinor >= 0 && entry.sourceExpenseID == nil && entry.relatedLoanAccountID == nil && !entry.isReimbursementAdjustment && !entry.isSplitGroupMember && (completedClaim || unsettled) && (plainCurrency || foreignOrdinary)
         }) else { return "当前关联报销、借贷、组合付款或货币组合暂不支持批量迁移。" }
         // AO/AQ runtime: selecting an expense carries its receipts and computed excess income.
         let expenseIDs = Set(selected.filter { $0.kind == .expense }.map(\.id))
         let refunds = document.entries.filter { $0.kind == .refund && $0.sourceExpenseID.map(expenseIDs.contains) == true }
         guard refunds.allSatisfy({ refund in
             refund.bookID == sourceBookID && refund.amountMinor > 0 && refund.currencyCode == "CNY" && refund.originalAmountMinor == nil &&
-            refund.relatedLoanAccountID == nil && refund.splitLines.isEmpty && refund.tagIDs.isEmpty &&
+            refund.relatedLoanAccountID == nil && !refund.isSplitGroupMember && refund.tagIDs.isEmpty &&
             refund.fromAccountID == nil && refund.toAccountID == nil && refund.feeMinor == 0 && refund.discountMinor == 0 &&
             !refund.isReimbursable && refund.reimbursementStatus == .none && refund.reimbursementAmountMinor == 0
         }) else { return "关联退款包含跨账本、外币或其他复杂字段，暂不能随原支出迁移。" }
@@ -3495,9 +3613,15 @@ public enum LedgerScreenshotRowStatus {
             }
         }
         let moving = selected + refunds + selected.compactMap { completedClaimReceipts[$0.id] } + selected.compactMap { completedClaimDifferences[$0.id] } + groupedClaimRelated.values.sorted { $0.id.uuidString < $1.id.uuidString }
+        return commitBookMove(moving, selected: selected, from: sourceBookID, to: targetBookID)
+    }
+
+    func commitBookMove(_ moving: [LedgerEntry], selected: [LedgerEntry], from sourceBookID: UUID,
+                        to targetBookID: UUID, categoryID: UUID? = nil) -> String? {
+        var document = storedDocument
         let movingIDs = Set(moving.map(\.id))
         if let error = crossBookEntryIdentityError(movingIDs, in: document) { return error }
-        let selectedTagIDs = Set(selected.flatMap(\.tagIDs))
+        let selectedTagIDs = Set(moving.flatMap(\.tagIDs))
         guard selectedTagIDs.allSatisfy({ id in document.tags.contains { $0.id == id && $0.isAvailable(in: sourceBookID) && $0.isArchived != true } }) else { return "账单的标签不存在、已归档或不属于可用范围。" }
         let selectedTags = document.tags.filter { selectedTagIDs.contains($0.id) }
         guard selectedTags.allSatisfy({ tag in !document.tags.contains { $0.id != tag.id && $0.name.localizedCaseInsensitiveCompare(tag.name) == .orderedSame } }) else { return "其他账本有同名但不同身份的标签，请先整理标签后再迁移。" }
@@ -3514,10 +3638,23 @@ public enum LedgerScreenshotRowStatus {
             return !touching.isEmpty && touching.allSatisfy { LedgerAccountValuation.nativeOrdinaryAmount($0, account: account) != nil }
         }) else { return "账单账户不存在、已归档或包含尚未支持的外币账户交易。" }
         var mapped: [UUID: LedgerCategory] = [:]
-        for entry in moving where entry.kind != .transfer {
+        let movingGroup = selected.contains(where: \.isSplitGroupMember)
+        for entry in moving where entry.kind != .transfer && !(movingGroup && entry.kind == .refund) {
             let sourceCategory = document.categories.first { $0.id == entry.categoryID && $0.bookID == sourceBookID && $0.kind == entry.kind }
                 ?? document.categories.first { $0.bookID == sourceBookID && $0.kind == entry.kind && $0.name == entry.category }
-            guard let sourceCategory else { return "所选账单的分类无法确认，请先补全分类。" }
+            guard let sourceCategory else {
+                return "所选账单的分类无法确认，请先补全分类。"
+            }
+            if movingGroup && (sourceCategory.isArchived || (sourceCategory.parentID != nil &&
+                !document.categories.contains(where: { $0.id == sourceCategory.parentID && $0.bookID == sourceBookID && !$0.isArchived }))) {
+                return "组合付款原分类已归档或上级分类不存在。"
+            }
+            if let categoryID, entry.isSplitGroupMember {
+                guard let destination = availableCategory(categoryID, kind: .expense, bookID: targetBookID, in: document.categories)
+                else { return "请选择目标账本的有效分类。" }
+                mapped[sourceCategory.id] = destination
+                continue
+            }
             if let parentID = sourceCategory.parentID {
                 guard !sourceCategory.isArchived, document.categories.contains(where: { $0.id == parentID && $0.bookID == sourceBookID && $0.kind == sourceCategory.kind && $0.parentID == nil && !$0.isArchived }) else { return "原二级分类的层级不完整或已归档，请先整理分类。" }
             }
@@ -3561,7 +3698,12 @@ public enum LedgerScreenshotRowStatus {
         let now = Date()
         for index in document.entries.indices where movingIDs.contains(document.entries[index].id) {
             let entry = document.entries[index]
-            if entry.kind != .transfer {
+            if movingGroup && entry.kind == .refund {
+                guard let source = selected.first(where: { $0.id == entry.sourceExpenseID }),
+                      let id = source.categoryID, let destination = mapped[id] else { return "关联退款缺少可映射的来源分类。" }
+                document.entries[index].categoryID = destination.id
+                document.entries[index].category = destination.name
+            } else if entry.kind != .transfer {
                 guard let sourceCategory = document.categories.first(where: { $0.id == entry.categoryID && $0.bookID == sourceBookID && $0.kind == entry.kind }) ?? document.categories.first(where: { $0.bookID == sourceBookID && $0.kind == entry.kind && $0.name == entry.category }), let targetCategory = mapped[sourceCategory.id] else { return "所选账单的目标分类无法确认。" }
                 document.entries[index].categoryID = targetCategory.id;document.entries[index].category = targetCategory.name
             }
@@ -3594,29 +3736,6 @@ public enum LedgerScreenshotRowStatus {
         return oldVersion < requiredVersion
     }
 
-    func supportsDirectSplitBookMove(_ entry: LedgerEntry, document: LedgerDocument) -> Bool {
-        guard entry.kind == .expense, entry.amountMinor > 0, entry.splitLines.count == 2,
-              Set(entry.splitLines.map(\.id)).count == 2,
-              Set(entry.splitLines.compactMap(\.accountID)).count == 2,
-              entry.accountID == entry.splitLines.first?.accountID,
-              entry.splitLines.allSatisfy({ line in
-                  line.amountMinor > 0 && line.categoryID == entry.categoryID && line.category == entry.category &&
-                  document.accounts.contains { $0.id == line.accountID && $0.kind == .cash && $0.currencyCode == "CNY" && !$0.isArchived && !$0.isHidden && $0.selectableForRecords != false && ($0.bookID == entry.bookID || $0.sharedAcrossBooks == true || entry.retainsPosting(to: $0.id)) }
-              }),
-              entry.splitLines.reduce(Decimal(0), { $0 + Decimal($1.amountMinor) }) == Decimal(entry.amountMinor),
-              document.categories.contains(where: { $0.id == entry.categoryID && $0.bookID == entry.bookID && $0.kind == .expense && $0.parentID == nil && !$0.isArchived }),
-              document.books.contains(where: { $0.id == entry.bookID && $0.currencyCode == "CNY" }),
-              entry.fromAccountID == nil, entry.toAccountID == nil,
-              entry.currencyCode == "CNY", entry.originalAmountMinor == nil, entry.exchangeRate == nil,
-              entry.feeMinor == 0, entry.feeAccountID == nil, entry.originalFeeMinor == nil,
-              entry.discountMinor == 0, entry.discountAccountID == nil, entry.originalDiscountMinor == nil,
-              entry.tagIDs.isEmpty, entry.attachmentPaths.isEmpty, entry.location == nil,
-              entry.relatedLoanAccountID == nil, !entry.isReimbursable, entry.reimbursementStatus == .none,
-              entry.reimbursementBatchID == nil, entry.reimbursementAllocations == nil, entry.reimbursementSettled == nil,
-              !entry.isReimbursementAdjustment, !entry.excludeFromIncomeExpense, !entry.excludeFromBudget else { return false }
-        return true
-    }
-
     func moveEntry(_ entryID: UUID, to targetBookID: UUID, categoryID: UUID) -> String? {
         guard storageUsable else { return "本地数据未能读取，当前不能移动账单。" }
         var updated = storedDocument
@@ -3628,7 +3747,9 @@ public enum LedgerScreenshotRowStatus {
         }
         guard original.bookID != targetBookID else { return nil }
         if let error = crossBookEntryIdentityError([entryID], in: updated) { return error }
-        let splitCashExpense = supportsDirectSplitBookMove(original, document: updated)
+        if original.isSplitGroupMember {
+            return moveSplitGroups([original], to: targetBookID, categoryID: categoryID)
+        }
         // DI: detail book editing keeps one existing globally shared tag on a
         // plain CNY cash expense and requires an explicit destination category.
         let taggedCashExpense = original.kind == .expense && original.amountMinor > 0 && original.tagIDs.count == 1 &&
@@ -3641,17 +3762,15 @@ public enum LedgerScreenshotRowStatus {
             original.reimbursementAllocations == nil && original.reimbursementSettled == nil && !original.isReimbursementAdjustment &&
             !original.excludeFromIncomeExpense && !original.excludeFromBudget
         guard [.expense, .income, .transfer].contains(original.kind), original.sourceExpenseID == nil,
-              !updated.entries.contains(where: { ($0.sourceExpenseID == entryID || $0.isClaimIncome(for: entryID)) }), (original.splitLines.isEmpty || splitCashExpense),
+              !updated.entries.contains(where: { ($0.sourceExpenseID == entryID || $0.isClaimIncome(for: entryID)) }),
               (original.tagIDs.isEmpty || taggedCashExpense), original.reimbursementAmountMinor == 0,
               original.currencyCode == "CNY", original.originalAmountMinor == nil, target.currencyCode == "CNY" else {
             return "当前账单的关联字段或货币暂不支持跨账本移动。"
         }
         guard let category = updated.categories.first(where: { $0.id == categoryID && $0.bookID == targetBookID && $0.kind == original.kind && !$0.isArchived }) else { return "请选择目标账本的有效分类。" }
-        guard !splitCashExpense || category.parentID == nil else { return "组合付款暂不支持迁移到二级分类。" }
-        var accountIDs = Set([original.accountID, original.fromAccountID, original.toAccountID,
+        let accountIDs = Set([original.accountID, original.fromAccountID, original.toAccountID,
                               original.feeMinor > 0 ? original.feeAccountID : nil,
                               original.discountMinor > 0 ? original.discountAccountID : nil].compactMap { $0 })
-        if splitCashExpense { accountIDs.formUnion(original.splitLines.compactMap(\.accountID)) }
         guard !accountIDs.contains(where: { planUsesAccount($0, in: updated) }) else {
             return "此账单使用了分期或周期计划关联的账户，跨账本迁移无法更改这些账户的共享范围。"
         }
@@ -3663,12 +3782,6 @@ public enum LedgerScreenshotRowStatus {
         updated.entries[index].retainAccountPostings(retained)
         updated.entries[index].categoryID = category.id
         updated.entries[index].category = category.name
-        if splitCashExpense {
-            for line in updated.entries[index].splitLines.indices {
-                updated.entries[index].splitLines[line].categoryID = category.id
-                updated.entries[index].splitLines[line].category = category.name
-            }
-        }
         updated.entries[index].updatedAt = Date()
         let upgraded = prepareBookMoveSchema(&updated, retainingPostings: !retained.isEmpty)
         do {
@@ -3721,7 +3834,7 @@ public enum LedgerScreenshotRowStatus {
                 return original.isRecurringOwned ? "周期生成的账单由计划管理，暂不支持跨账本保存。" : "分期本金和利息由计划统一管理，暂不支持跨账本保存。"
             }
             guard original.foreignTransfer == nil, original.sourceExpenseID == nil, !document.entries.contains(where: { ($0.sourceExpenseID == original.id || $0.isClaimIncome(for: original.id)) }),
-                  original.tagIDs.isEmpty, original.splitLines.isEmpty, original.reimbursementAmountMinor == 0,
+                  original.tagIDs.isEmpty, !original.isSplitGroupMember, original.reimbursementAmountMinor == 0,
                   original.currencyCode == "CNY", original.originalAmountMinor == nil else { return "关联退款、已报销、标签、组合付款或外币账单暂不能跨账本保存。" }
         }
         let category: LedgerCategory?
@@ -4041,7 +4154,7 @@ public enum LedgerScreenshotRowStatus {
                         entry.discountMinor == 0, entry.discountAccountID == nil,
                         Set(entry.tagIDs).count == entry.tagIDs.count,
                         entry.tagIDs.allSatisfy({ id in availableTags.contains { $0.id == id && $0.isAvailable(in: bookID) && $0.isArchived != true } }),
-                        entry.splitLines.isEmpty,
+                        !entry.isSplitGroupMember,
                         (entry.kind == .refund ? entry.sourceExpenseID != nil : entry.sourceExpenseID == nil),
                         !entry.isReimbursable, !entry.excludeFromBudget, !entry.excludeFromIncomeExpense else { return false }
                   if entry.kind == .refund {
@@ -4243,6 +4356,13 @@ public enum LedgerScreenshotRowStatus {
         if result == nil, let editingID,
            let saved = entries.first(where: { $0.id == editingID && $0.bookID == activeBookID }) {
             draft.acceptSavedEdit(saved)
+            draft.splitSnapshot = splitMembers(of: saved)
+            if saved.isSplitGroupMember {
+                draft.splitLines = makeDraft(kind: .expense, editing: saved.id).splitLines
+            } else if draft.isSplitPayment {
+                draft.isSplitPayment = false
+                draft.splitLines = []
+            }
         }
         return result
     }
@@ -4264,7 +4384,18 @@ public enum LedgerScreenshotRowStatus {
         } else {
             existing = nil
         }
+        let editingGroup = existing?.isSplitGroupMember == true
+        if editingGroup {
+            guard let existing, draft.kind == .expense, draft.currencyCode == nil || draft.currencyCode == "CNY",
+                  draft.splitSnapshot == splitMembers(of: existing),
+                  draft.splitSnapshot.count == entries.filter({ $0.splitGroupID == existing.splitGroupID }).count else {
+                return "组合付款已变化或含隐藏账户，请显示全部账户并重新打开。"
+            }
+        }
         var retainedAccountIDs = Set(existing?.kind == draft.kind ? existing?.retainedAccountPostingIDs ?? [] : [])
+        if draft.isSplitPayment && (draft.kind != .expense || existing?.isInstallmentOwned == true || existing?.isRecurringOwned == true) {
+            return "组合付款仅适用于非计划托管的普通支出。"
+        }
         if draft.kind == .refund, let sourceID = draft.sourceExpenseID, let accountID = draft.accountID {
             let sources = entries.filter { $0.id == sourceID && $0.kind == .expense }
             if sources.count == 1, let source = sources.first,
@@ -4363,7 +4494,7 @@ public enum LedgerScreenshotRowStatus {
             let simpleKinds: Set<EntryKind> = [.expense, .income, .transfer]
             guard existing.foreignTransfer == nil, simpleKinds.contains(existing.kind), simpleKinds.contains(draft.kind),
                   !existing.isReimbursementAdjustment, existing.sourceExpenseID == nil, !entries.contains(where: { ($0.sourceExpenseID == existing.id || $0.isClaimIncome(for: existing.id)) }),
-                  existing.feeMinor == 0, existing.discountMinor == 0, existing.splitLines.isEmpty,
+                  existing.feeMinor == 0, existing.discountMinor == 0, !existing.isSplitGroupMember,
                   !existing.isReimbursable, existing.reimbursementAmountMinor == 0,
                   existing.currencyCode == "CNY", existing.originalAmountMinor == nil,
                   draft.currencyCode == nil || draft.currencyCode == "CNY",
@@ -4372,7 +4503,7 @@ public enum LedgerScreenshotRowStatus {
                 return "含退款、报销、费用、优惠、组合付款或外币的账单暂不能切换类型。"
             }
         }
-        if let existing, existing.kind == .expense, existing.reimbursementAmountMinor > 0 {
+        if let existing, !editingGroup, existing.kind == .expense, existing.reimbursementAmountMinor > 0 {
             return "这笔支出已有报销入账。请先删除关联报销收入，再修改原支出。"
         }
         if let existing, existing.kind == .income, existing.sourceExpenseID != nil {
@@ -4385,7 +4516,7 @@ public enum LedgerScreenshotRowStatus {
         guard let discount = Money.parseMinorUnits(draft.discountText) else { return "优惠金额无效。" }
         if draft.isSplitPayment {
             guard let allocation = EntrySplitDraft.discountAllocation(in: draft.splitLines) else { return "各账户优惠金额无效，或超过当前支持的单账户优惠范围。" }
-            if allocation.amount > 0 {
+            if allocation.amount > 0 || discount != 0 {
                 guard discount == allocation.amount, draft.discountAccountID == allocation.accountID else { return "组合账户的优惠合计或归属不一致，请重新选择账户。" }
             }
         }
@@ -4400,7 +4531,7 @@ public enum LedgerScreenshotRowStatus {
         } else if discount > 0 {
             return "优惠仅适用于支出或转账。"
         }
-        if let existing, existing.kind == .expense,
+        if let existing, !editingGroup, existing.kind == .expense,
            existing.reimbursementAmountMinor > max(0, amount - discount) {
             return "实付金额不能低于已登记的报销金额。"
         }
@@ -4468,6 +4599,7 @@ public enum LedgerScreenshotRowStatus {
         entry.relatedLoanAccountID = existing?.relatedLoanAccountID
         entry.reimbursementBatchID = existing?.reimbursementBatchID
         entry.reimbursementAllocations = existing?.reimbursementAllocations
+        entry.reimbursementAllocationSnapshot = existing?.reimbursementAllocationSnapshot
         entry.reimbursementSettled = existing?.reimbursementSettled
         entry.reimbursementAdjustmentReceiptID = existing?.reimbursementAdjustmentReceiptID
         entry.refundIncomeExcluded = existing?.refundIncomeExcluded
@@ -4501,7 +4633,6 @@ public enum LedgerScreenshotRowStatus {
             entry.reimbursementAmountMinor = 0
         }
         if entry.isReimbursementAdjustment && draft.isReimbursable { return "报销差额不能再次标记为待报销。" }
-        entry.splitLines = []
         entry.attachmentPaths = existing?.attachmentPaths ?? []
         entry.location = existing?.location
         entry.createdAt = existing?.createdAt ?? Date()
@@ -4514,36 +4645,7 @@ public enum LedgerScreenshotRowStatus {
         switch draft.kind {
         case .expense:
             if draft.isSplitPayment {
-                guard draft.splitLines.count >= 2 else { return "组合付款至少需要两个账户。" }
-                var mappedLines: [LedgerSplitLine] = []
-                var allocatedMinor: Int64 = 0
-                for line in draft.splitLines {
-                    guard let accountID = line.accountID,
-                          accounts.contains(where: { $0.id == accountID }) else {
-                        return "请为每笔分摊选择账户。"
-                    }
-                    guard let lineAmount = Money.parseMinorUnits(line.amountText), lineAmount > 0 else {
-                        return "每笔分摊金额必须大于 0，最多输入两位小数。"
-                    }
-                    let (nextTotal, overflow) = allocatedMinor.addingReportingOverflow(lineAmount)
-                    guard !overflow else { return "分摊金额合计超出可用范围。" }
-                    allocatedMinor = nextTotal
-                    mappedLines.append(LedgerSplitLine(
-                        id: line.id,
-                        accountID: accountID,
-                        categoryID: selectedCategory.id,
-                        category: savedCategoryName,
-                        amountMinor: lineAmount
-                    ))
-                }
-                guard Set(mappedLines.compactMap(\.accountID)).count >= 2 else {
-                    return "组合付款至少需要两个不同账户。"
-                }
-                guard allocatedMinor == amount else {
-                    return "各账户分摊合计必须等于支出总金额（\(Money.display(amount))）。"
-                }
-                entry.accountID = mappedLines.first?.accountID
-                entry.splitLines = mappedLines
+                entry.accountID = draft.splitLines.first?.accountID
             } else if existing?.isReimbursementAdjustment == true && draft.accountID == nil {
                 entry.accountID = nil
             } else {
@@ -4679,6 +4781,11 @@ public enum LedgerScreenshotRowStatus {
             entry.thirdCurrencyRefundPosting = existing.thirdCurrencyRefundPosting
         }
 
+        var splitRows: [LedgerEntry] = []
+        if editingGroup || draft.isSplitPayment {
+            if let error = prepareSplitRows(draft, base: entry, existing: existing, accounts: accounts,
+                                            entries: entries, result: &splitRows) { return error }
+        }
         let preservedAccounts = existing.map { relatedAccountIDs(for: $0) } ?? []
         for id in relatedAccountIDs(for: entry) where !preservedAccounts.contains(id) {
             guard accounts.first(where: { $0.id == id }).map({ !$0.isArchived && $0.selectableForRecords != false }) == true else { return "该账户当前不可用于新账单，请选择其他账户。" }
@@ -4693,23 +4800,33 @@ public enum LedgerScreenshotRowStatus {
             }
         }
 
+        if editingGroup { entry.attachmentPaths = draft.splitSnapshot.first?.attachmentPaths ?? [] }
         let preparedImages: PreparedLedgerImages?
-        do { preparedImages = try draft.imageSelection.map { try prepareLedgerImages($0, allowedExisting: existing?.attachmentPaths ?? []) } }
+        do { preparedImages = try draft.imageSelection.map { try prepareLedgerImages($0, allowedExisting: entry.attachmentPaths) } }
         catch { return error.localizedDescription }
         if let preparedImages { entry.attachmentPaths = preparedImages.paths }
         if shouldAddCategory { categories.append(selectedCategory) }
-        if let index = entries.firstIndex(where: { $0.id == entry.id }) {
+        if !splitRows.isEmpty {
+            splitRows[0].attachmentPaths = entry.attachmentPaths
+            if let existing {
+                entries.removeAll { $0.id == existing.id || (editingGroup && $0.splitGroupID == existing.splitGroupID) }
+            }
+            entries.append(contentsOf: splitRows)
+        } else if let index = entries.firstIndex(where: { $0.id == entry.id }) {
             entries[index] = entry
         } else {
             entries.append(entry)
         }
 
-        var affectedExpenses = Set<UUID>()
+        var affectedExpenses = Set(splitRows.map(\.id))
         if entry.kind == .expense { affectedExpenses.insert(entry.id) }
         if entry.kind == .refund, let sourceID = entry.sourceExpenseID { affectedExpenses.insert(sourceID) }
         if existing?.kind == .refund, let previousSourceID = existing?.sourceExpenseID { affectedExpenses.insert(previousSourceID) }
         for sourceID in affectedExpenses { Self.refreshReimbursement(for: sourceID, in: &entries) }
-        Self.refreshReplicaReimbursementAdjustments(for: affectedExpenses, entries: &entries, categories: &categories)
+        guard Self.refreshReplicaReimbursementAdjustments(for: affectedExpenses, entries: &entries, categories: &categories) else {
+            preparedImages?.rollback()
+            return "报销差额超出范围。"
+        }
 
         var updated = document
         replaceRecordRows(entries, for: activeBookID, in: &updated)
@@ -4773,10 +4890,6 @@ public enum LedgerScreenshotRowStatus {
         func collect(_ entry: LedgerEntry) {
             if let id = entry.categoryID { used.insert(id) }
             else { used.formUnion(candidates.filter { $0.name == entry.category }.map(\.id)) }
-            for line in entry.splitLines {
-                if let id = line.categoryID { used.insert(id) }
-                else { used.formUnion(candidates.filter { $0.name == line.category }.map(\.id)) }
-            }
         }
         document.entries.forEach(collect)
         savedRecordTemplates.forEach { collect($0.entry) }
@@ -4787,13 +4900,15 @@ public enum LedgerScreenshotRowStatus {
         })
     }
 
-    func commitRecordDocument(_ candidate: LedgerDocument, bookID: UUID, backupLabel: String? = nil) throws {
+    func commitRecordDocument(_ candidate: LedgerDocument, bookID: UUID, backupLabel: String? = nil,
+                              validatingCompanion: () throws -> Void = {}) throws {
         var document = candidate
+        document.requireAllocationSchema()
         if candidate.entries.count <= storedDocument.entries.count {
             let unused = unusedSystemCategories(in: candidate, bookID: bookID)
             document.categories.removeAll { unused.contains($0.id) }
         }
-        try writeLedger(document, backupLabel: backupLabel)
+        try writeLedger(document, backupLabel: backupLabel, validatingCompanion: validatingCompanion)
         storedDocument = document
         books = document.books.sorted { $0.sortOrder < $1.sortOrder }
         if activeBookID == bookID {
@@ -5097,7 +5212,7 @@ public enum LedgerScreenshotRowStatus {
                         if entry.accountID == account.id, !adjust(-Decimal(paid)) { return false }
                         continue
                     }
-                    let debit = entry.splitLines.isEmpty ? Decimal(entry.accountID == account.id ? movement : 0) : entry.splitLines.filter { $0.accountID == account.id }.reduce(Decimal(0)) { $0 + Decimal($1.amountMinor) }
+                    let debit = Decimal(entry.accountID == account.id ? movement : 0)
                     guard debit <= limit, adjust(-debit) else { return false }
                     if entry.discountAccountID == account.id, !adjust(Decimal(entry.discountMinor)) { return false }
                 case .income, .refund:
@@ -5641,12 +5756,21 @@ public enum LedgerScreenshotRowStatus {
             storageMessage = "找不到唯一的当前流水。"
             return
         }
+        if entry.isSplitGroupMember {
+            storageMessage = deleteSplitPayment(confirming: entry, entireGroup: false)
+            return
+        }
         if entry.isRecurringOwned {
             storageMessage = "周期生成的账单由计划管理，请在周期计划中删除。"
             return
         }
         if entry.installmentPlanID != nil || entry.installmentTermID != nil || entry.installmentComponent != nil {
             storageMessage = "分期本金和利息由计划统一管理，请在分期计划中删除。"
+            return
+        }
+        let deletingReceiptID = entry.reimbursementAdjustmentReceiptID ?? entry.id
+        if rows.contains(where: { $0.reimbursementAllocationSnapshot?.priorReceiptIDs.contains(deletingReceiptID) == true }) {
+            storageMessage = "请先撤销后续报销凭证。"
             return
         }
         if let receiptID = entry.reimbursementAdjustmentReceiptID,
@@ -5676,7 +5800,9 @@ public enum LedgerScreenshotRowStatus {
         }
         var bookCategories = document.categories.filter { $0.bookID == activeBookID }
         let storedCategoryCount = bookCategories.count
-        Self.refreshReplicaReimbursementAdjustments(for: affectedClaimIDs, entries: &rows, categories: &bookCategories)
+        guard Self.refreshReplicaReimbursementAdjustments(for: affectedClaimIDs, entries: &rows, categories: &bookCategories) else {
+            storageMessage = "报销差额超出范围。"; return
+        }
         replaceRecordRows(rows, for: activeBookID, in: &document)
         document.categories.append(contentsOf: bookCategories.dropFirst(storedCategoryCount))
         do {
@@ -5782,9 +5908,6 @@ public enum LedgerScreenshotRowStatus {
             document.categories[index].colorHex = colorHex
             for index in document.entries.indices where document.entries[index].bookID == bookID {
                 if document.entries[index].categoryID == categoryID { document.entries[index].category = name }
-                for line in document.entries[index].splitLines.indices where document.entries[index].splitLines[line].categoryID == categoryID {
-                    document.entries[index].splitLines[line].category = name
-                }
             }
         } else {
             let maximum = scopedCategories.filter { $0.kind == kind && $0.parentID == parentID }.map(\.sortOrder).max() ?? -1
@@ -5856,11 +5979,11 @@ public enum LedgerScreenshotRowStatus {
         if scoped.contains(where: { $0.isArchived && $0.parentID.map(ids.contains) == true }) { return "该分类下存在已归档的二级分类，无法删除，是否执行归档操作？" }
         guard !scoped.contains(where: { $0.parentID.map(ids.contains) == true && !ids.contains($0.id) }) else { return "请先选中一级分类下的全部二级分类" }
         guard !document.entries.contains(where: { entry in
-            entry.categoryID.map(ids.contains) == true || entry.splitLines.contains { $0.categoryID.map(ids.contains) == true } ||
-            (entry.bookID == bookID && selected.contains { category in category.kind == entry.kind && ((entry.categoryID == nil && category.name == entry.category) || entry.splitLines.contains { $0.categoryID == nil && $0.category == category.name }) })
+            entry.categoryID.map(ids.contains) == true ||
+            (entry.bookID == bookID && selected.contains { category in category.kind == entry.kind && (entry.categoryID == nil && category.name == entry.category) })
         }) else { return "选择的分类中有账单，请先迁移账单后删除" }
         guard !savedFilters.contains(where: { $0.categoryID.map(ids.contains) == true }) else { return "筛选方案正在使用该分类，请先修改对应方案。" }
-        guard !savedRecordTemplates.contains(where: { $0.entry.categoryID.map(ids.contains) == true || $0.entry.splitLines.contains { $0.categoryID.map(ids.contains) == true } }) else { return "记账模板正在使用该分类，请先修改对应模板。" }
+        guard !savedRecordTemplates.contains(where: { $0.entry.categoryID.map(ids.contains) == true || $0.splitLines.contains { $0.categoryID.map(ids.contains) == true } }) else { return "记账模板正在使用该分类，请先修改对应模板。" }
         return nil
     }
 
@@ -5891,13 +6014,6 @@ public enum LedgerScreenshotRowStatus {
                 entry.categoryID = target.id
                 entry.category = target.name
             }
-            for lineIndex in entry.splitLines.indices {
-                let line = entry.splitLines[lineIndex]
-                if line.categoryID.map(ids.contains) == true || (line.categoryID == nil && sourceNames.contains(line.category)) {
-                    entry.splitLines[lineIndex].categoryID = target.id
-                    entry.splitLines[lineIndex].category = target.name
-                }
-            }
             document.entries[index] = entry
         }
         if document.entries == previous { return nil }
@@ -5914,11 +6030,11 @@ public enum LedgerScreenshotRowStatus {
         guard !planUsesCategory(categoryID, in: document) else { return "分期或周期计划仍在使用该分类，请先删除对应计划。" }
         let ids: Set<UUID> = [category.id]
         guard !document.entries.contains(where: { entry in
-            entry.categoryID.map(ids.contains) == true || entry.splitLines.contains(where: { $0.categoryID.map(ids.contains) == true }) ||
-            (entry.bookID == bookID && entry.kind == category.kind && ((entry.categoryID == nil && category.name == entry.category) || entry.splitLines.contains { $0.categoryID == nil && $0.category == category.name }))
+            entry.categoryID.map(ids.contains) == true ||
+            (entry.bookID == bookID && entry.kind == category.kind && (entry.categoryID == nil && category.name == entry.category))
         }) else { return "分类已有账单，请先迁移账单或归档分类。" }
         guard !savedFilters.contains(where: { $0.categoryID.map(ids.contains) == true }) else { return "筛选方案正在使用该分类，请先修改对应方案。" }
-        guard !savedRecordTemplates.contains(where: { template in template.entry.categoryID.map(ids.contains) == true || template.entry.splitLines.contains(where: { $0.categoryID.map(ids.contains) == true }) }) else { return "记账模板正在使用该分类，请先修改对应模板。" }
+        guard !savedRecordTemplates.contains(where: { template in template.entry.categoryID.map(ids.contains) == true || template.splitLines.contains(where: { $0.categoryID.map(ids.contains) == true }) }) else { return "记账模板正在使用该分类，请先修改对应模板。" }
         removeCategories(ids, from: bookID, in: &document)
         do { try commitCategoryDocument(document); return nil }
         catch { return "删除分类失败：" + error.localizedDescription }
@@ -6210,6 +6326,8 @@ public enum LedgerScreenshotRowStatus {
         let upgradeBackup: String?
         if let backupLabel {
             upgradeBackup = backupLabel
+        } else if document.schemaVersion >= LedgerDocument.wave2RulesSchemaVersion && storedDocument.schemaVersion < LedgerDocument.wave2RulesSchemaVersion {
+            upgradeBackup = "before-wave2-rules"
         } else if document.schemaVersion >= LedgerDocument.reimbursablePriceSchemaVersion && storedDocument.schemaVersion < LedgerDocument.reimbursablePriceSchemaVersion {
             upgradeBackup = "before-reimbursement-price"
         } else if document.entries.contains(where: { $0.importedRefundFX != nil && $0.thirdCurrencyRefundPosting != nil }), storedDocument.schemaVersion < LedgerDocument.cnyThirdCurrencyRefundSchemaVersion {

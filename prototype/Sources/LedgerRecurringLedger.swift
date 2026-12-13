@@ -465,7 +465,7 @@ public enum LedgerRecurringLedger {
             entry.originalFeeMinor == (foreign != nil && entry.feeMinor > 0 ? transfer?.feeMinor : nil) &&
             entry.exchangeRate == foreign?.exchangeRate && entry.foreignTransfer == nil && entry.installmentPlanID == nil &&
             entry.installmentTermID == nil && entry.installmentComponent == nil &&
-            entry.tagIDs == (plan.tagIDs ?? []) && entry.splitLines.isEmpty && entry.attachmentPaths.isEmpty && entry.location == nil &&
+            entry.tagIDs == (plan.tagIDs ?? []) && !entry.isSplitGroupMember && entry.attachmentPaths.isEmpty && entry.location == nil &&
             entry.isReimbursable == reimbursable && entry.reimbursementStatus == (reimbursable ? .pending : .none) && entry.reimbursementAmountMinor == 0 &&
             entry.relatedLoanAccountID == nil && entry.reimbursementBatchID == nil && entry.reimbursementAllocations == nil &&
             entry.reimbursementSettled == nil && entry.reimbursementAdjustmentReceiptID == nil &&

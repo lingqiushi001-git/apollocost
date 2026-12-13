@@ -73,8 +73,11 @@ import Foundation
         check(metadataStore.save(restoredMetadata) == nil, "underpaid difference exclusions can be restored through same detail path")
         check(metadataStore.entries.first { $0.id == metadataDifferenceID }?.reimbursementAdjustmentReceiptID == receiptID, "detail toggle roundtrip retains exact receipt relationship")
         let earlier = sourceDate.addingTimeInterval(-86400)
-        check(edit("13", b.id, earlier, "") == nil, "BL group receipt may be backdated before sources")
-        check(receipt().date == earlier && differences()[0].date == earlier.addingTimeInterval(1), "group difference follows receipt date")
+        let beforeInvalidDate = try Data(contentsOf: path)
+        check(edit("13", b.id, earlier, "") != nil && (try? Data(contentsOf: path)) == beforeInvalidDate, "reject backdating before sources")
+        let revisedDate = sourceDate.addingTimeInterval(10)
+        check(edit("13", b.id, revisedDate, "") == nil, "allow date after sources")
+        check(receipt().date == revisedDate && differences()[0].date == revisedDate.addingTimeInterval(1), "group difference follows receipt date")
         check(differences()[0].note.isEmpty && store.entries.filter { sourceIDs.contains($0.id) } == settledSources, "empty group note does not inherit parent note")
         check(edit("15", b.id, receiptDate, "") == nil && differences().isEmpty, "full amount removes statistical difference")
         let fullBytes = try Data(contentsOf: path)
@@ -84,6 +87,7 @@ import Foundation
         let saved = try LedgerPersistence(fileURL: path).loadOrSeed()
         let reopened = LedgerStore(fileURL: path); reopened.selectBook(book.id)
         check(reopened.entries == saved.entries.filter { $0.bookID == book.id } && reopened.balanceMinor(for: b.id) == 1700, "restart preserves every persisted group field")
+        check(saved.schemaVersion == 45 && receipt().reimbursementAllocationSnapshot?.history.count == 4, "v45 stores each amount revision")
         check(saved.entries.first { $0.id == untouched.id } == persistedUntouched, "other book entry unchanged")
         check(store.ordinaryEntryCategories.allSatisfy { $0.isReimbursementSystemCategory != true }, "generated differences remain outside ordinary category grid")
         let movePath = root.appendingPathComponent("move.json"); try LedgerPersistence(fileURL: movePath).save(saved)
@@ -230,6 +234,11 @@ import Foundation
         for (name, mutate) in underMutations {
             var corrupted = underBaseline; mutate(&corrupted)
             let corruptPath = root.appendingPathComponent(UUID().uuidString + ".json")
+            if name == "incorrect allocation" {
+                do { try LedgerPersistence(fileURL: corruptPath).save(corrupted); preconditionFailure(name) }
+                catch CocoaError.fileReadCorruptFile { check(!FileManager.default.fileExists(atPath: corruptPath.path), "reject inconsistent cash at storage boundary") }
+                continue
+            }
             try LedgerPersistence(fileURL: corruptPath).save(corrupted)
             let corruptStore = LedgerStore(fileURL: corruptPath); corruptStore.selectBook(book.id)
             let before = try Data(contentsOf: corruptPath), beforeRows = corruptStore.entries, beforeCategories = corruptStore.categories
@@ -263,7 +272,13 @@ import Foundation
         ]
         for (name, mutate) in mutations {
             var document = saved; mutate(&document)
-            let testPath=root.appendingPathComponent(UUID().uuidString+".json");try LedgerPersistence(fileURL:testPath).save(document)
+            let testPath=root.appendingPathComponent(UUID().uuidString+".json")
+            if ["missing source", "allocation mismatch"].contains(name) {
+                do { try LedgerPersistence(fileURL: testPath).save(document); preconditionFailure(name) }
+                catch CocoaError.fileReadCorruptFile { check(!FileManager.default.fileExists(atPath: testPath.path), "reject malformed snapshot: " + name) }
+                continue
+            }
+            try LedgerPersistence(fileURL:testPath).save(document)
             let candidate=LedgerStore(fileURL:testPath);candidate.selectBook(book.id);let before=try Data(contentsOf:testPath),memory=candidate.entries
             check(candidate.updateReplicaReimbursementReceipt(receiptID:receiptID,amountText:"18",accountID:b.id,date:receiptDate,note:"实验修改") != nil, "reject " + name)
             check((try? Data(contentsOf:testPath)) == before && candidate.entries == memory, "rejected edit is atomic " + name)

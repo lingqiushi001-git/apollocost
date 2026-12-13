@@ -39,8 +39,8 @@ import Foundation
         check((try? Data(contentsOf: path)) == before, "failed claim leaves disk unchanged")
         check(store.applyReimbursement(expenseID: expense.id, amountText: "4", date: Date(), accountID: b.id, remainderPolicy: .keepPending, note: "部分虚构报销", splitsPendingRemainder: true) == nil, "partial claim saved")
         let done = store.entries.first { $0.id == expense.id }!, pending = store.pendingReimbursementExpenses.first!
-        check(done.amountMinor == 400 && done.reimbursementStatus == .completed && done.reimbursementAmountMinor == 400, "original identity becomes four completed")
-        check(pending.id != done.id && pending.amountMinor == 600 && pending.note == expense.note && pending.accountID == a.id, "new six pending retains original note and funding")
+        check(done.amountMinor == 1000 && done.reimbursementStatus == .partial && done.reimbursementAmountMinor == 400, "original principal preserved with four applied")
+        check(pending.id == done.id && store.remainingReimbursementMinor(for: done.id) == 600 && pending.note == expense.note && pending.accountID == a.id, "six remaining retains original note and funding")
         check(store.entries.filter { $0.kind == .expense }.reduce(0) { $0 + $1.amountMinor } == 1000, "split preserves total expense principal")
         check(store.balanceMinor(for: a.id) == 99000 && store.balanceMinor(for: b.id) == 400, "split does not debit expense twice")
         check(store.reimbursementIncomeEntries.first?.note == "部分虚构报销", "claim receipt preserves explicit note")
@@ -51,7 +51,7 @@ import Foundation
         check(store.save(refund) == nil, "refund on pending split saved")
         check(store.remainingReimbursementMinor(for: pending.id) == 300 && store.balanceMinor(for: a.id) == 99300, "refund reduces eligible amount and restores cash")
         check(store.applyReimbursement(expenseID: pending.id, amountText: "3", date: Date(), accountID: b.id, remainderPolicy: .keepPending, note: "余款虚构报销", splitsPendingRemainder: true) == nil, "remaining claim after refund saved")
-        check(store.entries.first { $0.id == pending.id }?.amountMinor == 600 && store.entries.first { $0.id == pending.id }?.reimbursementStatus == .completed, "full remainder keeps six expense with linked refund three")
+        check(store.entries.first { $0.id == pending.id }?.amountMinor == 1000 && store.entries.first { $0.id == pending.id }?.reimbursementStatus == .completed, "full remainder keeps original expense with linked refund three")
         check(store.pendingReimbursementExpenses.isEmpty && store.reimbursementOverviewTotals.reimbursed == 700 && store.reimbursementOverviewTotals.income == 700, "four plus three reimbursed no pending")
         check(store.balanceMinor(for: a.id) + store.balanceMinor(for: b.id) == 100000, "refund and claims restore total original funds")
         let reopened = LedgerStore(fileURL: path);reopened.selectBook(book.id)
@@ -60,7 +60,7 @@ import Foundation
         check(stored.entries.first { $0.id == unrelated.id }?.amountMinor == unrelated.amountMinor && stored.entries.first { $0.id == unrelated.id }?.note == unrelated.note, "another book remains exact")
         let after = try Data(contentsOf: path)
         check(store.applyReimbursement(expenseID: pending.id, amountText: "3", date: Date(), accountID: b.id, remainderPolicy: .keepPending, splitsPendingRemainder: true) != nil && (try? Data(contentsOf: path)) == after, "completed claim cannot duplicate receipt")
-        // Legacy partial records remain readable, while the new UI opts into source splitting.
+        // A discount is applied only once across multiple receipts.
         var discounted = seed;var de = expense;de.discountMinor = 200;discounted.entries = [de]
         let dp = root.appendingPathComponent("discounted.json");try LedgerPersistence(fileURL: dp).save(discounted)
         let ds = LedgerStore(fileURL: dp);ds.selectBook(book.id)

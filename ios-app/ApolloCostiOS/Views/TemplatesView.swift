@@ -122,7 +122,7 @@ struct TemplatesView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(template.name).font(.subheadline.bold()).foregroundStyle(theme.text)
                             Text(category.map { store.categoryDisplayName(for: $0) } ?? entry.category)
-                            Text(accountLabel(entry))
+                            Text(accountLabel(template))
                             if !entry.note.isEmpty { Text(entry.note).lineLimit(2) }
                         }.font(.caption).foregroundStyle(theme.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -142,12 +142,13 @@ struct TemplatesView: View {
         }
     }
 
-    private func accountLabel(_ entry: LedgerEntry) -> String {
+    private func accountLabel(_ template: LedgerRecordTemplate) -> String {
+        let entry = template.entry
         if entry.kind == .transfer {
             return [entry.fromAccountID, entry.toAccountID].map { $0.map { store.accountName($0) } ?? "外部账户" }
                 .joined(separator: " → ")
         }
-        if !entry.splitLines.isEmpty { return "组合付款 · \(entry.splitLines.count) 户" }
+        if !template.splitLines.isEmpty { return "组合付款 · \(template.splitLines.count) 户" }
         return entry.accountID.map { store.accountName($0) } ?? "未指定账户"
     }
 

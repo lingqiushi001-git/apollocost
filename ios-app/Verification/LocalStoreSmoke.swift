@@ -150,12 +150,12 @@ struct LocalStoreSmoke {
         try success(split.applySplitPayment([.init(accountID: cash.id, amountText: "6", discountText: "1"),
                                              .init(accountID: bank.id, amountText: "4")], total: 1000))
         try success(QuickRecordCommit.save(split, in: store, again: false))
-        let source = try required(store.entries.first { $0.note == split.note }, "未读回组合付款")
+        let source = try required(store.entries.first { $0.note == split.note && $0.splitLineIndex == 0 }, "未读回组合付款")
         try success(store.recordRefund(confirming: source, amountText: "11", currencyCode: "CNY",
                                        accountID: bank.id, date: date, note: "组合退款"))
         try success(store.setShowsRefundReceipts(false))
         let hidden = TransactionRow.overview(in: period, store: store).filter { $0.entry.sourceExpenseID == source.id }
-        try check(hidden.count == 1 && hidden.first?.side == .excess && hidden.first?.excess == 200,
+        try check(hidden.count == 1 && hidden.first?.side == .excess && hidden.first?.excess == 600,
                   "隐藏退款入账时丢失超额投影或重复计入")
         try success(store.setRefundIncomeExcluded(refundID: hidden[0].entry.id, excluded: true))
         try success(store.setBudget(amountText: "300", cycle: .week, for: date))

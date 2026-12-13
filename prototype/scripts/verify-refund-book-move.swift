@@ -165,7 +165,11 @@ import Foundation
    case "foreign":guarded.entries[1].currencyCode="USD";guarded.entries[1].originalAmountMinor=100
    case "other-book":guarded.entries[1].bookID=target.id
    case "missing-account":guarded.entries[1].accountID=UUID()
-   case "split":guarded.entries[1].splitLines=[LedgerSplitLine(accountID:a,category:category.name,amountMinor:100)]
+   case "split":
+    guarded.entries[1].splitGroupID = UUID()
+    guarded.entries[1].splitLineIndex = 0
+    check((try? LedgerPersistence(fileURL:root.appendingPathComponent("invalid-group.json")).save(guarded)) == nil, "refund cannot be a payment group member")
+    continue
    case "tag":guarded.entries[1].tagIDs=[UUID()]
    case "fee":guarded.entries[1].feeMinor=1;guarded.entries[1].feeAccountID=a
    case "claim":guarded.entries[0].isReimbursable=true;guarded.entries[0].reimbursementStatus = .partial

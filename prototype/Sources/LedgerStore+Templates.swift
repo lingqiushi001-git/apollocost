@@ -14,8 +14,8 @@ extension LedgerStore {
 
     // Templates are snapshots for ordinary CNY records. Reject legacy snapshots
     // whose account, category, tag, or linked-record meaning cannot be restored.
-    public func templateSnapshotIsRestorable(_ entry: LedgerEntry, in bookID: UUID, requireVisibleAccounts: Bool) -> Bool {
-        guard entry.bookID == bookID, !entry.isRecurringOwned,
+    public func templateSnapshotIsRestorable(_ entry: LedgerEntry, lines: [LedgerSplitLine] = [], in bookID: UUID, requireVisibleAccounts: Bool) -> Bool {
+        guard !entry.isSplitGroupMember, entry.splitLineIndex == nil, entry.bookID == bookID, !entry.isRecurringOwned,
               entry.installmentPlanID == nil, entry.installmentTermID == nil, entry.installmentComponent == nil,
               entry.retainedInstallmentContext == nil,
               [.expense, .income, .transfer].contains(entry.kind),
@@ -52,9 +52,9 @@ extension LedgerStore {
             guard entry.fromAccountID == nil, entry.toAccountID == nil,
                   entry.feeMinor == 0, entry.feeAccountID == nil,
                   (entry.kind == .expense || entry.discountMinor == 0),
-                  entry.splitLines.isEmpty ? accountIsUsable(entry.accountID) : entry.accountID == entry.splitLines.first?.accountID else { return false }
+                  lines.isEmpty ? accountIsUsable(entry.accountID) : entry.accountID == lines.first?.accountID else { return false }
         case .transfer:
-            guard entry.accountID == nil, entry.splitLines.isEmpty, !entry.isReimbursable,
+            guard entry.accountID == nil, lines.isEmpty, !entry.isReimbursable,
                   entry.fromAccountID != nil || entry.toAccountID != nil,
                   accountIsUsable(entry.fromAccountID), accountIsUsable(entry.toAccountID) else { return false }
         default:
@@ -68,16 +68,18 @@ extension LedgerStore {
         if entry.discountMinor > 0 && entry.discountAccountID == nil { return false }
         if entry.discountMinor == 0 && entry.discountAccountID != nil { return false }
         if entry.discountMinor > entry.amountMinor || entry.feeMinor < 0 || entry.discountMinor < 0 || entry.amountMinor < 0 { return false }
-        if entry.kind != .expense && !entry.splitLines.isEmpty { return false }
-        if !entry.splitLines.isEmpty {
-            guard entry.splitLines.count >= 2,
-                  Set(entry.splitLines.map(\.id)).count == entry.splitLines.count,
-                  Set(entry.splitLines.compactMap(\.accountID)).count >= 2,
-                  entry.splitLines.allSatisfy({ line in
+        if entry.kind != .expense && !lines.isEmpty { return false }
+        if !lines.isEmpty {
+            guard lines.count >= 2,
+                  Set(lines.map(\.id)).count == lines.count,
+                  Set(lines.compactMap(\.accountID)).count == lines.count,
+                  lines.allSatisfy({ line in
                       accountIsUsable(line.accountID) && line.category == entry.category && line.categoryID == entry.categoryID && line.amountMinor > 0
                   }) else { return false }
-            let sum = entry.splitLines.reduce(Int64(0)) { $0 &+ $1.amountMinor }
-            guard sum == entry.amountMinor else { return false }
+            let sum = lines.reduce(Decimal(0)) { $0 + Decimal($1.amountMinor) }
+            guard sum == Decimal(entry.amountMinor), entry.discountMinor == 0 || lines.contains(where: {
+                $0.accountID == entry.discountAccountID && $0.amountMinor >= entry.discountMinor
+            }) else { return false }
         }
         return true
     }
@@ -115,18 +117,30 @@ extension LedgerStore {
         guard storageUsable && templateStorageUsable else { return templateMessage ?? "当前无法保存模板。" }
         guard let name = normalizedTemplateName(rawName) else { return rawName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "请输入模板名称。" : "模板名称不能超过60个字。" }
         guard let bookID = activeBookID, let source = entries.first(where: { $0.id == entryID && $0.bookID == bookID }) else { return "找不到当前账本的原始账单。" }
-        guard source.isReimbursable == false || source.reimbursementAmountMinor == 0,
-              !(source.kind == .expense && entries.contains(where: { $0.sourceExpenseID == source.id || $0.claimSourceIDs.contains(source.id) })) else { return "此账单含模板暂不支持的关联信息。" }
+        guard source.isSplitGroupMember || source.isReimbursable == false || source.reimbursementAmountMinor == 0,
+              source.isSplitGroupMember || !(source.kind == .expense && entries.contains(where: { $0.sourceExpenseID == source.id || $0.claimSourceIDs.contains(source.id) })) else { return "此账单含模板暂不支持的关联信息。" }
+        let members = splitMembers(of: source)
         var snapshot = source
+        let lines = members.map { LedgerSplitLine(accountID: $0.accountID, categoryID: $0.categoryID, category: $0.category, amountMinor: $0.amountMinor) }
+        if source.isSplitGroupMember {
+            guard members.count >= 2, members.count == entries.filter({ $0.splitGroupID == source.splitGroupID }).count else { return "请先显示组合付款的全部账户。" }
+            snapshot.splitGroupID = nil; snapshot.splitLineIndex = nil
+            snapshot.accountID = members.first?.accountID
+            snapshot.amountMinor = members.reduce(0) { $0 + $1.amountMinor }
+            let discounted = members.first { $0.discountMinor > 0 }
+            snapshot.discountMinor = discounted?.discountMinor ?? 0
+            snapshot.discountAccountID = discounted?.accountID
+            snapshot.reimbursementSettled = nil; snapshot.reimbursementBatchID = nil
+        }
         // Receipt images and location are intentionally not carried into a new
         // template; all financial and identity references must remain restorable.
         snapshot.attachmentPaths = []; snapshot.location = nil
         snapshot.priceSearchRepresentation = nil
         snapshot.reimbursementAmountMinor = 0
         snapshot.reimbursementStatus = snapshot.isReimbursable ? .pending : .none
-        guard templateSnapshotIsRestorable(snapshot, in: bookID, requireVisibleAccounts: false) else { return "此账单含模板暂不支持的关联信息或不可恢复引用。" }
+        guard templateSnapshotIsRestorable(snapshot, lines: lines, in: bookID, requireVisibleAccounts: false) else { return "此账单含模板暂不支持的关联信息或不可恢复引用。" }
         guard !currentBookTemplates.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else { return "当前账本已有同名模板。" }
-        let updated = savedRecordTemplates + [LedgerRecordTemplate(bookID: bookID, name: name, source: snapshot)]
+        let updated = savedRecordTemplates + [LedgerRecordTemplate(bookID: bookID, name: name, source: snapshot, splitLines: lines)]
         return persistRecordTemplates(updated)
     }
 
@@ -150,7 +164,7 @@ extension LedgerStore {
             guard draft.templateDraftOrigin?.originalTemplate == found else {
                 return "模板已在其他窗口更改，请关闭草稿并重新打开模板。"
             }
-            guard templateSnapshotIsRestorable(found.entry, in: bookID, requireVisibleAccounts: false) else { return "此模板含无法安全保留的旧字段或账户引用，请勿覆盖。" }
+            guard templateSnapshotIsRestorable(found.entry, lines: found.splitLines, in: bookID, requireVisibleAccounts: false) else { return "此模板含无法安全保留的旧字段或账户引用，请勿覆盖。" }
             existing = found
         } else {
             guard draft.templateDraftOrigin?.originalTemplate == nil else { return "请重新打开此模板进行编辑。" }
@@ -179,11 +193,11 @@ extension LedgerStore {
                 guard draft.splitLines.count >= 2,
                       Set(draft.splitLines.map(\.id)).count == draft.splitLines.count,
                       draft.splitLines.allSatisfy({ line in
-                          line.accountID != nil && accountIsAvailable(line.accountID, previousID: previous?.splitLines.first(where: { $0.id == line.id })?.accountID) &&
+                          line.accountID != nil && accountIsAvailable(line.accountID, previousID: existing?.splitLines.first(where: { $0.id == line.id })?.accountID) &&
                               Money.parseMinorUnits(line.amountText).map { $0 > 0 } == true &&
                               Money.parseMinorUnits(line.discountText.isEmpty ? "0" : line.discountText).map { $0 >= 0 } == true
                       }),
-                      Set(draft.splitLines.compactMap(\.accountID)).count >= 2 else { return "组合付款账户或金额无效。" }
+                      Set(draft.splitLines.compactMap(\.accountID)).count == draft.splitLines.count else { return "组合付款账户或金额无效。" }
                 var total: Int64 = 0
                 for line in draft.splitLines {
                     guard let value = Money.parseMinorUnits(line.amountText) else { return "组合付款金额无效。" }
@@ -263,7 +277,7 @@ extension LedgerStore {
         snapshot.relatedLoanAccountID = nil; snapshot.reimbursementBatchID = nil
         snapshot.reimbursementAllocations = nil; snapshot.reimbursementSettled = nil
         snapshot.reimbursementAdjustmentReceiptID = nil; snapshot.refundIncomeExcluded = nil; snapshot.foreignTransfer = nil
-        snapshot.splitLines = draft.isSplitPayment ? draft.splitLines.compactMap { line in
+        let lines: [LedgerSplitLine] = draft.isSplitPayment ? draft.splitLines.compactMap { line in
             guard let accountID = line.accountID, let lineAmount = Money.parseMinorUnits(line.amountText) else { return nil }
             return LedgerSplitLine(id: line.id, accountID: accountID, categoryID: category?.id, category: savedCategoryName, amountMinor: lineAmount)
         } : []
@@ -274,14 +288,14 @@ extension LedgerStore {
         var updated = savedRecordTemplates
         let template: LedgerRecordTemplate
         if let existing {
-            template = LedgerRecordTemplate(id: existing.id, bookID: existing.bookID, name: name, createdAt: existing.createdAt, entry: snapshot)
+            template = LedgerRecordTemplate(id: existing.id, bookID: existing.bookID, name: name, createdAt: existing.createdAt, entry: snapshot, splitLines: lines)
             guard let index = updated.firstIndex(where: { $0.id == existing.id }) else { return "找不到当前账本中的模板。" }
             updated[index] = template
         } else {
-            template = LedgerRecordTemplate(id: UUID(), bookID: bookID, name: name, createdAt: Date(), entry: snapshot)
+            template = LedgerRecordTemplate(id: UUID(), bookID: bookID, name: name, createdAt: Date(), entry: snapshot, splitLines: lines)
             updated.append(template)
         }
-        guard templateSnapshotIsRestorable(snapshot, in: bookID, requireVisibleAccounts: false) else { return "模板包含无法恢复的账户或分类引用。" }
+        guard templateSnapshotIsRestorable(snapshot, lines: lines, in: bookID, requireVisibleAccounts: false) else { return "模板包含无法恢复的账户或分类引用。" }
         return persistRecordTemplates(updated)
     }
 
@@ -306,8 +320,8 @@ extension LedgerStore {
     public func makeDraftForTemplateEditing(_ templateID: UUID) -> EntryDraft? {
         guard let bookID = activeBookID,
               let template = savedRecordTemplates.first(where: { $0.id == templateID && $0.bookID == bookID }),
-              templateSnapshotIsRestorable(template.entry, in: bookID, requireVisibleAccounts: false) else { return nil }
-        let draft = EntryDraft(templateEntry: template.entry, accounts: accounts)
+              templateSnapshotIsRestorable(template.entry, lines: template.splitLines, in: bookID, requireVisibleAccounts: false) else { return nil }
+        let draft = EntryDraft(templateEntry: template.entry, accounts: accounts, lines: template.splitLines)
         if let category = templateCategory(for: template.entry, in: bookID) { draft.selectCategory(category) }
         draft.templateDraftOrigin = LedgerTemplateDraftOrigin(bookID: bookID, originalTemplate: template)
         return draft.editingEntryID == nil ? draft : nil
@@ -316,13 +330,13 @@ extension LedgerStore {
     public func makeDraftFromTemplate(_ templateID: UUID) -> EntryDraft? {
         guard let bookID = activeBookID,
               let template = currentBookTemplates.first(where: { $0.id == templateID }),
-              templateSnapshotIsRestorable(template.entry, in: bookID, requireVisibleAccounts: true) else { return nil }
+              templateSnapshotIsRestorable(template.entry, lines: template.splitLines, in: bookID, requireVisibleAccounts: true) else { return nil }
         let source = template.entry
         let draft = makeDraft(kind: source.kind)
         let available = Set(selectableAccounts().map(\.id))
         // Any unavailable non-nil reference invalidates the template. It must
         // not be silently converted into an external side or another account.
-        let references = [source.accountID, source.fromAccountID, source.toAccountID, source.feeAccountID, source.discountAccountID] + source.splitLines.map(\.accountID)
+        let references = [source.accountID, source.fromAccountID, source.toAccountID, source.feeAccountID, source.discountAccountID] + template.splitLines.map(\.accountID)
         guard references.compactMap({ $0 }).allSatisfy(available.contains) else { return nil }
         func usable(_ id: UUID?) -> UUID? { id.flatMap { available.contains($0) ? $0 : nil } }
         draft.amountText = Money.inputString(source.amountMinor)
@@ -338,8 +352,8 @@ extension LedgerStore {
         draft.note = source.note; draft.tagIDs = Set(source.tagIDs)
         draft.excludeFromIncomeExpense = source.excludeFromIncomeExpense; draft.excludeFromBudget = source.excludeFromBudget
         draft.isReimbursable = source.isReimbursable
-        draft.isSplitPayment = source.kind == .expense && !source.splitLines.isEmpty
-        draft.splitLines = EntrySplitDraft.editingLines(source).map { EntrySplitDraft(accountID: usable($0.accountID), amountText: $0.amountText, discountText: $0.discountText) }
+        draft.isSplitPayment = source.kind == .expense && !template.splitLines.isEmpty
+        draft.splitLines = EntrySplitDraft.editingLines(source, lines: template.splitLines).map { EntrySplitDraft(accountID: usable($0.accountID), amountText: $0.amountText, discountText: $0.discountText) }
         return draft
     }
 }

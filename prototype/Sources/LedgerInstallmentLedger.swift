@@ -78,7 +78,7 @@ public enum LedgerInstallmentLedger {
                 tagIDs: entry.tagIDs,
                 feeMinor: entry.feeMinor,
                 discountMinor: entry.discountMinor,
-                isSplitPayment: !entry.splitLines.isEmpty,
+                isSplitPayment: entry.isSplitGroupMember,
                 excludeFromIncomeExpense: entry.excludeFromIncomeExpense,
                 excludeFromBudget: entry.excludeFromBudget
             )

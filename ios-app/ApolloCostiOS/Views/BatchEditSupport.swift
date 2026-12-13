@@ -247,7 +247,7 @@ private struct BatchEditForm: View {
     }
     private var accounts: [LedgerAccount] {
         guard let first = entries.first, entries.allSatisfy({
-            [.expense, .income].contains($0.kind) && $0.splitLines.isEmpty && $0.currencyCode == first.currencyCode
+            [.expense, .income].contains($0.kind) && !$0.isSplitGroupMember && $0.currencyCode == first.currencyCode
         }) else { return [] }
         return store.selectableAccounts(in: bookID).filter { $0.currencyCode == first.currencyCode }
     }

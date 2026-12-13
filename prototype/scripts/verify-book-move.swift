@@ -63,11 +63,19 @@ import Foundation
   check(reloaded.balanceMinor(for:a) == 9100 && reloaded.entries.count == 2,"round trip keeps financial amount and row count")
   let stable=try Data(contentsOf:path)
   check(reloaded.moveEntry(expense.id,to:source,categoryID:clothing.id) == nil && (try? Data(contentsOf:path)) == stable,"same-book selection is a no-op")
+  func addPrivateSibling(_ doc: inout LedgerDocument) {
+   let extra = LedgerAccount(name: "独立账户", openingBalanceMinor: 0, bookID: doc.entries[0].bookID)
+   doc.accounts.append(extra)
+   doc.entries[0].splitGroupID = UUID(); doc.entries[0].splitLineIndex = 0
+   var sibling = doc.entries[0]
+   sibling.id = UUID(); sibling.splitLineIndex = 1; sibling.accountID = extra.id
+   doc.entries.append(sibling)
+  }
   for variant in ["tag","refund","split","foreign"] {
    var guarded=doc
    if variant == "tag" {guarded.entries[0].tagIDs=[UUID()]}
    if variant == "refund" {guarded.entries.append(LedgerEntry(date:date,kind:.refund,amountMinor:10,accountID:a,sourceExpenseID:expense.id,category:"退款",note:"linked",bookID:source))}
-   if variant == "split" {guarded.entries[0].splitLines=[LedgerSplitLine(accountID:a,categoryID:clothing.id,category:clothing.name,amountMinor:1000)]}
+   if variant == "split" { addPrivateSibling(&guarded) }
    if variant == "foreign" {guarded.entries[0].currencyCode="USD";guarded.entries[0].originalAmountMinor=100}
    let file=root.appendingPathComponent(variant+".json");try LedgerPersistence(fileURL:file).save(guarded)
    let g=LedgerStore(fileURL:file);g.selectBook(source);let before=try Data(contentsOf:file)
@@ -158,7 +166,7 @@ import Foundation
    switch mode {
    case "tag": guarded.entries[0].tagIDs = [UUID()]
    case "invalid-linked-refund": guarded.entries.append(LedgerEntry(date:date,kind:.refund,amountMinor:100000,accountID:a,sourceExpenseID:expense.id,category:"退款",note:"fictional linked refund",bookID:source))
-   case "split": guarded.entries[0].splitLines = [LedgerSplitLine(accountID:a,categoryID:clothing.id,category:clothing.name,amountMinor:1000)]
+   case "split": addPrivateSibling(&guarded)
    case "foreign": guarded.entries[0].currencyCode = "USD";guarded.entries[0].originalAmountMinor = 100
    case "loan": guarded.entries[0].relatedLoanAccountID = UUID()
    case "foreign-account": guarded.accounts[0].currencyCode = "USD";guarded.accounts[0].assetValuationRate = "6.68507154"
@@ -376,7 +384,7 @@ import Foundation
     case "discount":invalid.entries[0].discountMinor=1;invalid.entries[0].discountAccountID=cash.id
     case "image":invalid.entries[0].attachmentPaths=["attachments/experimental.png"]
     case "location":invalid.entries[0].location=LedgerLocation(latitude:"0",longitude:"0",label:"实验位置")
-    case "split":invalid.entries[0].splitLines=[LedgerSplitLine(accountID:cash.id,category:srcCat.name,amountMinor:200)]
+    case "split": addPrivateSibling(&invalid)
     case "refund":invalid.entries.append(LedgerEntry(date:date,kind:.refund,amountMinor:1,accountID:cash.id,sourceExpenseID:row.id,category:"实验退款",note:"实验",bookID:dst.id))
     case "pending":invalid.entries[0].isReimbursable=true;invalid.entries[0].reimbursementStatus = .pending
     case "excluded":invalid.entries[0].excludeFromIncomeExpense=true
@@ -396,11 +404,17 @@ import Foundation
   do {
    let src=LedgerBook(name:"实验组合来源"),dst=LedgerBook(name:"实验组合目标")
    let srcCat=LedgerCategory(bookID:src.id,name:"餐饮",kind:.expense),dstCat=LedgerCategory(bookID:dst.id,name:"购汇",kind:.expense)
-   let cash1=LedgerAccount(name:"实验DK现金A",openingBalanceMinor:99800,bookID:src.id),cash2=LedgerAccount(name:"实验DK现金B",openingBalanceMinor:50300,bookID:src.id)
-   let lines=[cash1,cash2].map { LedgerSplitLine(accountID:$0.id,categoryID:srcCat.id,category:srcCat.name,amountMinor:100) }
-   var row=LedgerEntry(date:date,kind:.expense,amountMinor:200,accountID:cash1.id,category:srcCat.name,note:"实验DK组合",bookID:src.id,categoryID:srcCat.id,createdAt:date,updatedAt:date);row.splitLines=lines
+   var cash1=LedgerAccount(name:"实验DK现金A",openingBalanceMinor:99800,bookID:src.id),cash2=LedgerAccount(name:"实验DK现金B",openingBalanceMinor:50300,bookID:src.id)
+   cash1.sharedAcrossBooks = true; cash2.sharedAcrossBooks = true
+   let group = UUID()
+   let lines = [cash1,cash2].enumerated().map { index, account -> LedgerEntry in
+    var item = LedgerEntry(date:date,kind:.expense,amountMinor:100,accountID:account.id,category:srcCat.name,note:"实验DK组合",bookID:src.id,categoryID:srcCat.id,createdAt:date,updatedAt:date)
+    item.splitGroupID = group; item.splitLineIndex = index
+    return item
+   }
+   let row = lines[0]
    let sentinel=LedgerEntry(date:date,kind:.income,amountMinor:777,category:"实验保留",note:"实验其他本保留",bookID:dst.id,createdAt:date,updatedAt:date)
-   let fixture=LedgerDocument(books:[src,dst],accounts:[cash1,cash2],categories:[srcCat,dstCat],tags:[],entries:[row,sentinel])
+   let fixture=LedgerDocument(books:[src,dst],accounts:[cash1,cash2],categories:[srcCat,dstCat],tags:[],entries:lines + [sentinel])
    let file=root.appendingPathComponent("DK-split.json");try LedgerPersistence(fileURL:file).save(fixture)
    let store=LedgerStore(fileURL:file);store.selectBook(src.id)
    check(store.balanceMinor(for:cash1.id)==99700 && store.balanceMinor(for:cash2.id)==50200,"DK each cash account pays exactly its one-yuan allocation")
@@ -414,45 +428,40 @@ import Foundation
    check(store.moveEntry(row.id,to:dst.id,categoryID:dstCat.id)==nil && store.activeBookID==dst.id,"DK direct split move commits explicit destination root")
    let saved=try LedgerPersistence(fileURL:file).loadOrSeed();let moved=saved.entries.first{$0.id==row.id}!
    var expected=row;expected.bookID=dst.id;expected.categoryID=dstCat.id;expected.category=dstCat.name;expected.updatedAt=moved.updatedAt
-   for i in expected.splitLines.indices { expected.splitLines[i].categoryID=dstCat.id;expected.splitLines[i].category=dstCat.name }
-   expected.retainAccountPostings([cash1.id, cash2.id])
-   check(moved==expected,"DK parent and both allocation IDs/amounts/accounts/notes/dates retained; each classification remapped with parent")
+   check(moved == expected && saved.entries.filter { $0.splitGroupID == group && $0.bookID == dst.id && $0.categoryID == dstCat.id }.count == 2, "DK both member IDs and categories move together")
    check(store.balanceMinor(for: cash1.id, in: src.id)==99700 && store.balanceMinor(for: cash2.id, in: src.id)==50200,"DK move never debits either cash account again")
-   check(saved.accounts==fixture.accounts && store.selectableAccounts().isEmpty,"DK retains both allocation accounts without changing ownership/openings")
+   check(saved.accounts==fixture.accounts && store.selectableAccounts().count == 2,"DK retains both allocation accounts without changing ownership/openings")
    check(Dictionary(uniqueKeysWithValues:saved.categories.map{($0.id,$0)})==Dictionary(uniqueKeysWithValues:fixture.categories.map{($0.id,$0)}) && saved.tags==fixture.tags && saved.entries.first{$0.id==sentinel.id}==sentinel,"DK no category copies, tag changes or unrelated financial changes")
    let reload=LedgerStore(fileURL:file);reload.selectBook(dst.id)
    check(reload.entries.first{$0.id==row.id}==moved && reload.balanceMinor(for: cash1.id, in: src.id)==99700 && reload.balanceMinor(for: cash2.id, in: src.id)==50200,"DK whole linked allocation structure and both cash balances survive reload")
    check(reload.moveEntry(row.id,to:src.id,categoryID:srcCat.id)==nil,"DK reverse through original root commits")
    let returned=try LedgerPersistence(fileURL:file).loadOrSeed();var back=returned.entries.first{$0.id==row.id}!;back.updatedAt=row.updatedAt
    check(back==row && reload.balanceMinor(for:cash1.id)==99700 && reload.balanceMinor(for:cash2.id)==50200,"DK reverse restores exact parent and every original allocation field")
-   for mode in ["one-line","three-lines","duplicate-account","duplicate-line-id","mismatched-parent-account","wrong-total","zero-allocation","overflow-total","mixed-category","missing-category","child-source","child-target","bank","USD","archived-account","private-foreign-owner","tag","discount","image","location","pending","refund","foreign-book"] {
+   for mode in ["one-line","index","duplicate-account","duplicate-id","zero","overflow","mixed-category","orphan-image","missing-category","child-source","child-target","archived-account","private","tag","foreign-book"] {
     var bad=fixture;let chosen=dstCat.id
     switch mode {
-    case "one-line":bad.entries[0].splitLines.removeLast()
-    case "three-lines":bad.entries[0].splitLines.append(LedgerSplitLine(accountID:cash1.id,categoryID:srcCat.id,category:srcCat.name,amountMinor:1))
-    case "duplicate-account":bad.entries[0].splitLines[1].accountID=cash1.id
-    case "duplicate-line-id":bad.entries[0].splitLines[1].id=lines[0].id
-    case "mismatched-parent-account":bad.entries[0].accountID=cash2.id
-    case "wrong-total":bad.entries[0].amountMinor=201
-    case "zero-allocation":bad.entries[0].splitLines[0].amountMinor=0
-    case "overflow-total":bad.entries[0].splitLines[0].amountMinor=Int64.max;bad.entries[0].splitLines[1].amountMinor=Int64.max
-    case "mixed-category":bad.entries[0].splitLines[1].categoryID=dstCat.id;bad.entries[0].splitLines[1].category=dstCat.name
-    case "missing-category":bad.categories.removeFirst()
-    case "child-source":bad.categories[0].parentID=UUID()
-    case "child-target":bad.categories[1].parentID=UUID()
-    case "bank":bad.accounts[1].kind = .bank
-    case "USD":bad.accounts[1].currencyCode="USD"
-    case "archived-account":bad.accounts[1].isArchived=true
-    case "private-foreign-owner":bad.accounts[1].bookID=dst.id
-    case "tag":bad.entries[0].tagIDs=[UUID()]
-    case "discount":bad.entries[0].discountMinor=1;bad.entries[0].discountAccountID=cash1.id
-    case "image":bad.entries[0].attachmentPaths=["attachments/experimental.png"]
-    case "location":bad.entries[0].location=LedgerLocation(latitude:"0",longitude:"0",label:"实验位置")
-    case "pending":bad.entries[0].isReimbursable=true;bad.entries[0].reimbursementStatus = .pending
-    case "refund":bad.entries.append(LedgerEntry(date:date,kind:.refund,amountMinor:1,accountID:cash1.id,sourceExpenseID:row.id,category:"实验退款",note:"实验",bookID:dst.id))
-    default:bad.books[1].currencyCode="USD"
+    case "one-line": bad.entries.removeFirst()
+    case "index": bad.entries[1].splitLineIndex = 2
+    case "duplicate-account": bad.entries[1].accountID = cash1.id
+    case "duplicate-id": bad.entries[1].id = row.id
+    case "zero": bad.entries[0].amountMinor = 0
+    case "overflow": bad.entries[0].amountMinor = Int64.max
+    case "mixed-category": bad.entries[1].categoryID = dstCat.id
+    case "orphan-image": bad.entries[1].attachmentPaths = ["attachments/bad.png"]
+    case "missing-category": bad.categories.removeFirst()
+    case "child-source": bad.categories[0].parentID = UUID()
+    case "child-target": bad.categories[1].parentID = UUID()
+    case "archived-account": bad.accounts[1].isArchived = true
+    case "private": bad.accounts[1].sharedAcrossBooks = false
+    case "tag": let id = UUID(); bad.entries[0].tagIDs = [id]; bad.entries[1].tagIDs = [id]
+    default: bad.books[1].currencyCode = "USD"
     }
-    let p=root.appendingPathComponent("DK-"+mode+".json");try LedgerPersistence(fileURL:p).save(bad)
+    let p=root.appendingPathComponent("DK-"+mode+".json")
+    if ["one-line","index","duplicate-account","duplicate-id","zero","overflow","mixed-category","orphan-image"].contains(mode) {
+     check((try? LedgerPersistence(fileURL:p).save(bad)) == nil, "invalid group rejected before move: " + mode)
+     continue
+    }
+    try LedgerPersistence(fileURL:p).save(bad)
     let guarded=LedgerStore(fileURL:p);guarded.selectBook(src.id);let bytes=try Data(contentsOf:p),rows=guarded.entries,accounts=guarded.accounts,book=guarded.activeBookID
     check(guarded.moveEntry(row.id,to:dst.id,categoryID:chosen) != nil && (try? Data(contentsOf:p))==bytes && guarded.entries==rows && guarded.accounts==accounts && guarded.activeBookID==book,"DK invalid/unobserved allocation graph rejects atomically: "+mode)
    }

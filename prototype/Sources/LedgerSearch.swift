@@ -256,8 +256,13 @@ public struct LedgerSearchBatchSelection {
 
     private static func relatedIDs(to roots: Set<UUID>, in entries: [LedgerEntry]) -> Set<UUID> {
         var neighbors: [UUID: Set<UUID>] = [:]
+        var firstMember: [UUID: UUID] = [:]
         for entry in entries {
             var links = entry.claimSourceIDs
+            if let group = entry.splitGroupID {
+                if let first = firstMember[group] { links.insert(first) }
+                else { firstMember[group] = entry.id }
+            }
             if let original = entry.sourceExpenseID { links.insert(original) }
             if let receipt = entry.reimbursementAdjustmentReceiptID { links.insert(receipt) }
             for link in links {
@@ -295,7 +300,7 @@ public enum LedgerSearchEngine {
     }
     public static let suggestions = ["全部", "仅支出", "仅收入", "报销", "退款", "优惠", "不计收支", "不计预算", "转账", "还款", "包含图片", "不包含图片", "不包含账户"]
     public static func accountIDs(_ entry: LedgerEntry) -> Set<UUID> {
-        Set([entry.accountID, entry.relatedLoanAccountID, entry.fromAccountID, entry.toAccountID, entry.feeAccountID, entry.discountAccountID].compactMap { $0 } + entry.splitLines.compactMap(\.accountID))
+        Set([entry.accountID, entry.relatedLoanAccountID, entry.fromAccountID, entry.toAccountID, entry.feeAccountID, entry.discountAccountID].compactMap { $0 })
     }
     public static func isBatchSelectable(_ entry: LedgerEntry) -> Bool { entry.kind != .refund }
 
@@ -312,6 +317,19 @@ public enum LedgerSearchEngine {
         } else { range = filter.time.interval(asOf: date, calendar: calendar, rules: periodRules) }
         let query = filter.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let priceQuery = !refundIncomeProjection && !incomeComponents ? LedgerPriceSearchPolicy.query(query) : nil
+        // Never match a hidden or filtered-out sibling by a whole-group amount.
+        var priceGroups = Set<UUID>()
+        if let priceQuery, filter.accountIDs.isEmpty, filter.entryIDs == nil, filter.entryIdentities == nil {
+            let payments = document.entries.filter(\.isSplitGroupMember)
+            for (id, members) in Dictionary(grouping: payments, by: { $0.splitGroupID! }) {
+                guard members.count >= 2, showsHidden || members.allSatisfy({ accountIDs($0).isDisjoint(with: hidden) }) else { continue }
+                let gross = members.reduce(Decimal(0)) { $0 + Decimal($1.amountMinor) }
+                let paid = gross - members.reduce(Decimal(0)) { $0 + Decimal($1.discountMinor) }
+                if [gross, paid].contains(where: { priceQuery.exactCandidates.contains(Money.inputString(Money.boundedMinor($0))) }) {
+                    priceGroups.insert(id)
+                }
+            }
+        }
         let allowedBooks = filter.excludesArchivedBooks ? filter.scopedBookIDs(in: document) : nil
         let result = document.entries.filter { entry in
             if let allowedBooks, entry.bookID.map(allowedBooks.contains) != true { return false }
@@ -322,7 +340,7 @@ public enum LedgerSearchEngine {
             if !showsHidden && !ids.isDisjoint(with: hidden) { return false }
             if !filter.bookIDs.isEmpty && entry.bookID.map(filter.bookIDs.contains) != true { return false }
             if !filter.accountIDs.isEmpty && ids.isDisjoint(with: filter.accountIDs) { return false }
-            if !filter.categoryIDs.isEmpty && Set([entry.categoryID].compactMap { $0 } + entry.splitLines.compactMap(\.categoryID)).isDisjoint(with: selectedCategories) { return false }
+            if !filter.categoryIDs.isEmpty && Set([entry.categoryID].compactMap { $0 }).isDisjoint(with: selectedCategories) { return false }
             if !filter.tagIDs.isEmpty {
                 let assigned = Set(entry.tagIDs)
                 if filter.matchesAllTags ? !filter.tagIDs.isSubset(of: assigned) : assigned.isDisjoint(with: filter.tagIDs) { return false }
@@ -350,9 +368,11 @@ public enum LedgerSearchEngine {
             case "还款":
                 return entry.kind == .transfer && document.accounts.contains { $0.id == entry.toAccountID && $0.kind == .credit }
             default:
+                if entry.splitGroupID.map(priceGroups.contains) == true { return true }
                 if let priceQuery, let price = entry.resolvedSearchPrice,
                    LedgerPriceSearchPolicy.matches(price, query: priceQuery, fuzzy: fuzzyAmountSearch) { return true }
                 var fields = [entry.category, entry.note, entry.kind.title] + ids.compactMap { accountNames[$0] } + entry.tagIDs.compactMap { tagNames[$0] }
+                if entry.isSplitGroupMember { fields.append("组合付款") }
                 if entry.kind == .refund,
                    let original = LedgerRefundIncome.sourceExpense(for: entry, in: document.entries),
                    showsHidden || accountIDs(original).isDisjoint(with: hidden) {
@@ -476,3 +496,29 @@ public enum LedgerSearchEngine {
     }
 }
 
+
+extension LedgerSplitGroup {
+    public static func projections(matching rows: [LedgerEntry], in entries: [LedgerEntry]) -> [UUID: Self] {
+        let groups = Dictionary(grouping: rows.filter(\.isSplitGroupMember), by: { $0.splitGroupID! })
+        guard !groups.isEmpty else { return [:] }
+        var counts: [UUID: Int] = [:]
+        var refunds: [UUID: [LedgerEntry]] = [:]
+        for entry in entries {
+            if let id = entry.splitGroupID { counts[id, default: 0] += 1 }
+            if entry.kind == .refund, let id = entry.sourceExpenseID { refunds[id, default: []].append(entry) }
+        }
+        var result: [UUID: Self] = [:]
+        for (id, members) in groups {
+            let ordered = members.sorted { ($0.splitLineIndex ?? 0) < ($1.splitLineIndex ?? 0) }
+            let returned = ordered.reduce(Decimal(0)) { total, row in
+                total + (refunds[row.id] ?? []).reduce(Decimal(0)) { $0 + Decimal(max(0, $1.amountMinor)) }
+            }
+            result[id] = Self(id: id, members: ordered, accountCount: counts[id] ?? members.count,
+                              paid: members.reduce(0) { $0 + $1.expensePaidMinor },
+                              net: members.reduce(0) { $0 + LedgerReimbursementDisplayOptions.eligible($1, entries: refunds[$1.id] ?? []) },
+                              refunded: Money.boundedMinor(returned))
+        }
+        return result
+    }
+
+}

@@ -28,15 +28,13 @@ struct RelatedTransactionSections: View {
 
     var body: some View {
         Group {
-            if !entry.splitLines.isEmpty {
-                Section("组合付款") {
-                    ForEach(entry.splitLines) { line in
-                        VStack(alignment: .leading, spacing: 4) {
-                            LabeledContent(store.accountName(line.accountID), value: Money.display(line.amountMinor))
-                            if entry.discountMinor > 0, line.accountID == entry.discountAccountID {
-                                Text("优惠 " + Money.display(entry.discountMinor)).font(.caption).foregroundStyle(theme.income)
-                            }
-                        }
+            if let group = store.splitSummary(for: entry) {
+                Section("组合付款 · \(group.members.count) 户") {
+                    Text(group.summary).font(.subheadline).monospacedDigit()
+                    ForEach(group.members) { member in
+                        Button { selectedRow = .init(entry: member) } label: {
+                            Text(store.splitLineDescription(member)).font(.caption)
+                        }.disabled(member.id == entry.id)
                     }
                 }
             }
@@ -118,7 +116,7 @@ struct RefundSheet: View {
     init(source: LedgerEntry) {
         self.source = source
         _code = State(initialValue: source.currencyCode)
-        _accountID = State(initialValue: source.accountID ?? source.splitLines.first?.accountID)
+        _accountID = State(initialValue: source.accountID)
         _date = State(initialValue: max(source.date, Date()))
     }
 

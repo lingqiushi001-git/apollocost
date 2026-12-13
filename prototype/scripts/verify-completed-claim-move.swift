@@ -36,9 +36,11 @@ import Foundation
             check(movedParent.bookID == target.id && movedReceipt.bookID == target.id && moved.entries.count == settled.entries.count, "both original identities move without duplication")
             var expectedParent = parent; expectedParent.bookID = target.id; expectedParent.categoryID = movedParent.categoryID; expectedParent.category = movedParent.category; expectedParent.updatedAt = movedParent.updatedAt
             var expectedReceipt = receipt; expectedReceipt.bookID = target.id; expectedReceipt.categoryID = movedReceipt.categoryID; expectedReceipt.category = movedReceipt.category; expectedReceipt.updatedAt = movedReceipt.updatedAt
+            expectedParent.retainAccountPostings([a.id])
+            expectedReceipt.retainAccountPostings([funding])
             check(movedParent == expectedParent && movedReceipt == expectedReceipt, "all financial metadata links dates notes and flags preserved")
             check(moved.entries.first { $0.id == untouched.id } == savedUntouched && moved.books == settled.books && moved.tags == settled.tags, "other book record books and tags untouched")
-            check(store.balanceMinor(for: a.id) == (sameAccount ? 10000 : 9000) && store.balanceMinor(for: b.id) == (sameAccount ? 0 : 1000), "cash endpoints unchanged by migration")
+            check(store.balanceMinor(for: a.id, in: source.id) == (sameAccount ? 10000 : 9000) && store.balanceMinor(for: b.id, in: source.id) == (sameAccount ? 0 : 1000), "cash endpoints unchanged by migration")
             check(movedParent.reimbursementBadge(in: moved.entries) == "全额报销", "badge follows relationship after migration")
             let summary = LedgerSearchEngine.summary([movedParent,movedReceipt], document: moved)!
             check(summary.expense == 0 && summary.income == 0 && summary.reimbursed == 1000 && summary.reimbursementIncome == 1000, "no ordinary income or spending is manufactured")
@@ -74,7 +76,15 @@ import Foundation
                     case "fee": bad.entries[p].feeMinor = 1
                     default: break
                     }
-                    let file = root.appendingPathComponent(mode + ".json"); try LedgerPersistence(fileURL: file).save(bad)
+                    let file = root.appendingPathComponent(mode + ".json")
+                    if ["receipt-amount", "receipt-batch", "allocation", "cross-book"].contains(mode) {
+                        do { try LedgerPersistence(fileURL: file).save(bad); preconditionFailure(mode) }
+                        catch CocoaError.fileReadCorruptFile {
+                            check(!FileManager.default.fileExists(atPath: file.path), "reject invalid v45 receipt: " + mode)
+                        }
+                        continue
+                    }
+                    try LedgerPersistence(fileURL: file).save(bad)
                     let rejected = LedgerStore(fileURL: file); rejected.selectBook(source.id); let bytes = try Data(contentsOf: file)
                     let ids: Set<UUID> = [mode == "receipt-only" ? receipt.id : parent.id]
                     check(rejected.batchMoveRecords(entryIDs: ids, to: target.id) != nil && (try? Data(contentsOf: file)) == bytes, "unsupported closure writes nothing: " + mode)

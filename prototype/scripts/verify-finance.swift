@@ -208,7 +208,7 @@ import Foundation
         let newAccount = reopened.accounts.first(where: { $0.name == "临时账户" })!
         let newAccountPastDraft = reopened.makeDraft(kind: .expense, defaultAccountID: newAccount.id)
         newAccountPastDraft.amountText = "10"
-        newAccountPastDraft.date = Date(timeIntervalSinceNow: -3600)
+        newAccountPastDraft.date = Calendar.current.startOfDay(for: newAccount.openingBalanceDate).addingTimeInterval(-1)
         expect(reopened.save(newAccountPastDraft) == nil, "new account backdated expense saved")
         expect(reopened.balanceMinor(for: newAccount.id) == 10_000, "new account opening balance starts at creation")
         let reopenedAgain = LedgerStore(fileURL: root.appendingPathComponent("balance.json"))
@@ -251,14 +251,14 @@ import Foundation
         reimbStore.deletePendingEntry()
         expect(reimbStore.balanceMinor(for: reimbAccount) == 94_000 && reimbStore.remainingReimbursementMinor(for: source.id) == 6_000, "undo recalculates reimbursement")
         expect(reimbStore.applyReimbursement(expenseID: source.id, amountText: "40", date: Date(), accountID: reimbAccount, remainderPolicy: .closeRemainder) == nil, "partial reimbursement can close")
-        expect(reimbStore.entries.first(where: { $0.id == source.id })?.reimbursementStatus == .closed && reimbStore.pendingReimbursementExpenses.isEmpty, "closed remainder leaves pending list")
+        expect(reimbStore.entries.first(where: { $0.id == source.id })?.reimbursementSettled == true && reimbStore.pendingReimbursementExpenses.isEmpty, "closed remainder leaves pending list")
         let closedRefund = reimbStore.makeDraft(kind: .refund, defaultAccountID: reimbAccount)
         closedRefund.amountText = "10"
         closedRefund.sourceExpenseID = source.id
-        expect(reimbStore.save(closedRefund) == nil && reimbStore.entries.first(where: { $0.id == source.id })?.reimbursementStatus == .closed, "refund preserves manual close")
+        expect(reimbStore.save(closedRefund) == nil && reimbStore.entries.first(where: { $0.id == source.id })?.reimbursementSettled == true, "refund preserves manual close")
         reimbStore.pendingDeleteID = reimbStore.entries.first(where: { $0.kind == .refund && $0.sourceExpenseID == source.id })!.id
         reimbStore.deletePendingEntry()
-        expect(reimbStore.entries.first(where: { $0.id == source.id })?.reimbursementStatus == .closed, "deleting refund preserves manual close")
+        expect(reimbStore.entries.first(where: { $0.id == source.id })?.reimbursementSettled == true, "deleting refund preserves manual close")
 
         var overlap = LedgerDocument.starter()
         let overlapBook = overlap.books[0].id
@@ -334,7 +334,7 @@ import Foundation
         expect(refundFirst.applyReimbursement(expenseID: reopenedExpense.id, amountText: "70", date: Date(), accountID: reopenedAccount, remainderPolicy: .keepPending) == nil, "net remainder reimbursed")
         refundFirst.pendingDeleteID = refundFirst.entries.first(where: { $0.kind == .refund })!.id
         refundFirst.deletePendingEntry()
-        expect(refundFirst.remainingReimbursementMinor(for: reopenedExpense.id) == 2_000 && refundFirst.entries.first(where: { $0.id == reopenedExpense.id })?.reimbursementStatus == .partial, "deleting earlier refund reopens completed reimbursement")
+        expect(refundFirst.remainingReimbursementMinor(for: reopenedExpense.id) == 0 && refundFirst.entries.contains { $0.isReimbursementAdjustment && $0.kind == .expense && $0.amountMinor == 2000 }, "reversing an earlier refund recomputes settled shortfall")
 
         let overageStore = try fixture("refund-overage", reopenedFixture)
         let overageRefund = overageStore.makeDraft(kind: .refund, defaultAccountID: reopenedAccount)
@@ -342,10 +342,10 @@ import Foundation
         overageRefund.sourceExpenseID = reopenedExpense.id
         expect(overageStore.save(overageRefund) == nil, "refund before overage saved")
         expect(overageStore.applyReimbursement(expenseID: reopenedExpense.id, amountText: "80", date: Date(), accountID: reopenedAccount, remainderPolicy: .keepPending) == nil, "reimbursement over reduced eligibility saved")
-        expect(overageStore.reimbursementIncomeEntries.first?.note.contains("登记时超额") == true, "overage note identifies registration time")
+        expect(overageStore.reimbursementIncomeEntries.first?.reimbursementAllocationSnapshot?.overageMinor == 1000, "snapshot freezes original overage")
         overageStore.pendingDeleteID = overageStore.entries.first(where: { $0.kind == .refund })!.id
         overageStore.deletePendingEntry()
-        expect(overageStore.remainingReimbursementMinor(for: reopenedExpense.id) == 1_000, "deleting refund recalculates previously excess reimbursement")
+        expect(overageStore.remainingReimbursementMinor(for: reopenedExpense.id) == 0 && overageStore.entries.contains { $0.isReimbursementAdjustment && $0.kind == .expense && $0.amountMinor == 1000 }, "deleting refund recalculates previously excess reimbursement")
         var assets = LedgerDocument.starter()
         let assetsBook = assets.books[0].id
         assets.accounts[1].openingBalanceMinor = -10_000
@@ -448,7 +448,7 @@ import Foundation
         let thisStart = searchCalendar.date(from: DateComponents(year: 2026, month: 10, day: 1))!
         let nextStart = searchCalendar.date(from: DateComponents(year: 2026, month: 11, day: 1))!
         let prior = searchCalendar.date(from: DateComponents(year: 2026, month: 9, day: 30, hour: 23))!
-        let searchExpense = LedgerEntry(date: thisStart, kind: .expense, amountMinor: 3000, accountID: searchA, category: "餐饮", note: "茶", bookID: searchBook, discountMinor: 100, discountAccountID: extra.id, splitLines: [LedgerSplitLine(accountID: searchB, category: "餐饮", amountMinor: 3000)])
+        let searchExpense = LedgerEntry(date: thisStart, kind: .expense, amountMinor: 3000, accountID: searchB, category: "餐饮", note: "茶", bookID: searchBook, discountMinor: 100, discountAccountID: extra.id)
         let searchTransfer = LedgerEntry(date: searchNow, kind: .transfer, amountMinor: 2000, fromAccountID: searchB, toAccountID: searchA, feeMinor: 100, feeAccountID: extra.id, category: "账户互转", note: "", bookID: searchBook)
         let previousEntry = LedgerEntry(date: prior, kind: .income, amountMinor: 1000, accountID: searchA, category: "收入", note: "", bookID: searchBook)
         let nextEntry = LedgerEntry(date: nextStart, kind: .income, amountMinor: 500, accountID: searchB, category: "收入", note: "", bookID: searchBook)
@@ -489,7 +489,10 @@ import Foundation
         expect(advancedFind(rootCategory.id, searchTag.id, thisStart, thisStart).map(\.id) == [taggedExpense.id], "parent category includes archived child and tag intersection")
         expect(advancedFind(childCategory.id, nil, thisStart, thisStart).map(\.id) == [taggedExpense.id], "child category exact match")
         expect(advancedFind(nil, UUID(), thisStart, thisStart).isEmpty, "unmatched tag excluded")
-        let splitCategoryEntry = LedgerEntry(date: searchNow, kind: .expense, amountMinor: 100, accountID: searchA, category: "其他", note: "", bookID: searchBook, splitLines: [LedgerSplitLine(accountID: searchB, categoryID: childCategory.id, category: "茶饮", amountMinor: 100)])
+        var splitCategoryEntry = LedgerEntry(date: searchNow, kind: .expense, amountMinor: 100, accountID: searchA, category: "茶饮", note: "", bookID: searchBook, categoryID: childCategory.id)
+        splitCategoryEntry.splitGroupID = UUID(); splitCategoryEntry.splitLineIndex = 0
+        var sibling = splitCategoryEntry
+        sibling.id = UUID(); sibling.accountID = searchB; sibling.splitLineIndex = 1
         expect(advanced.filterEntries([splitCategoryEntry], query: "", kind: nil, accountID: nil, period: .all, categoryID: rootCategory.id).count == 1, "category filter includes split line category")
         var dstCalendar = Calendar(identifier: .gregorian)
         dstCalendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
@@ -611,13 +614,13 @@ import Foundation
         var categoryDoc = searchDoc
         let targetCategory = LedgerCategory(bookID: searchBook, name: "午餐", kind: .expense)
         categoryDoc.categories.append(targetCategory)
-        categoryDoc.entries = [taggedExpense, splitCategoryEntry, previousEntry, searchTransfer]
+        categoryDoc.entries = [taggedExpense, splitCategoryEntry, sibling, previousEntry, searchTransfer]
         let categoryStore = try fixture("batch-category", categoryDoc)
-        let categoryIDs: Set<UUID> = [taggedExpense.id, splitCategoryEntry.id]
+        let categoryIDs: Set<UUID> = [taggedExpense.id, splitCategoryEntry.id, sibling.id]
         let categoryBalanceBefore = categoryStore.balanceMinor(for: searchA)
         expect(categoryStore.batchUpdateCategory(entryIDs: categoryIDs, categoryID: targetCategory.id) == nil, "batch category saved")
         expect(categoryStore.entries.filter { categoryIDs.contains($0.id) }.allSatisfy { $0.categoryID == targetCategory.id && $0.category == targetCategory.name }, "selected categories updated")
-        expect(categoryStore.entries.first(where: { $0.id == splitCategoryEntry.id })?.splitLines.allSatisfy { $0.categoryID == targetCategory.id && $0.category == targetCategory.name } == true, "split line categories updated")
+        expect(categoryStore.splitMembers(of: splitCategoryEntry).allSatisfy { $0.categoryID == targetCategory.id && $0.category == targetCategory.name } == true, "split line categories updated")
         expect(categoryStore.balanceMinor(for: searchA) == categoryBalanceBefore && categoryStore.entries.first(where: { $0.id == taggedExpense.id })?.tagIDs == [searchTag.id], "category edit preserves balances and tags")
         let categoryReload = LedgerStore(fileURL: root.appendingPathComponent("batch-category.json"))
         expect(categoryReload.entries.first(where: { $0.id == taggedExpense.id })?.categoryID == targetCategory.id, "batch category persists")
@@ -676,7 +679,7 @@ import Foundation
         dateDoc.entries = [datedExpense]
         let dateStore = try fixture("batch-date-baseline", dateDoc)
         expect(dateStore.balanceMinor(for: dateAccount) == 90000, "expense after baseline affects balance")
-        expect(dateStore.batchUpdateDate(entryIDs: [datedExpense.id], date: baseline.addingTimeInterval(-3600)) == nil && dateStore.balanceMinor(for: dateAccount) == 100000, "moving entry before baseline recalculates balance")
+        expect(dateStore.batchUpdateDate(entryIDs: [datedExpense.id], date: Calendar.current.startOfDay(for: baseline).addingTimeInterval(-1)) == nil && dateStore.balanceMinor(for: dateAccount) == 100000, "moving entry before baseline recalculates balance")
         var accountDoc = flagDoc
         let archivedTarget = LedgerAccount(name: "已归档账户", openingBalanceMinor: 0, bookID: flagBook, isArchived: true)
         let foreignTarget = LedgerAccount(name: "其他币种", openingBalanceMinor: 0, bookID: flagBook, currencyCode: "USD")
@@ -1037,7 +1040,7 @@ import Foundation
             draft.amountText = "1"
             draft.fromAccountID = from ? doc.accounts[0].id : nil
             draft.toAccountID = to ? doc.accounts[0].id : nil
-            expect(store.save(draft) == nil, "iCost T07/T08 \(name) saves")
+            expect((store.save(draft) == nil) == (name != "same"), "T07/T08 \(name) enforces distinct transfer endpoints")
             expect(store.balanceMinor(for: doc.accounts[0].id) == expectedA && store.balanceMinor(for: doc.accounts[1].id) == expectedB, "iCost T07/T08 \(name) balances match")
         }
         for (name, discount, refunds, destination, expectedA, expectedB, expense, income) in [
@@ -1227,7 +1230,7 @@ import Foundation
         var crossBookLedger = exportedBackup.ledger
         let foreignAccount = LedgerAccount(name: "其他账本", openingBalanceMinor: 0, bookID: crossBookLedger.books[1].id)
         crossBookLedger.accounts.append(foreignAccount)
-        crossBookLedger.entries.append(LedgerEntry(date: Date(), kind: .expense, amountMinor: 100, accountID: foreignAccount.id, category: "虚构", note: "", bookID: crossBookLedger.books[0].id, splitLines: [LedgerSplitLine(categoryID: UUID(), category: "不存在", amountMinor: 100)]))
+        crossBookLedger.entries.append(LedgerEntry(date: Date(), kind: .expense, amountMinor: 100, accountID: foreignAccount.id, category: "虚构", note: "", bookID: crossBookLedger.books[0].id, categoryID: UUID()))
         let crossBookURL = root.appendingPathComponent("cross-book-backup.json")
         try LedgerBackupExporter.write(LedgerBackupDocument(format: "ApolloCostBackup", schemaVersion: 1, createdAt: Date(), ledger: crossBookLedger, filters: []), to: crossBookURL)
         let crossBookPreview = try LedgerBackupInspector.preview(crossBookURL)

@@ -38,7 +38,7 @@ public enum ReimbursementStatus: String, Codable, CaseIterable {
     case refunded
 }
 
-public enum ReimbursementRemainderPolicy: String, CaseIterable, Identifiable {
+public enum ReimbursementRemainderPolicy: String, Codable, Sendable, CaseIterable, Identifiable {
     case keepPending
     case closeRemainder
 
@@ -355,7 +355,17 @@ public struct LedgerDocument: Codable, Equatable {
     static let cnyThirdCurrencyRefundSchemaVersion = 42
     static let importHistorySchemaVersion = 43
     static let reimbursablePriceSchemaVersion = 44
-    public static let currentSchemaVersion = reimbursablePriceSchemaVersion
+    public static let wave2RulesSchemaVersion = 45
+    public static let currentSchemaVersion = wave2RulesSchemaVersion
+
+    mutating func requireAllocationSchema() {
+        guard entries.contains(where: { $0.isSplitGroupMember || $0.reimbursementAllocationSnapshot != nil }) else { return }
+        if schemaVersion < Self.importHistorySchemaVersion, importHistory == nil { importHistory = [] }
+        if schemaVersion < LedgerScreenshotImportReceipt.schemaVersion, screenshotImportReceipts == nil {
+            screenshotImportReceipts = []
+        }
+        schemaVersion = max(schemaVersion, Self.wave2RulesSchemaVersion)
+    }
 
     public var schemaVersion: Int
     public var books: [LedgerBook]
@@ -381,6 +391,7 @@ public struct LedgerDocument: Codable, Equatable {
     ) {
         self.schemaVersion = schemaVersion
         self.importHistory = schemaVersion >= Self.importHistorySchemaVersion ? [] : nil
+        if schemaVersion >= Self.wave2RulesSchemaVersion { self.screenshotImportReceipts = [] }
         self.books = books
         self.accounts = accounts
         self.categories = categories
@@ -388,6 +399,7 @@ public struct LedgerDocument: Codable, Equatable {
         self.entries = entries
         self.installmentPlans = installmentPlans
         self.recurringPlans = recurringPlans
+        if entries.contains(where: \.isSplitGroupMember) { requireAllocationSchema() }
     }
 
     public init(schemaVersion: Int = Self.baseSchemaVersion, books: [LedgerBook], accounts: [LedgerAccount],
@@ -420,6 +432,11 @@ public struct LedgerDocument: Codable, Equatable {
         categories = try records([LedgerCategory].self, .categories)
         tags = try records([LedgerTag].self, .tags)
         entries = try records([LedgerEntry].self, .entries)
+        try LedgerSplitGroup.validate(entries)
+        if version < Self.wave2RulesSchemaVersion && entries.contains(where: { $0.isSplitGroupMember || $0.reimbursementAllocationSnapshot != nil }) {
+            throw DecodingError.dataCorruptedError(forKey: .entries, in: values,
+                debugDescription: "Split groups and allocation snapshots require schema 45")
+        }
         if version < Self.reimbursablePriceSchemaVersion && entries.contains(where: { $0.isReimbursable && $0.priceSearchRepresentation != nil }) {
             throw DecodingError.dataCorruptedError(forKey: .entries, in: values,
                 debugDescription: "Reimbursable amount search metadata requires schema 44")

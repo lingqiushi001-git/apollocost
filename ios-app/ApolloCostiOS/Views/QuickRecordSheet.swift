@@ -98,7 +98,7 @@ struct QuickRecordSheet: View {
         ledgerRecordAccountChoices(store: store, bookID: recordBookID, includesHidden: preferences.allowsHiddenAccounts)
     }
     private var attachments: [LedgerImageSelection] {
-        draft.imageSelection ?? draft.editedEntrySnapshot?.attachmentPaths.map(LedgerImageSelection.existing) ?? []
+        draft.imageSelection ?? draft.editingAttachmentPaths.map(LedgerImageSelection.existing)
     }
     @StateObject private var files = DraftImageFiles()
     @ScaledMetric(relativeTo: .body) private var keyHeight = 43

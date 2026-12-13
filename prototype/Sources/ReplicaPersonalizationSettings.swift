@@ -120,3 +120,31 @@ struct ReplicaBillMarkPanel: View {
         .accessibilityAddTraits(selected.wrappedValue ? .isSelected : [])
     }
 }
+
+@MainActor
+func batchReimbursementOptions(store: LedgerStore, preferences: RecordPreferences,
+                               onError: @escaping (String) -> Void) -> [ReplicaSettingsOption] {
+    let policy = store.batchReimbursementAllocationPolicy
+    func choose<Value>(_ key: WritableKeyPath<BatchReimbursementAllocationPolicy, Value>, _ value: Value) -> () -> Void {
+        {
+            if let error = store.updateRecordPreferences({ $0.batchReimbursementAllocationPolicy[keyPath: key] = value }) {
+                onError(error)
+            }
+            preferences.reloadFromStorage()
+        }
+    }
+    var options = [
+        ReplicaSettingsOption(id: "batchAllocation", title: "批量报销分摊", subtitle: policy.example,
+            value: policy.mode == .fifo ? "先进先出" : "等比例",
+            choices: [("先进先出", choose(\.mode, .fifo)), ("等比例", choose(\.mode, .proportional))])
+    ]
+    if policy.mode == .fifo {
+        options.append(ReplicaSettingsOption(id: "allocationDimension", title: "排序维度",
+            value: policy.dimension == .date ? "时间" : "待报金额",
+            choices: [("时间", choose(\.dimension, .date)), ("待报金额", choose(\.dimension, .eligibleAmount))]))
+        options.append(ReplicaSettingsOption(id: "allocationOrder", title: "方向", subtitle: policy.ruleDescription,
+            value: policy.order == .ascending ? "正序" : "倒序",
+            choices: [("正序", choose(\.order, .ascending)), ("倒序", choose(\.order, .descending))]))
+    }
+    return options
+}

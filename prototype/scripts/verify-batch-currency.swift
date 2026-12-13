@@ -72,6 +72,16 @@ import Foundation
             let before = try Data(contentsOf: path), rows = restart.entries
             check(restart.batchUpdateCurrency(entryIDs: [expense.id], currencyCode: "USD", rate: rate) != nil && (try? Data(contentsOf: path)) == before && restart.entries == rows, "invalid zero-rounded or overflow rate rejects atomically: " + rate)
         }
+        func addSibling(_ document: inout LedgerDocument) {
+            let other = LedgerAccount(name: "组合账户", openingBalanceMinor: 0, bookID: book.id)
+            document.accounts.append(other)
+            document.entries[0].splitGroupID = UUID()
+            document.entries[0].splitLineIndex = 0
+            var sibling = document.entries[0]
+            sibling.id = UUID(); sibling.splitLineIndex = 1; sibling.accountID = other.id
+            sibling.discountMinor = 0; sibling.discountAccountID = nil; sibling.attachmentPaths = []
+            document.entries.append(sibling)
+        }
         let mutations: [(String,(inout LedgerDocument)->Void)] = [
             ("wrong category kind",{$0.entries[0].kind = .income}), ("transfer",{$0.entries[0].kind = .transfer}),
             ("no account",{$0.entries[0].accountID=nil}), ("bank",{$0.accounts[0].kind = .bank}),
@@ -83,7 +93,7 @@ import Foundation
             ("fee",{$0.entries[0].feeMinor=1}), ("fee endpoint",{$0.entries[0].feeAccountID=account.id}),
             ("discount",{$0.entries[0].discountMinor=1}), ("discount endpoint",{$0.entries[0].discountAccountID=account.id}),
             ("tag",{$0.entries[0].tagIDs=[UUID()]}), ("image",{$0.entries[0].attachmentPaths=["experimental.png"]}),
-            ("split",{$0.entries[0].splitLines=[LedgerSplitLine(accountID:account.id,category:category.name,amountMinor:100)]}),
+            ("split", addSibling),
             ("pending",{$0.entries[0].isReimbursable=true;$0.entries[0].reimbursementStatus = .pending}),
             ("settled metadata",{$0.entries[0].reimbursementSettled=true}), ("allocation",{$0.entries[0].reimbursementAllocations=[:]}),
             ("batch",{$0.entries[0].reimbursementBatchID=UUID()}), ("source link",{$0.entries[0].sourceExpenseID=UUID()}),
@@ -93,7 +103,7 @@ import Foundation
             ("CNY conversion metadata",{$0.entries[0].exchangeRate="1"}),
             ("USD without original",{$0.entries[0].currencyCode="USD";$0.entries[0].exchangeRate="6.68254338"}),
             ("USD wrong base",{$0.entries[0].currencyCode="USD";$0.entries[0].originalAmountMinor=100;$0.entries[0].exchangeRate="6.68254338"}),
-            ("crossbook refund",{d in d.entries.append(LedgerEntry(date:date,kind:.refund,amountMinor:1,sourceExpenseID:expense.id,category:"实验退款",note:"实验",bookID:other.id))})
+            ("refund linked to selected expense",{d in d.entries.append(LedgerEntry(date:date,kind:.refund,amountMinor:1,sourceExpenseID:expense.id,category:"实验退款",note:"实验",bookID:book.id))})
         ]
         for (name, mutate) in mutations {
             var invalid=seed;mutate(&invalid)
@@ -302,7 +312,7 @@ import Foundation
         var crReturned=crRestart.entries.first{$0.id==crEntry.id}!;crReturned.updatedAt=crBefore.entries.first{$0.id==crEntry.id}!.updatedAt
         check(crReturned==crBefore.entries.first{$0.id==crEntry.id} && crRestart.balanceMinor(for:account.id)==99500 && crRestart.balanceMinor(for:cashB.id)==50500,"CR exact return with original IDs and fields")
         let crMutations:[(String,(inout LedgerDocument)->Void)]=[
-            ("wrong fee endpoint",{$0.entries[0].feeAccountID=cashB.id}),
+            ("wrong fee endpoint",{$0.entries[0].feeAccountID=UUID()}),
             ("same endpoints",{$0.entries[0].toAccountID=account.id}),
             ("bank endpoint",{$0.accounts[0].kind = .bank}),
             ("hidden endpoint",{$0.accounts[0].isHidden=true}),
@@ -420,7 +430,7 @@ import Foundation
             case "income":bad.entries[0].kind = .income
             case "bank":bad.accounts[0].kind = .bank
             case "location":bad.entries[0].location=LedgerLocation(latitude:"0",longitude:"0",label:"实验位置")
-            case "split":bad.entries[0].splitLines=[LedgerSplitLine(accountID:account.id,category:category.name,amountMinor:200)]
+            case "split": addSibling(&bad)
             case "linked":bad.entries.append(LedgerEntry(date:date,kind:.refund,amountMinor:1,sourceExpenseID:expense.id,category:"实验退款",note:"实验",bookID:book.id))
             case "HKD":code="HKD"
             default:var row=expense;row.id=UUID();row.categoryID=nil;bad.entries.append(row);ids.insert(row.id)

@@ -338,10 +338,7 @@ struct ReplicaSearchView: View {
                 if plainBills && visibleRows.isEmpty { Text("暂无数据").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(white: scheme == .dark ? 0.35 : 0.6)).padding(.top, 220) }
                 if flatGroupedAmountOrder {
                     VStack(spacing: 0) {
-                        ForEach(visibleRows) { row in
-                            recordRow(row.entry, refundIncomeAmount: row.refundIncomeAmount)
-                            if row.id != visibleRows.last?.id { Divider().padding(.leading, 48) }
-                        }
+                        paymentRows(visibleRows)
                     }.background(card, in: RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 13).padding(.top, 8)
                 } else {
                 ForEach(dayGroups) { group in
@@ -353,10 +350,7 @@ struct ReplicaSearchView: View {
                         }.accessibilityLabel("折叠" + dayTitle(group.day))
                         if !state.foldedDays.contains(group.day) {
                             VStack(spacing: 0) {
-                                ForEach(group.rows) { row in
-                                    recordRow(row.entry, refundIncomeAmount: row.refundIncomeAmount)
-                                    if row.id != group.rows.last?.id { Divider().padding(.leading, 48) }
-                                }
+                                paymentRows(group.rows)
                             }.background(card, in: RoundedRectangle(cornerRadius: 20))
                         }
                     }.padding(.horizontal, 13)
@@ -365,6 +359,22 @@ struct ReplicaSearchView: View {
             }.padding(.bottom, batch.isActive ? 93 : 15)
         }
     }
+    @ViewBuilder private func paymentRows(_ rows: [LedgerSearchResultRow]) -> some View {
+        let groups = LedgerSplitGroup.projections(matching: rows.map(\.entry), in: document.entries)
+        ForEach(rows) { row in
+            if let id = row.entry.splitGroupID, let group = groups[id] {
+                if group.members.first?.id == row.entry.id {
+                    ReplicaPaymentCard(store: store, payment: group, search: true) { member in
+                        recordRow(member, refundIncomeAmount: nil)
+                    }
+                }
+            } else {
+                recordRow(row.entry, refundIncomeAmount: row.refundIncomeAmount)
+                if row.id != rows.last?.id { Divider().padding(.leading, 48) }
+            }
+        }
+    }
+
     private var summaryCards: some View {
         HStack(spacing: 4.5) {
             if let summary {
@@ -591,7 +601,7 @@ struct ReplicaSearchView: View {
     }
     private func accountTitle(_ entry: LedgerEntry) -> String {
         let name: (UUID?) -> String = { id in id.flatMap { id in document.accounts.first { $0.id == id }?.name } ?? "外部账户" }
-        if entry.kind == .expense && !entry.splitLines.isEmpty { return "包含\(entry.splitLines.count)个账户" }
+        if entry.isSplitGroupMember { return "组合付款 · " + store.accountName(entry.accountID) }
         if presentsIncomeComponents && entry.kind == .transfer { return name(entry.discountAccountID) }
         return entry.kind == .transfer ? name(entry.fromAccountID) + " ➜ " + name(entry.toAccountID) : entry.accountID.map { name($0) } ?? ""
     }

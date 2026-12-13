@@ -314,7 +314,7 @@ public enum LedgerCSVImport {
             if prepareOrdinary, let sourceID = refundSources[candidate.sourceLine] {
                 if let source = snapshot.document.entries.first(where: { $0.id == sourceID }),
                    source.bookID == snapshot.bookID, source.kind == .expense, source.currencyCode == "CNY",
-                   source.feeMinor == 0, source.discountMinor == 0, source.splitLines.isEmpty,
+                   source.feeMinor == 0, source.discountMinor == 0, !source.isSplitGroupMember,
                    source.sourceExpenseID == nil, source.relatedLoanAccountID == nil, !source.isReimbursable,
                    source.installmentPlanID == nil, source.retainedInstallmentContext == nil, source.recurringPlanID == nil,
                    !source.excludeFromIncomeExpense, !source.excludeFromBudget,
@@ -930,7 +930,7 @@ public enum LedgerCSVImport {
                 entry.categoryID?.uuidString ?? "", entry.accountID?.uuidString ?? "", entry.fromAccountID?.uuidString ?? "", entry.toAccountID?.uuidString ?? "", fingerprintCurrency,
                 LedgerWechatFile.normalizedCSV(entry.note, stripBOM: false), entry.tagIDs.map(\.uuidString).sorted().joined(separator: ","), String(entry.discountMinor),
                 String(entry.feeMinor), entry.isReimbursable ? "1" : "0", entry.excludeFromBudget ? "1" : "0",
-                entry.excludeFromIncomeExpense ? "1" : "0", entry.splitLines.isEmpty ? "0" : "1", refundSource].joined(separator: "|")
+                entry.excludeFromIncomeExpense ? "1" : "0", !entry.isSplitGroupMember ? "0" : "1", refundSource].joined(separator: "|")
     }
 
     private static func parseRFC4180(_ data: Data) -> ParseResult {

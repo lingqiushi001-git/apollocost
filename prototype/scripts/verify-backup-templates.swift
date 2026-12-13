@@ -62,10 +62,9 @@ import Foundation
                                     category: "虚构分类", note: note,
                                     bookID: sourceBookID ?? bookID, categoryID: categoryID,
                                     tagIDs: tagIDs, currencyCode: currencyCode, exchangeRate: exchangeRate,
-                                    discountMinor: 10, discountAccountID: accountID,
-                                    splitLines: [LedgerSplitLine(accountID: accountID, categoryID: categoryID,
+                                    discountMinor: 10, discountAccountID: accountID)
+            return LedgerRecordTemplate(bookID: bookID, name: name, source: entry, splitLines: [LedgerSplitLine(accountID: accountID, categoryID: categoryID,
                                                                  category: "拆分分类", amountMinor: 500)])
-            return LedgerRecordTemplate(bookID: bookID, name: name, source: entry)
         }
 
         let templates = [

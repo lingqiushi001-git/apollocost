@@ -648,11 +648,12 @@ import Combine
         let row = LedgerEntry(date: date, kind: .expense, amountMinor: 200, accountID: cash.id,
             category: previousCategory.name, note: "虚构目标支出", bookID: book.id, categoryID: previousCategory.id,
             createdAt: date, updatedAt: date)
-        let parts = [LedgerSplitLine(accountID: cash.id, categoryID: previousCategory.id, category: previousCategory.name, amountMinor: 100),
-                     LedgerSplitLine(accountID: second.id, categoryID: previousCategory.id, category: previousCategory.name, amountMinor: 200)]
-        let split = LedgerEntry(date: date, kind: .expense, amountMinor: 300, category: previousCategory.name,
-            note: "虚构目标组合", bookID: book.id, categoryID: previousCategory.id, splitLines: parts,
+        var split = LedgerEntry(date: date, kind: .expense, amountMinor: 100, accountID: cash.id,
+            category: previousCategory.name, note: "虚构目标组合", bookID: book.id, categoryID: previousCategory.id,
             createdAt: date, updatedAt: date)
+        split.splitGroupID = UUID(); split.splitLineIndex = 0
+        var sibling = split
+        sibling.id = UUID(); sibling.accountID = second.id; sibling.amountMinor = 200; sibling.splitLineIndex = 1
         let archivedExpense = LedgerEntry(date: date, kind: .expense, amountMinor: 100, accountID: cash.id,
             category: previousCategory.name, note: "虚构历史原值", bookID: book.id, categoryID: previousCategory.id,
             isReimbursable: true, reimbursementStatus: .pending, createdAt: date, updatedAt: date)
@@ -663,13 +664,13 @@ import Combine
             category: "虚构乙收入", note: "虚构乙同号", bookID: otherBook.id, createdAt: date, updatedAt: date)
         let seed = LedgerDocument(books: [book, otherBook], accounts: [cash, second, foreign],
             categories: [previousCategory, target], tags: [tagA, tagB, otherTag],
-            entries: [archivedExpense, outside, row, refund, split])
+            entries: [archivedExpense, outside, row, refund, split, sibling])
         let path = root.appendingPathComponent("batch-fields.json")
         let disk = LedgerPersistence(fileURL: path)
         try disk.save(seed)
         let store = LedgerStore(fileURL: path)
         store.selectBook(book.id)
-        let ids: Set<UUID> = [row.id, split.id]
+        let ids: Set<UUID> = [row.id, split.id, sibling.id]
         func showsRefund(_ store: LedgerStore) -> Bool {
             store.entries.first { $0.id == archivedExpense.id }?.reimbursementStatus == .refunded
         }
@@ -691,10 +692,6 @@ import Combine
         try verify("batch category") {
             $0.categoryID = target.id
             $0.category = target.name
-            for i in $0.splitLines.indices {
-                $0.splitLines[i].categoryID = target.id
-                $0.splitLines[i].category = target.name
-            }
         }
         check(store.batchUpdateTag(entryIDs: ids, tagID: tagA.id, adding: true) == nil, "batch single tag save")
         try verify("single tag") { $0.tagIDs = [tagA.id] }
@@ -734,10 +731,13 @@ import Combine
         var stalePublications = 0
         let observer = stale.$entries.dropFirst().sink { _ in stalePublications += 1 }
         defer { observer.cancel() }
-        check(reopened.batchUpdateNotes(entryIDs: [split.id], note: "虚构先提交") == nil,
+        let groupIDs: Set<UUID> = [split.id, sibling.id]
+        check(reopened.batchUpdateNotes(entryIDs: [split.id], note: "虚构漏选")?.contains("整组") == true,
+            "partial selection cannot change a shared note")
+        check(reopened.batchUpdateNotes(entryIDs: groupIDs, note: "虚构先提交") == nil,
             "a second store commits the newer note")
         let winner = try Data(contentsOf: path)
-        check(stale.batchUpdateNotes(entryIDs: [split.id], note: "虚构旧草稿") != nil &&
+        check(stale.batchUpdateNotes(entryIDs: groupIDs, note: "虚构旧草稿") != nil &&
               (try? Data(contentsOf: path)) == winner &&
               stale.entries == beforeStale && stalePublications == 0,
             "stale metadata write preserves the newer bytes and publishes no intermediate records")

@@ -39,6 +39,8 @@ xcrun swiftc \
   "$project_dir/Sources/LedgerRecordCurrencyPreferences.swift" "$project_dir/Sources/LedgerRefundConversion.swift" "$project_dir/Sources/LedgerCurrency.swift" "$project_dir/Sources/LedgerModels.swift" \
   "$project_dir/Sources/LedgerBackupAssets.swift" \
   "$project_dir/Sources/LedgerBackupGroupOrder.swift" \
+  "$project_dir/Sources/LedgerReimbursementAllocation.swift" \
+  "$project_dir/Sources/LedgerSplitGroup.swift" \
   "$project_dir/Sources/LedgerLocalPreferences.swift" \
   "$project_dir/Sources/LedgerBackupSupplement.swift" \
   "$project_dir/Sources/LedgerPreferenceStorage.swift" \

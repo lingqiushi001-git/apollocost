@@ -48,12 +48,8 @@ struct LedgerHomeView: View {
                                 Text(day.date, format: .dateTime.month().day().weekday(.wide))
                                     .font(.subheadline.weight(.semibold)).foregroundStyle(theme.muted)
                                 VStack(spacing: 0) {
-                                    ForEach(day.rows) { row in
-                                        BatchSelectableRow(selection: $batchSelection, row: row, selectable: selectable) {
-                                            detail = row
-                                        }
-                                        if row.id != day.rows.last?.id { Divider().padding(.leading, 48) }
-                                    }
+                                    PaymentRows(rows: day.rows, entries: store.entries, selection: $batchSelection,
+                                                selectable: selectable) { detail = $0 }
                                 }
                                 .padding(.horizontal, 12)
                                 .background(theme.card, in: RoundedRectangle(cornerRadius: 16))

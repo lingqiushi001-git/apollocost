@@ -8,6 +8,7 @@ extension LedgerStore {
         guard selected.count == entryIDs.count, Set(selected.map(\.id)) == entryIDs else {
             return "所选流水中有记录不存在、编号重复或不属于当前账本。"
         }
+        if let error = splitSelectionError(entryIDs) { return error }
         guard selected.allSatisfy({ $0.installmentPlanID == nil && $0.installmentTermID == nil && $0.installmentComponent == nil && !$0.isRecurringOwned }) else {
             return selected.contains(where: \.isRecurringOwned)
                 ? "周期生成的账单由计划管理，暂不支持批量修改或删除。"
@@ -27,6 +28,9 @@ extension LedgerStore {
     }
 
     public func batchUpdateAccount(entryIDs: Set<UUID>, accountID: UUID) -> String? {
+        if entries.contains(where: { entryIDs.contains($0.id) && $0.isSplitGroupMember }) {
+            return "组合付款不能批量改账户或币种，请进入组合编辑。"
+        }
         if let error = batchEditError(entryIDs: entryIDs) { return error }
         guard let target = accounts.first(where: {
             $0.id == accountID && ($0.bookID == activeBookID || $0.sharedAcrossBooks == true) && !$0.isArchived
@@ -34,7 +38,7 @@ extension LedgerStore {
                 && (showsHiddenAccountsAndBills || !$0.isHidden)
         }) else { return "请选择当前账本中可用的账户。" }
         let selected = entries.filter { entryIDs.contains($0.id) }
-        guard selected.allSatisfy({ ($0.kind == .expense || $0.kind == .income) && $0.splitLines.isEmpty }) else {
+        guard selected.allSatisfy({ ($0.kind == .expense || $0.kind == .income) && !$0.isSplitGroupMember }) else {
             return "批量改账户目前仅支持单账户收入或支出；转账及组合付款请逐笔处理。"
         }
         guard selected.allSatisfy({ $0.currencyCode == target.currencyCode }) else {
@@ -68,6 +72,9 @@ extension LedgerStore {
     }
 
     public func batchUpdateCurrency(entryIDs: Set<UUID>, currencyCode: String, rate: String) -> String? {
+        if entries.contains(where: { entryIDs.contains($0.id) && $0.isSplitGroupMember }) {
+            return "组合付款不能批量改账户或币种，请进入组合编辑。"
+        }
         if let error = batchEditError(entryIDs: entryIDs) { return error }
         // The visible entries can carry derived reimbursement status. Save only the selected rows.
         var document = storedDocument
@@ -137,7 +144,7 @@ extension LedgerStore {
                   entry.fromAccountID == nil, entry.toAccountID == nil,
                   entry.feeMinor == 0, entry.feeAccountID == nil, entry.originalFeeMinor == nil,
                   discountSupported,
-                  entry.splitLines.isEmpty, entry.location == nil,
+                  !entry.isSplitGroupMember, entry.location == nil,
                   images.isEmpty || account.bookID == activeBookID,
                   !entry.isReimbursable, entry.reimbursementStatus == .none, entry.reimbursementAmountMinor == 0,
                   entry.reimbursementBatchID == nil, entry.reimbursementAllocations == nil,
@@ -212,18 +219,8 @@ extension LedgerStore {
 
     public func updateSplitPayment(_ lines: [EntrySplitDraft], total: Int64, confirming expected: LedgerEntry) -> String? {
         if let error = splitPaymentEditError(confirming: expected) { return error }
-        if lines == EntrySplitDraft.editingLines(expected) && total == expected.amountMinor {
-            do {
-                try persistence.verifyCurrentRevision()
-                return nil
-            } catch {
-                return error.localizedDescription
-            }
-        }
-        guard expected.discountMinor == 0 || expected.splitLines.contains(where: { $0.accountID == expected.discountAccountID }) else {
-            return "这笔组合付款的优惠在其他账户，请保留原记录。"
-        }
         let draft = makeDraft(kind: .expense, editing: expected.id)
+        if lines == draft.splitLines, Money.parseMinorUnits(draft.amountText) == total { return confirmCurrentLedgerRevision() }
         if let error = draft.applySplitPayment(lines, total: total) { return error }
         return save(draft)
     }
@@ -231,8 +228,10 @@ extension LedgerStore {
     public func switchSplitPaymentToSingleAccount(_ accountID: UUID?, confirming expected: LedgerEntry) -> String? {
         if let error = splitPaymentEditError(confirming: expected) { return error }
         let draft = makeDraft(kind: .expense, editing: expected.id)
+        guard let accountID else { return "请选择保留的付款账户。" }
         draft.isSplitPayment = false
         draft.splitLines = []
+        draft.discountAccountID = accountID
         selectRecordAccount(accountID, draft: draft)
         return save(draft)
     }
@@ -241,7 +240,7 @@ extension LedgerStore {
         guard storageUsable, let bookID = activeBookID, expected.bookID == bookID else {
             return "账单所在账本已变化，请重新打开该账单。"
         }
-        guard expected.kind == .expense, !expected.splitLines.isEmpty,
+        guard expected.kind == .expense, expected.isSplitGroupMember,
               entries.filter({ $0.id == expected.id && $0.bookID == bookID }) == [expected] else {
             return "原组合付款已变化，请重新打开账单后编辑。"
         }
@@ -407,6 +406,7 @@ extension LedgerStore {
     }
 
     @_spi(RecordEditing) public func writeBatchFields(entryIDs: Set<UUID>, update: (inout LedgerEntry) -> Void) -> String? {
+        if let error = splitSelectionError(entryIDs) { return error }
         var document = storedDocument
         let now = Date()
         for index in document.entries.indices
@@ -452,10 +452,6 @@ extension LedgerStore {
         return writeBatchFields(entryIDs: entryIDs) { entry in
             entry.categoryID = category.id
             entry.category = category.name
-            for lineIndex in entry.splitLines.indices {
-                entry.splitLines[lineIndex].categoryID = category.id
-                entry.splitLines[lineIndex].category = category.name
-            }
         }
     }
 
@@ -516,5 +512,235 @@ extension LedgerStore {
             return nil
         }
         catch { return "批量删除失败：\(error.localizedDescription)" }
+    }
+}
+
+extension LedgerStore {
+    public func splitMembers(of entry: LedgerEntry) -> [LedgerEntry] {
+        guard let id = entry.splitGroupID else { return [] }
+        return entries.filter { $0.splitGroupID == id && (showsHiddenAccountsAndBills || !referencesHiddenAccount($0)) }
+            .sorted { ($0.splitLineIndex ?? 0) < ($1.splitLineIndex ?? 0) }
+    }
+
+    public func splitSummary(for entry: LedgerEntry) -> LedgerSplitGroup? {
+        guard let id = entry.splitGroupID else { return nil }
+        return LedgerSplitGroup.projections(matching: splitMembers(of: entry), in: entries)[id]
+    }
+
+    public func splitLineDescription(_ row: LedgerEntry) -> String {
+        let status = row.reimbursementBadge(in: entries) ?? (row.isReimbursable
+            ? (row.reimbursementStatus == .partial ? "部分报销" : "已结清") : "普通支出")
+        return "\(accountName(row.accountID)) · 原额 \(Money.display(row.amountMinor)) · 优惠 \(Money.display(row.discountMinor)) · \(status)"
+    }
+
+    /// Reuse the settlement calculation on a copy. Receipts keep their actual
+    /// amounts, including when several payments share one batch receipt.
+    public func splitPaymentImpact(_ lines: [EntrySplitDraft]) -> String? {
+        guard EntrySplitDraft.discountAllocation(in: lines) != nil else { return nil }
+        var trial = entries
+        var changed = Set<UUID>()
+        var changes = [String]()
+        for line in lines {
+            guard let index = trial.firstIndex(where: { $0.id == line.id && $0.isSplitGroupMember }),
+                  let gross = Money.parseMinorUnits(line.amountText),
+                  let discount = Money.parseMinorUnits(line.discountText.isEmpty ? "0" : line.discountText) else { continue }
+            let paid = gross - discount
+            let previous = trial[index].expensePaidMinor
+            guard paid != previous else { continue }
+            changed.insert(line.id)
+            trial[index].amountMinor = gross
+            trial[index].discountMinor = discount
+            let refund = refundedMinor(for: line.id)
+            let before = max(0, refund - previous), after = max(0, refund - paid)
+            if before != after {
+                changes.append(accountName(line.accountID) + " 超退收入 " + Money.display(before) + " → " + Money.display(after))
+            }
+        }
+        guard !changed.isEmpty else { return nil }
+        let receipts = entries.filter { !$0.claimSourceIDs.isDisjoint(with: changed) }
+        if !receipts.isEmpty {
+            var available = categories
+            guard Self.refreshReplicaReimbursementAdjustments(for: changed, entries: &trial, categories: &available) else {
+                return "无法核算报销差额，请检查金额。"
+            }
+            func impact(_ rows: [LedgerEntry], _ id: UUID) -> String {
+                guard let row = rows.first(where: { $0.reimbursementAdjustmentReceiptID == id }) else { return "无差额" }
+                return (row.kind == .income ? "收入 " : "自付 ") + Money.display(row.amountMinor)
+            }
+            for receipt in receipts {
+                let before = impact(entries, receipt.id), after = impact(trial, receipt.id)
+                if before != after { changes.append("报销差额 " + before + " → " + after) }
+            }
+        }
+        return changes.isEmpty ? nil : changes.joined(separator: "\n")
+    }
+
+    func splitSelectionError(_ ids: Set<UUID>) -> String? {
+        let groups = Set(entries.filter { ids.contains($0.id) }.compactMap(\.splitGroupID))
+        if entries.contains(where: { $0.splitGroupID.map(groups.contains) == true && !ids.contains($0.id) }) {
+            return "组合付款请整组选择后再修改共享字段、迁移或删除。"
+        }
+        return nil
+    }
+
+    public func deleteSplitPayment(confirming expected: LedgerEntry, entireGroup: Bool) -> String? {
+        if let error = splitPaymentEditError(confirming: expected) { return error }
+        let rows = splitMembers(of: expected)
+        guard let bookID = activeBookID, rows.count == entries.filter({ $0.splitGroupID == expected.splitGroupID }).count else {
+            return "请先显示组合付款的全部账户。"
+        }
+        let ids = entireGroup ? Set(rows.map(\.id)) : [expected.id]
+        var document = storedDocument
+        guard !document.entries.contains(where: { $0.sourceExpenseID.map(ids.contains) == true || !$0.claimSourceIDs.isDisjoint(with: ids) }) else {
+            return "请先撤销关联退款或报销凭证，再删除组合付款。"
+        }
+        document.entries.removeAll { ids.contains($0.id) }
+        let survivors = rows.filter { !ids.contains($0.id) }
+        for (position, row) in survivors.enumerated() {
+            guard let index = document.entries.firstIndex(where: { $0.id == row.id }) else { return "组合付款已变化。" }
+            document.entries[index].attachmentPaths = position == 0 ? rows[0].attachmentPaths : []
+            document.entries[index].splitGroupID = survivors.count > 1 ? expected.splitGroupID : nil
+            document.entries[index].splitLineIndex = survivors.count > 1 ? position : nil
+            document.entries[index].updatedAt = Date()
+        }
+        guard accountDocumentFitsAssetTotals(document) else { return "删除后账户金额超出范围。" }
+        do { try commitRecordDocument(document, bookID: bookID); return nil }
+        catch { return "删除失败：" + error.localizedDescription }
+    }
+}
+
+extension LedgerStore {
+    /// Resolve identities before replacing any rows. A draft ID only identifies a
+    /// previous member of this particular group, never an arbitrary ledger row.
+    func prepareSplitRows(_ draft: EntryDraft, base: LedgerEntry, existing: LedgerEntry?,
+                          accounts: [LedgerAccount], entries: [LedgerEntry], result: inout [LedgerEntry]) -> String? {
+        let old = draft.splitSnapshot
+        guard base.kind == .expense, base.currencyCode == "CNY", base.originalAmountMinor == nil,
+              base.retainedInstallmentContext == nil, !base.isReimbursementAdjustment, base.relatedLoanAccountID == nil,
+              base.externalRequestID == nil, base.sourceExpenseID == nil else { return "组合付款仅支持人民币普通支出。" }
+        var lines = draft.splitLines
+        if !draft.isSplitPayment {
+            let survivor = old.first { $0.accountID == base.accountID } ?? existing
+            guard let survivor, base.discountMinor == 0 || base.discountAccountID == base.accountID else {
+                return "请确认保留的账户和优惠去向。"
+            }
+            lines = [.init(id: survivor.id, accountID: base.accountID, amountText: draft.amountText, discountText: draft.discountText)]
+        }
+        guard lines.count >= (old.isEmpty ? 2 : 1), Set(lines.map(\.id)).count == lines.count,
+              Set(lines.compactMap(\.accountID)).count == lines.count else { return "组合付款请为每行选择不同的账户。" }
+        let groupID = lines.count > 1 ? (existing?.splitGroupID ?? UUID()) : nil
+        var total: Int64 = 0
+        let originalIndex = lines.firstIndex { $0.accountID == existing?.accountID } ?? 0
+        let lineIDs = Set(lines.map(\.id))
+        for (index, line) in lines.enumerated() {
+            let previous = old.isEmpty ? (index == originalIndex ? existing : nil) :
+                old.first { $0.id == line.id } ?? old.first { !lineIDs.contains($0.id) && $0.accountID == line.accountID }
+            guard let account = accounts.first(where: { $0.id == line.accountID && $0.currencyCode == "CNY" }),
+                  previous?.accountID == account.id || (!account.isArchived && account.selectableForRecords != false),
+                  let amount = Money.parseMinorUnits(line.amountText), amount > 0,
+                  let discount = Money.parseMinorUnits(line.discountText.isEmpty ? "0" : line.discountText),
+                  discount >= 0, discount <= amount else { return "请核对组合付款账户、金额和优惠。" }
+            let sum = total.addingReportingOverflow(amount)
+            guard !sum.overflow else { return "组合付款合计超出范围。" }
+            total = sum.partialValue
+            var row = base
+            row.id = previous?.id ?? UUID()
+            row.createdAt = previous?.createdAt ?? base.updatedAt
+            row.splitGroupID = groupID
+            row.splitLineIndex = groupID == nil ? nil : index
+            row.accountID = account.id
+            row.amountMinor = amount
+            row.discountMinor = discount
+            row.discountAccountID = discount > 0 ? account.id : nil
+            row.attachmentPaths = []
+            row.priceSearchRepresentation = nil
+            row.retainAccountPostings(Set(previous?.retainedAccountPostingIDs ?? []))
+            row.reimbursementBatchID = previous?.reimbursementBatchID
+            row.reimbursementSettled = previous?.reimbursementSettled
+            if let previous, previous.id != existing?.id {
+                row.isReimbursable = previous.isReimbursable
+            }
+            row.reimbursementStatus = row.isReimbursable ? .pending : .none
+            if row.isReimbursable, let previous, previous.isReimbursable {
+                row.reimbursementStatus = previous.reimbursementStatus
+            }
+            row.reimbursementAmountMinor = row.isReimbursable ? previous?.reimbursementAmountMinor ?? 0 : 0
+            result.append(row)
+        }
+        guard total == base.amountMinor else { return "各账户分摊合计必须等于支出总金额。" }
+        for source in old.isEmpty ? [existing].compactMap({ $0 }) : old {
+            let linked = entries.filter { $0.sourceExpenseID == source.id || $0.isClaimIncome(for: source.id) }
+            guard !linked.isEmpty else { continue }
+            guard let kept = result.first(where: { $0.id == source.id }) else { return "被移除的子单已关联退款或报销，请先撤销凭证。" }
+            guard kept.isReimbursable || !linked.contains(where: \.isReimbursementReceipt) else { return "已有报销凭证，不能取消待报销。" }
+            guard linked.allSatisfy({ $0.date >= base.date || ($0.kind == .refund && base.date == source.date) }) else {
+                return "组合付款日期不能晚于关联退款或报销时间。"
+            }
+        }
+        return nil
+    }
+
+    func moveSplitGroups(_ selected: [LedgerEntry], to target: UUID, categoryID: UUID? = nil) -> String? {
+        let document = storedDocument
+        guard let book = activeBookID, activeBook?.currencyCode == "CNY",
+              document.books.contains(where: { $0.id == target && !$0.isArchived && $0.currencyCode == "CNY" }) else {
+            return "请选用未归档的人民币账本。"
+        }
+        let groups = Set(selected.compactMap(\.splitGroupID))
+        let members = document.entries.filter { $0.splitGroupID.map(groups.contains) == true }
+        guard showsHiddenAccountsAndBills || !members.contains(where: referencesHiddenAccount) else {
+            return "请先显示组合付款的全部账户，再整组迁移。"
+        }
+        let ids = Set(members.map(\.id))
+        let related = document.entries.filter { $0.sourceExpenseID.map(ids.contains) == true || !$0.claimSourceIDs.isDisjoint(with: ids) }
+        let receiptIDs = Set(related.filter(\.isReimbursementReceipt).map(\.id))
+        for row in related {
+            let sources = members.filter { row.claimSourceIDs.contains($0.id) }
+            guard row.kind == .refund || (row.isReimbursementReceipt && sources.count == row.claimSourceIDs.count &&
+                  Set(sources.compactMap(\.splitGroupID)).count == 1 &&
+                  Set(row.reimbursementAllocationSnapshot?.priorReceiptIDs ?? []).isSubset(of: receiptIDs)) else {
+                return "存在跨组报销或凭证引用不闭合，请先撤销关联报销。"
+            }
+        }
+        let differences = document.entries.filter { $0.reimbursementAdjustmentReceiptID.map(receiptIDs.contains) == true }
+        let moving = members + related + differences
+        let movingIDs = Set(moving.map(\.id))
+        guard movingIDs.count == moving.count, selected.allSatisfy({ movingIDs.contains($0.id) }),
+              moving.allSatisfy({ $0.bookID == book }),
+              !document.entries.contains(where: { !movingIDs.contains($0.id) &&
+                  ($0.sourceExpenseID.map(movingIDs.contains) == true || !$0.claimSourceIDs.isDisjoint(with: movingIDs) ||
+                   $0.reimbursementAdjustmentReceiptID.map(movingIDs.contains) == true) }) else {
+            return "组合付款与所选账单的引用不闭合，请单独迁移完整组合。"
+        }
+        // Reprice in isolation so a stale, missing or extra difference cannot
+        // silently cross books with the receipt. Never persist this trial run.
+        var repriced = moving
+        var categories = document.categories.filter { $0.bookID == book }
+        guard Self.refreshReplicaReimbursementAdjustments(for: ids, entries: &repriced, categories: &categories) else {
+            return "无法核对组合付款的报销差额。"
+        }
+        for receipt in related where receipt.isReimbursementReceipt {
+            let expected = repriced.first { $0.reimbursementAdjustmentReceiptID == receipt.id }
+            let differencesForReceipt = differences.filter { $0.reimbursementAdjustmentReceiptID == receipt.id }
+            guard receipt.reimbursementAllocationSnapshot?.matches(receipt) == true,
+                  differencesForReceipt.count <= 1,
+                  differencesForReceipt.first?.amountMinor == expected?.amountMinor,
+                  differencesForReceipt.first?.kind == expected?.kind,
+                  differencesForReceipt.first?.accountID == expected?.accountID,
+                  receipt.claimSourceIDs.allSatisfy({ id in members.contains { $0.id == id && $0.isReimbursable } }) else {
+                return "报销凭证与子单或差额引用不闭合。"
+            }
+            if let batch = receipt.reimbursementBatchID {
+                let batchSources = Set(document.entries.filter { $0.kind == .expense && $0.reimbursementBatchID == batch }.map(\.id))
+                guard batchSources == receipt.claimSourceIDs else { return "报销批次存在跨组或缺失来源。" }
+            }
+        }
+        for member in members where member.reimbursementAmountMinor > 0 || member.reimbursementBatchID != nil {
+            guard related.contains(where: { $0.isClaimIncome(for: member.id) }) else { return "子单缺少关联报销凭证。" }
+        }
+        guard moving.flatMap(\.referencedAccountIDs).allSatisfy({ id in
+            document.accounts.contains { $0.id == id && !$0.isArchived && ($0.sharedAcrossBooks == true || $0.bookID == target) }
+        }) else { return "组合付款或关联凭证使用的私有账户在目标账本不可用，请先检查账户共享范围。" }
+        return commitBookMove(moving, selected: members, from: book, to: target, categoryID: categoryID)
     }
 }

@@ -264,7 +264,10 @@ private struct LedgerRecurringSheet: View {
     @Published var pendingDate = Date()
     @Published var confirmsPartial = false
 
-    init(amountText: String, accountID: UUID?) {
+    let selection: LedgerStore.ReimbursementSelection?
+
+    init(amountText: String, accountID: UUID?, selection: LedgerStore.ReimbursementSelection?) {
+        self.selection = selection
         self.amountText = amountText
         self.accountID = accountID
     }
@@ -1477,6 +1480,7 @@ struct LedgerView: View {
             ], groupSpacing: 19.75, topInset: 11, rowHeight: 39.5))
         case .personalization:
             return AnyView(ReplicaSettingsOptionsPane(groups: [
+                batchReimbursementOptions(store: store, preferences: settingsRecordPreferences, onError: settingsNotice),
                 [minimumMoneyDigitsOption, settingsOptionalFlag("千分位符号", \.groupsMoneyDigits, defaultValue: true), settingsOptionalFlag("显示金额正负号", \.showsMoneyDirections, defaultValue: true)],
                 [settingsOptionalFlag("优先展示备注", \.prefersRemarks, defaultValue: false, subtitle: "账单列表中将优先显示备注信息")],
                 [settingsOptionalFlag("记住上一次记账属性", \.remembersLastRecordKind, defaultValue: false, subtitle: "使用上一次记录的账单属性（收入/支出/转账）")],
@@ -2169,6 +2173,7 @@ private struct OverviewMonthDashboard: View {
 }
 
 private enum DetailField {
+    case receiptAmount(LedgerEntry, LedgerStore.ReimbursementSelection)
     case category(LedgerEntry), moveCategory(UUID, LedgerEntry), amount(EntryDraft), date(EntryDraft), account(String, EntryDraft), splitAccounts(expected: LedgerEntry)
     case extraAmount(Bool, expected: LedgerEntry? = nil, opening: LedgerEntry)
     case remark(EntryDraft), tags(LedgerEntry), template, images, currency, exchange(String), books(LedgerEntry)
@@ -2188,6 +2193,7 @@ private enum DetailField {
     @Published var showsClaimSources = false
     @Published var cancelLinked: String?
     @Published var refreshID = UUID()
+    var receiptSelection: LedgerStore.ReimbursementSelection?
     @Published var field: DetailField?
     @Published var pendingDate = Date()
     @Published var fieldError: String?
@@ -2304,13 +2310,33 @@ struct OverviewEntryDetail: View {
 
     private var allowsReceiptFieldEditing: Bool {
         guard let entry else { return false }
-        // BJ exposes these controls for grouped receipts too. Their writes still
-        // pass the existing single-source policy guard until group edits are verified.
         return entry.isReimbursementReceipt && entry.currencyCode == "CNY" && entry.originalAmountMinor == nil
     }
+    private func openAmount(_ entry: LedgerEntry) {
+        if entry.isReimbursementReceipt {
+            guard let selection = store.captureReimbursementSelection(expenseIDs: entry.claimSourceIDs, completed: true) else {
+                state.detailError = "请核对报销状态，或先撤销后续收款。"
+                return
+            }
+            state.field = .receiptAmount(entry, selection)
+        } else {
+            state.field = !entry.isSplitGroupMember ? .amount(store.makeDraft(kind: entry.kind, editing: entryID)) : .splitAccounts(expected: entry)
+        }
+    }
+
+    private func inlineDraft(_ entry: LedgerEntry) -> EntryDraft {
+        state.receiptSelection = entry.isReimbursementReceipt ?
+            store.captureReimbursementSelection(expenseIDs: entry.claimSourceIDs, completed: true) : nil
+        return store.makeDraft(kind: entry.kind, editing: entryID)
+    }
+
     private func saveInlineDraft(_ draft: EntryDraft) -> String? {
         if allowsReceiptFieldEditing {
-            return commitAssetChange({ store.updateReplicaReimbursementReceipt(receiptID: entryID, amountText: draft.amountText, accountID: draft.accountID, date: draft.date, note: draft.note) })
+            guard let selection = state.receiptSelection else { return "报销状态已变化，请刷新预览。" }
+            return commitAssetChange {
+                store.updateReplicaReimbursementReceipt(receiptID: entryID, amountText: draft.amountText,
+                    accountID: draft.accountID, date: draft.date, note: draft.note, expectedSelection: selection)
+            }
         }
         return commitAssetChange({ store.save(draft) })
     }
@@ -2342,9 +2368,19 @@ struct OverviewEntryDetail: View {
                 let ordinaryIncome = ordinaryIncomeAppearance
                 ScrollView {
                 VStack(spacing: 0) {
+                if let group = store.splitSummary(for: entry) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("组合付款 · \(group.members.count) 户").font(.headline)
+                        Text(group.summary).monospacedDigit()
+                        ForEach(group.members) { member in
+                            Button(store.splitLineDescription(member)) { state.linkedSourceID = member.id }
+                                .disabled(member.id == entry.id)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding()
+                }
                 HStack(spacing: 8) {
                     if allowsEditing || entry.isReimbursementAdjustment || entry.isReimbursementReceipt || isPlanManagedEntry {
-                        detailAction("编辑", icon: "record_edit", color: entry.isInstallmentInterest && !isPlanManagedEntry ? .secondary : entry.isReimbursementAdjustment || entry.relatedLoanAccountID != nil || entry.isReimbursementReceipt || isPlanManagedEntry ? .primary : .blue, inactive: entry.isReimbursementAdjustment || entry.relatedLoanAccountID != nil || entry.isReimbursementReceipt || isPlanManagedEntry, disabled: entry.isReimbursementAdjustment || entry.relatedLoanAccountID != nil || entry.isReimbursementReceipt || isPlanManagedEntry) { state.showsEditor = true }
+                        detailAction(entry.isSplitGroupMember ? "编辑整组" : "编辑", icon: "record_edit", color: entry.isInstallmentInterest && !isPlanManagedEntry ? .secondary : entry.isReimbursementAdjustment || entry.relatedLoanAccountID != nil || entry.isReimbursementReceipt || isPlanManagedEntry ? .primary : .blue, inactive: entry.isReimbursementAdjustment || entry.relatedLoanAccountID != nil || entry.isReimbursementReceipt || isPlanManagedEntry, disabled: entry.isReimbursementAdjustment || entry.relatedLoanAccountID != nil || entry.isReimbursementReceipt || isPlanManagedEntry) { state.showsEditor = true }
                             .help(entry.isRecurringOwned ? "这笔账单仍关联周期计划，暂为只读。" : (isPlanManagedEntry ? "请从分期计划管理这笔关联账单。" : ""))
                     }
                     detailAction("删除", icon: "record_delete", color: isPlanManagedEntry && !entry.isInstallmentInterest ? .secondary : .red, inactive: isPlanManagedEntry, disabled: isPlanManagedEntry) { state.showsDelete = true }
@@ -2380,8 +2416,11 @@ struct OverviewEntryDetail: View {
                             detailRow("账本", store.activeBook?.name ?? "账本", last: true, action: entry.isReimbursementAdjustment || entry.isReimbursementReceipt || isPlanManagedEntry ? nil : { state.field = .books(entry) })
                         }.padding(.bottom, foreignExpenseAppearance ? 0.5 : ordinaryIncome || entry.relatedLoanAccountID != nil ? 1 : 0).background(detailCardBackground, in: RoundedRectangle(cornerRadius: 22))
                         VStack(spacing: 0) {
-                            detailRow("时间", recordPreferences.values.preciseTime ? entry.date.formatted(.dateTime.year().month(.wide).day()) + " " + LedgerClockDisplay.clock(entry.date, uses24Hours: recordPreferences.values.uses24HourTime ?? true) : entry.date.formatted(.dateTime.year().month(.wide).day()), action: allowsEditing || allowsReceiptFieldEditing ? { state.pendingDate = entry.date; state.fieldError = nil; state.field = .date(store.makeDraft(kind: entry.kind, editing: entryID)) } : nil)
-                            amountRow(entry, action: allowsEditing || allowsReceiptFieldEditing ? { state.field = entry.splitLines.isEmpty ? .amount(store.makeDraft(kind: entry.kind, editing: entryID)) : .splitAccounts(expected: entry) } : nil)
+                            detailRow("时间", recordPreferences.values.preciseTime ? entry.date.formatted(.dateTime.year().month(.wide).day()) + " " + LedgerClockDisplay.clock(entry.date, uses24Hours: recordPreferences.values.uses24HourTime ?? true) : entry.date.formatted(.dateTime.year().month(.wide).day()), action: allowsEditing || allowsReceiptFieldEditing ? { state.pendingDate = entry.date; state.fieldError = nil; state.field = .date(inlineDraft(entry)) } : nil)
+                            amountRow(entry, action: allowsEditing || allowsReceiptFieldEditing ? { openAmount(entry) } : nil)
+                            if entry.isReimbursementReceipt {
+                                detailRow("沿用原凭证规则", entry.reimbursementAllocationSnapshot?.policy.ruleDescription ?? "历史顺序分配")
+                            }
                             currencyRow(entry, action: allowsEditing ? { state.field = .currency } : nil)
                         if entry.kind == .transfer {
                             detailRow("转出账户", entry.fromAccountID != nil ? accountLabel(entry.fromAccountID, prefersSavingsBankName: true) : "(外部账户)", action: allowsEditing ? { state.field = .account("转出账户", store.makeDraft(kind: entry.kind, editing: entryID)) } : nil)
@@ -2398,19 +2437,19 @@ struct OverviewEntryDetail: View {
                                     detailRow("原支出", "原支出不可用")
                                 }
                             }
-                            if entry.kind == .expense && !entry.splitLines.isEmpty {
+                            if entry.kind == .expense && entry.isSplitGroupMember {
                                 splitAccountRow(entry)
                             } else {
-                                detailRow("账户", (entry.isInstallmentInterest || store.installmentDisplayContext(for: entry)?.component == .principal) ? installmentInterestAccountLabel(entry.accountID) : accountLabel(entry.accountID), last: true, action: allowsEditing || allowsReceiptFieldEditing ? { state.field = .account("账户", store.makeDraft(kind: entry.kind, editing: entryID)) } : nil)
+                                detailRow("账户", (entry.isInstallmentInterest || store.installmentDisplayContext(for: entry)?.component == .principal) ? installmentInterestAccountLabel(entry.accountID) : accountLabel(entry.accountID), last: true, action: allowsEditing || allowsReceiptFieldEditing ? { state.field = .account("账户", inlineDraft(entry)) } : nil)
                             }
                         }
                         }.padding(.bottom, foreignExpenseAppearance ? 1.5 : ordinaryIncome || entry.relatedLoanAccountID != nil ? 1 : 0).background(detailCardBackground, in: RoundedRectangle(cornerRadius: 22))
                         VStack(spacing: 0) {
-                            detailRow("备注", displayedRemark(entry), last: entry.isReimbursementAdjustment || entry.isReimbursementReceipt || entry.isInstallmentInterest, action: allowsEditing || allowsReceiptFieldEditing || entry.isReimbursementAdjustment ? { state.field = .remark(store.makeDraft(kind: entry.kind, editing: entryID)) } : nil)
+                            detailRow("备注", displayedRemark(entry), last: entry.isReimbursementAdjustment || entry.isReimbursementReceipt || entry.isInstallmentInterest, action: allowsEditing || allowsReceiptFieldEditing || entry.isReimbursementAdjustment ? { state.field = .remark(inlineDraft(entry)) } : nil)
                             if !entry.isReimbursementAdjustment && !entry.isReimbursementReceipt && !entry.isInstallmentInterest {
                             let names = entry.tagIDs.map { id in store.tags.first { $0.id == id }?.name ?? "已删除标签" }
                             detailRow("标签", names.isEmpty ? "无" : names.map { "#" + $0 }.joined(separator: "、"), action: allowsEditing || allowsInstallmentPrincipalMetadataEditing ? { state.field = .tags(entry) } : nil)
-                            imageDetailRow(entry)
+                            imageDetailRow(store.splitMembers(of: entry).first ?? entry)
                             }
                         }.padding(.bottom, foreignExpenseAppearance ? 1 : ordinaryIncome || entry.relatedLoanAccountID != nil ? 1 : 0).background(detailCardBackground, in: RoundedRectangle(cornerRadius: 22))
                         if let context = installmentPlanContext {
@@ -2453,7 +2492,7 @@ struct OverviewEntryDetail: View {
                         }
                         if !entry.isInstallmentInterest && !isPlainTransfer && !ordinaryIncome && entry.foreignTransfer?.destinationCurrencyCode != "CNY" && !entry.isReimbursementReceipt && !(entry.isReimbursementAdjustment && entry.groupedReimbursementReceipt(in: store.entries) != nil) {
                         VStack(spacing: 0) {
-                            if entry.kind == .expense && !entry.splitLines.isEmpty {
+                            if entry.kind == .expense && entry.isSplitGroupMember {
                                 splitAccountRow(entry, discountOnly: true)
                             } else {
                             detailRow("优惠", entry.discountMinor > 0 ? moneyDisplay.entryDiscount(entry) : "无", last: entry.discountMinor == 0, action: allowsEditing && (entry.kind == .expense || entry.kind == .transfer) ? { state.field = .extraAmount(false, opening: entry) } : nil)
@@ -2584,6 +2623,17 @@ struct OverviewEntryDetail: View {
                             if let error = commitAssetChange({ store.save(draft) }) { return error }
                             state.field = nil; state.refreshID = UUID(); return nil
                         })
+                    case .receiptAmount(let original, let selection):
+                        ClaimAllocationPanel(store: store, selection: selection, receipt: original,
+                            initial: Money.inputString(original.amountMinor), accountID: original.accountID,
+                            close: { state.field = nil }) { amount in
+                                let error = commitAssetChange {
+                                    store.updateReplicaReimbursementReceipt(receiptID: original.id, amountText: amount,
+                                        accountID: original.accountID, date: original.date, note: original.note, expectedSelection: selection)
+                                }
+                                if error == nil { state.field = nil; state.refreshID = UUID() }
+                                return error
+                            }
                     case .amount(let draft):
                         ReplicaAmountPanel(title: "金额", initialText: draft.amountText, initialAccountID: nil, accounts: [], accountTitle: "", accent: Color(red: 1, green: 0.70, blue: 0.08), heading: "请输入金额", requiresAccount: false, currencyCode: entry.currencyCode, close: { state.field = nil }, confirm: { value, _ in
                             guard let expected = draft.editedEntrySnapshot,
@@ -2611,7 +2661,7 @@ struct OverviewEntryDetail: View {
                             if let error = state.fieldError { Text(error).font(.caption).foregroundStyle(.red).padding(8).background(detailCardBackground, in: RoundedRectangle(cornerRadius: 8)) }
                         }
                     case .splitAccounts(let expected):
-                        ReplicaSplitAccountsPanel(store: store, lines: EntrySplitDraft.editingLines(expected),
+                        ReplicaSplitAccountsPanel(store: store, lines: store.makeDraft(kind: .expense, editing: expected.id).splitLines,
                             close: { state.field = nil }, add: { state.showsAccounts = true }, confirm: { lines, total in
                                 if let error = commitAssetChange({ store.updateSplitPayment(lines, total: total, confirming: expected) }) {
                                     return error
@@ -2754,7 +2804,7 @@ struct OverviewEntryDetail: View {
                             state.field = nil; state.refreshID = UUID(); return nil
                         })
                     case .images:
-                        ReplicaImagePanel(store: store, images: entry.attachmentPaths.map(LedgerImageSelection.existing), close: { state.field = nil }, confirm: { selection in
+                        ReplicaImagePanel(store: store, images: (store.splitMembers(of: entry).first ?? entry).attachmentPaths.map(LedgerImageSelection.existing), close: { state.field = nil }, confirm: { selection in
                             if let error = commitAssetChange({ store.replaceImages(for: entryID, with: selection) }) { return error }
                             state.field = nil; state.refreshID = UUID(); return nil
                         })
@@ -2768,11 +2818,18 @@ struct OverviewEntryDetail: View {
             }
         }
         .confirmationDialog("是否确定删除该条数据", isPresented: $state.showsDelete, titleVisibility: .visible) {
+            if let entry, entry.isSplitGroupMember {
+                Button("仅删此笔", role: .destructive) { deletePayment(entry, entireGroup: false) }
+                Button("删除整组", role: .destructive) { deletePayment(entry, entireGroup: true) }
+            } else {
             Button("确定删除", role: .destructive) { if let error = assetCommitUnavailableMessage { state.detailError = error; return }; store.pendingDeleteID = entryID; store.deletePendingEntry(); if let closeAction { closeAction() } else { store.activeSheet = nil } }
+            }
             Button("取消", role: .cancel) { }
         } message: {
             let refunds = store.entries.filter { $0.kind == .refund && $0.sourceExpenseID == entryID }.count
-            if entry?.isReimbursementAdjustment == true || entry?.isReimbursementReceipt == true { Text("删除这条记录，原始账单的报销状态会变为待报销。") }
+            if let entry, let group = store.splitSummary(for: entry) {
+                Text(group.summary + "。有退报凭证的子单须先撤销凭证。")
+            } else if entry?.isReimbursementAdjustment == true || entry?.isReimbursementReceipt == true { Text("删除这条记录，原始账单的报销状态会变为待报销。") }
             else if refunds > 0 { Text("删除原支出时会同时删除 \(refunds) 笔关联退款，并重新计算账户余额和收支统计。") }
             else if entry?.kind == .transfer { Text("删除这条记录，与其关联的手续费和优惠也会被删除。") }
         }
@@ -2920,7 +2977,7 @@ struct OverviewEntryDetail: View {
         guard let entry else { return false }
         return entry.kind == .expense && entry.originalAmountMinor != nil && entry.currencyCode != "CNY"
             && entry.relatedLoanAccountID == nil && !entry.isReimbursable && !entry.isReimbursementAdjustment
-            && entry.splitLines.isEmpty && entry.discountMinor == 0 && store.refundedMinor(for: entry.id) == 0
+            && !entry.isSplitGroupMember && entry.discountMinor == 0 && store.refundedMinor(for: entry.id) == 0
     }
     private var ordinaryIncomeAppearance: Bool {
         guard let entry else { return false }
@@ -2993,32 +3050,16 @@ struct OverviewEntryDetail: View {
             detailRow("图片", record.attachmentPaths.isEmpty ? "无" : "\(record.attachmentPaths.count)张", last: true, action: isPlanManagedEntry ? nil : { state.field = .images })
         }
     }
+    private func deletePayment(_ entry: LedgerEntry, entireGroup: Bool) {
+        if let error = commitAssetChange({ store.deleteSplitPayment(confirming: entry, entireGroup: entireGroup) }) {
+            state.detailError = error
+        } else if let closeAction { closeAction() } else { store.activeSheet = nil }
+    }
+
     private func splitAccountRow(_ entry: LedgerEntry, discountOnly: Bool = false) -> some View {
-        let showsDiscountPill = discountOnly && entry.discountMinor > 0
-        return HStack(spacing: 4) {
-            Text(discountOnly ? "优惠" : "账户").font(.system(size: 14)); Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 3.5) {
-                if discountOnly && entry.discountMinor == 0 { Text("无").font(.system(size: 13)).foregroundStyle(.secondary) }
-                ForEach(entry.splitLines.filter { !discountOnly || (entry.discountMinor > 0 && $0.accountID == entry.discountAccountID) }) { line in
-                    Text(store.accountName(line.accountID) + " ¥" + Money.inputString(discountOnly ? entry.discountMinor : line.amountMinor))
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(Color.primary.opacity(0.5))
-                        .padding(.horizontal, 3)
-                        .frame(height: 12.5)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 2))
-                }
-            }
-            .offset(y: showsDiscountPill ? -8.5 : 0)
-            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.primary.opacity(colorScheme == .dark ? 0.35 : 0.14))
-        }.padding(.leading, 16).padding(.trailing, 12)
-            .padding(.top, discountOnly ? 0 : 11)
-            .padding(.bottom, discountOnly ? 0 : 10)
-            .frame(minHeight: showsDiscountPill ? 48 : 42)
-            .contentShape(Rectangle())
-            .onTapGesture { if allowsEditing { state.field = .splitAccounts(expected: entry) } }
-            .accessibilityElement(children: .ignore).accessibilityLabel(discountOnly ? "优惠" : "账户")
-            .accessibilityValue(discountOnly ? (entry.discountMinor > 0 ? store.accountName(entry.discountAccountID) + " ¥" + Money.inputString(entry.discountMinor) : "无") : entry.splitLines.map { store.accountName($0.accountID) + " ¥" + Money.inputString($0.amountMinor) }.joined(separator: "、"))
-            .accessibilityAddTraits(allowsEditing ? .isButton : [])
+        let value = discountOnly ? Money.display(entry.discountMinor) : store.accountName(entry.accountID)
+        return detailRow(discountOnly ? "本户优惠" : "付款账户", value, last: true,
+                         action: allowsEditing ? { state.field = .splitAccounts(expected: entry) } : nil)
     }
     private func detailRow(_ title: String, _ value: String, last: Bool = false, readonlyTrailingInset: CGFloat? = nil, action: (() -> Void)? = nil) -> some View {
         let compact = ordinaryIncomeAppearance || entry?.relatedLoanAccountID != nil || foreignExpenseAppearance
@@ -3608,6 +3649,62 @@ private extension LedgerEntry {
     var claimListIdentity: LedgerSearchEntryIdentity { LedgerSearchEntryIdentity(self) }
 }
 
+@MainActor private final class ClaimAllocationPanelState: ObservableObject {
+    @Published var amount: String?
+    @Published var error: String?
+}
+
+private struct ClaimAllocationPanel: View {
+    @ObservedObject var store: LedgerStore
+    let selection: LedgerStore.ReimbursementSelection
+    let receipt: LedgerEntry?
+    let initial: String
+    let accountID: UUID?
+    let close: () -> Void
+    let save: (String) -> String?
+    @StateObject private var state = ClaimAllocationPanelState()
+
+    var body: some View {
+        let amount = state.amount ?? initial
+        let rule = receipt.map { $0.reimbursementAllocationSnapshot?.policy ?? .init() } ?? selection.policy
+        let rows = store.previewReimbursementAllocations(selection: selection, amountText: amount, editing: receipt)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(receipt == nil ? "确认批量报销" : "沿用原凭证规则").font(.headline)
+            Text(rule.ruleDescription).foregroundStyle(.secondary)
+            HStack {
+                if let receipt { Text("原实收 " + Money.display(receipt.amountMinor) + " →") }
+                Text("实收 ¥")
+                TextField("0.00", text: Binding(get: { amount }, set: { state.amount = $0; state.error = nil }))
+                    .textFieldStyle(.roundedBorder).frame(width: 145)
+            }
+            Text(accountID.map { "到账账户 · " + store.accountName($0) } ?? "仅记录收款，不改变账户余额。")
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(rows ?? []) { item in
+                        HStack {
+                            Text(item.source.note.isEmpty ? item.source.category : item.source.note).lineLimit(1)
+                            Text(item.source.date, style: .date).foregroundStyle(.secondary)
+                            Spacer()
+                            Text("待报 " + Money.display(item.eligibleMinor))
+                        }
+                        Text(item.comparisonText(original: receipt)).font(.callout).monospacedDigit()
+                        Divider()
+                    }
+                }
+            }.frame(maxHeight: 235)
+            if let error = state.error { Text(error).foregroundStyle(.red) }
+            else if rows == nil { Text("请核对金额，或关闭后刷新分摊预览。").foregroundStyle(.red) }
+            HStack {
+                Button("取消", action: close).buttonStyle(.bordered)
+                Spacer()
+                Button(receipt == nil ? "确认到账并结案" : "确认修改") { state.error = save(amount) }
+                    .buttonStyle(.borderedProminent).disabled(rows == nil)
+            }
+        }.padding(20).frame(width: 480).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
 private struct ReimbursementManagementView: View {
     @Environment(\.ledgerInterfaceText) private var interface
     @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
@@ -3710,7 +3807,22 @@ private struct ReimbursementManagementView: View {
                 ZStack {
                     Color.black.opacity(0.3).contentShape(Rectangle()).onTapGesture { state.panel = nil }
                     if panel == "account" {
-                        ReplicaAccountPanel(store: store, selectedID: state.targetAccountID, claimStyle: true, close: { state.panel = nil }, add: { state.showsAccounts = true }) { id in state.targetAccountID = id;state.panel = nil;state.confirms = true;return nil }
+                        ReplicaAccountPanel(store: store, selectedID: state.targetAccountID, claimStyle: true, close: { state.panel = nil }, add: { state.showsAccounts = true }) { id in
+                            state.targetAccountID = id
+                            let batch = state.selected.count > 1
+                            state.panel = batch ? "allocation" : nil
+                            state.confirms = !batch
+                            return nil
+                        }
+                    } else if panel == "allocation", let selection = state.confirmationSelection {
+                        ClaimAllocationPanel(store: store, selection: selection, receipt: nil,
+                            initial: state.customAmount ?? Money.inputString(selectedAmount), accountID: state.targetAccountID,
+                            close: { state.panel = nil }) { amount in
+                                state.customAmount = amount
+                                state.panel = nil
+                                commit()
+                                return nil
+                            }
                     } else if panel == "date" {
                         ReplicaDatePanel(date: $state.pendingDate, close: { state.panel = nil }, confirm: { state.date = state.pendingDate;state.panel = nil })
                     } else {
@@ -3807,7 +3919,7 @@ private struct ReimbursementManagementView: View {
             }.disabled(!canSelect(entry)).offset(y: -8)
             Button { state.detailIdentity = entry.claimListIdentity } label: {
                 HStack(spacing: 5) {
-                    VStack(alignment: .leading, spacing: 3) { Text(entry.category).font(.system(size: 13, weight: .semibold));Text(shortDate(entry.date) + (entry.note.isEmpty ? "" : " · " + entry.note)).font(.system(size: 10.5)).foregroundStyle(secondary).lineLimit(1) }
+                    VStack(alignment: .leading, spacing: 3) { Text((entry.isSplitGroupMember ? "组合付款 · " : "") + entry.category).font(.system(size: 13, weight: .semibold));Text(shortDate(entry.date) + (entry.note.isEmpty ? "" : " · " + entry.note)).font(.system(size: 10.5)).foregroundStyle(secondary).lineLimit(1) }
                     Spacer(minLength: 4)
                     VStack(alignment: .trailing, spacing: 3) { Text(moneyDisplay.amount(amount(entry))).font(.system(size: 14));Text(state.scopedBookIDs == nil ? accountName(for: entry) : bookName(for: entry) + " · " + accountName(for: entry)).font(.system(size: 10.5)).foregroundStyle(secondary).lineLimit(1) }
                 }
@@ -3907,7 +4019,9 @@ private struct ReimbursementEditorView: View {
     init(store: LedgerStore, expenseID: UUID, canCommit: (() -> Bool)? = nil) {
         self.store = store;self.expenseID = expenseID;self.canCommit = canCommit
         let source = store.entries.first { $0.id == expenseID }
-        _draft = StateObject(wrappedValue: ReimbursementFormState(amountText: Money.inputString(store.remainingReimbursementMinor(for: expenseID)), accountID: source?.accountID))
+        _draft = StateObject(wrappedValue: ReimbursementFormState(
+            amountText: Money.inputString(store.remainingReimbursementMinor(for: expenseID)), accountID: source?.accountID,
+            selection: store.captureReimbursementSelection(expenseIDs: [expenseID], completed: false)))
     }
     private var expense: LedgerEntry? { store.entries.first { $0.id == expenseID && $0.kind == .expense } }
     private var remaining: Int64 { store.remainingReimbursementMinor(for: expenseID) }
@@ -3998,7 +4112,10 @@ private struct ReimbursementEditorView: View {
             return
         }
         draft.confirmsPartial = false
-        if let message = store.applyReimbursement(expenseID: expenseID, amountText: draft.amountText, date: draft.date, accountID: draft.accountID, remainderPolicy: policy, note: draft.note, splitsPendingRemainder: true) { showFailure(message) }
+        guard let selection = draft.selection else { showFailure("账单已变化，请刷新预览。"); return }
+        if let message = store.applyReimbursement(expenseID: expenseID, amountText: draft.amountText, date: draft.date,
+            accountID: draft.accountID, remainderPolicy: policy, note: draft.note, splitsPendingRemainder: true,
+            expectedSelection: selection) { showFailure(message) }
         else { dismiss() }
     }
 }
@@ -4685,14 +4802,7 @@ private struct EntryRow: View {
     }
 
     private var expenseAccountLabel: String {
-        guard entry.kind == .expense, !entry.splitLines.isEmpty else {
-            return store.accountName(entry.accountID)
-        }
-        let accountIDs = entry.splitLines.compactMap(\.accountID).reduce(into: [UUID]()) { result, id in
-            if !result.contains(id) { result.append(id) }
-        }
-        let names = accountIDs.map { store.accountName($0) }
-        return "组合付款 · " + (names.isEmpty ? "未选择账户" : names.joined(separator: "、"))
+        (entry.isSplitGroupMember ? "组合付款 · " : "") + store.accountName(entry.accountID)
     }
 
     var body: some View {
@@ -5217,7 +5327,7 @@ struct EntryEditorView: View {
                                         .textFieldStyle(.roundedBorder)
                                         .frame(width: 120)
                                         .accessibilityLabel("第 \(index + 1) 笔分摊金额")
-                                    if draft.splitLines.count > 2 {
+                                    if draft.splitLines.count > (draft.editedEntrySnapshot?.isSplitGroupMember == true ? 1 : 2) {
                                         Button(role: .destructive) {
                                             draft.removeSplitLine(line.id)
                                         } label: {
@@ -5233,6 +5343,7 @@ struct EntryEditorView: View {
                             } label: {
                                 Label("添加分摊账户", systemImage: "plus.circle")
                             }
+                            if let impact = store.splitPaymentImpact(draft.splitLines) { Text(impact).font(.caption).foregroundStyle(.orange) }
                             let splitTotal = splitAllocatedMinor
                             Text(splitTotal.map { "分摊合计：\(moneyDisplay.amount($0)) / \(moneyDisplay.amount(Money.parseMinorUnits(draft.amountText) ?? 0))" }
                                  ?? "请填写有效的分摊金额；各账户分摊合计必须等于总金额。")
@@ -5586,7 +5697,7 @@ struct EntryEditorView: View {
             if transferPanelState.showsImages {
                 ZStack {
                     Color.black.opacity(0.32)
-                    ReplicaImagePanel(store: store, images: draft.imageSelection ?? (entryID.flatMap { id in store.entries.first { $0.id == id } }?.attachmentPaths ?? []).map(LedgerImageSelection.existing), close: { transferPanelState.showsImages = false }, confirm: { selection in draft.imageSelection = selection; transferPanelState.showsImages = false; return nil })
+                    ReplicaImagePanel(store: store, images: draft.imageSelection ?? draft.editingAttachmentPaths.map(LedgerImageSelection.existing), close: { transferPanelState.showsImages = false }, confirm: { selection in draft.imageSelection = selection; transferPanelState.showsImages = false; return nil })
                 }
             }
             if transferPanelState.showsFee {
@@ -5916,7 +6027,7 @@ struct EntryEditorView: View {
             enabled: preferences.values.billMarksEnabled ?? true)
     }
     private var compactImageCount: Int {
-        draft.imageSelection?.count ?? (entryID.flatMap { id in store.entries.first { $0.id == id } }?.attachmentPaths.count ?? 0)
+        draft.imageSelection?.count ?? draft.editingAttachmentPaths.count
     }
     private var replicaCompactRecordOptionsRow: some View {
         let layout = LedgerRecordOptionsStyle.compactLayout(isTransfer: draft.kind == .transfer)

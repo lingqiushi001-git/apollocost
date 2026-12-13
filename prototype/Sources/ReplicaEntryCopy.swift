@@ -53,7 +53,7 @@ enum ReplicaEntryCopyPolicy {
               source.originalDiscountMinor == nil, source.foreignTransfer == nil else {
             return "外币或保留换算信息的账单暂不支持复制。"
         }
-        guard source.splitLines.isEmpty else { return "含组合付款的账单暂不支持复制。" }
+        guard !source.isSplitGroupMember else { return "含组合付款的账单暂不支持复制。" }
         guard source.attachmentPaths.isEmpty else { return "含图片的账单暂不支持复制。" }
         guard source.location == nil else { return "含位置信息的账单暂不支持复制。" }
         // Zero-value fee/discount account choices are harmless UI references;

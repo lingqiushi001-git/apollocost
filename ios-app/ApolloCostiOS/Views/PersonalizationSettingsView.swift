@@ -98,6 +98,24 @@ struct PersonalizationSettingsView: View {
                 LabeledContent(label("预览", "Preview"), value: settings.values.moneyDisplay.amount(123_450, directionRequested: "+"))
                     .monospacedDigit()
             }
+            Section(label("批量报销分摊", "Batch reimbursement allocation")) {
+                let policy = settings.binding(\.batchReimbursementAllocationPolicy)
+                Picker(label("分摊方式", "Method"), selection: policy.mode) {
+                    Text(label("先进先出", "FIFO")).tag(BatchReimbursementAllocationMode.fifo)
+                    Text(label("等比例", "Proportional")).tag(BatchReimbursementAllocationMode.proportional)
+                }
+                if policy.wrappedValue.mode == .fifo {
+                    Picker(label("排序维度", "Sort by"), selection: policy.dimension) {
+                        Text(label("时间", "Date")).tag(BatchReimbursementFIFODimension.date)
+                        Text(label("待报金额", "Eligible amount")).tag(BatchReimbursementFIFODimension.eligibleAmount)
+                    }
+                    Picker(label("方向", "Order"), selection: policy.order) {
+                        Text(label("正序", "Ascending")).tag(BatchReimbursementFIFOOrder.ascending)
+                        Text(label("倒序", "Descending")).tag(BatchReimbursementFIFOOrder.descending)
+                    }
+                }
+                Text(policy.wrappedValue.example).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+            }
             Section(label("记账与复制", "Recording and duplication")) {
                 Toggle(label("优先展示备注", "Show notes first"), isOn: settings.binding(\.prefersRemarks, default: false))
                 Toggle(label("记住上一次记账属性", "Remember last transaction type"),

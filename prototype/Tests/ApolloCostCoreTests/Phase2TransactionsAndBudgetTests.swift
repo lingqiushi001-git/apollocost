@@ -121,10 +121,10 @@ struct Phase2TransactionsTests {
         try #require(draft.applySplitPayment([a, b], total: 1000) == nil)
         try #require(f.store.save(draft) == nil)
         let entry = try #require(f.store.entries.first)
-        #expect(entry.splitLines.count == 2 && entry.discountMinor == 100)
+        #expect(f.store.splitMembers(of: entry).count == 2 && entry.discountMinor == 100)
         #expect(f.store.balanceMinor(for: f.cash.id) == -500 && f.store.balanceMinor(for: f.bank.id) == -400)
         try #require(f.store.switchSplitPaymentToSingleAccount(f.bank.id, confirming: entry) == nil)
-        #expect(f.store.entries.first?.splitLines.isEmpty == true && f.store.entries.first?.accountID == f.bank.id)
+        #expect(f.store.entries.first?.isSplitGroupMember == false && f.store.entries.first?.accountID == f.bank.id)
     }
 
     @Test func crossYearRefundsUseFrozenRatesAndReallocateOnRevocation() throws {
@@ -242,15 +242,16 @@ struct Phase2ReimbursementTests {
         }
     }
 
-    @Test func partialPaymentCanSplitOrCloseAndExcessPostsOnlyOnce() throws {
+    @Test func partialPaymentCanRemainPendingOrCloseAndExcessPostsOnlyOnce() throws {
         let f = try Fixture()
         defer { try? FileManager.default.removeItem(at: f.directory) }
         let store = f.store
         let split = f.sources[0], closed = f.sources[1], excess = f.sources[2]
         #expect(store.applyReimbursement(expenseID: split.id, amountText: "5", date: f.date, accountID: nil,
                                          remainderPolicy: .keepPending, splitsPendingRemainder: true) == nil)
-        #expect(store.entries.first { $0.id == split.id }?.amountMinor == 500)
-        #expect(store.entries.contains { !f.sources.map(\.id).contains($0.id) && $0.reimbursementStatus == .pending && $0.amountMinor == 300 })
+        #expect(store.entries.first { $0.id == split.id }?.amountMinor == 800)
+        #expect(store.entries.first { $0.id == split.id }?.reimbursementStatus == .partial)
+        #expect(store.remainingReimbursementMinor(for: split.id) == 300)
         #expect(store.applyReimbursement(expenseID: closed.id, amountText: "4", date: f.date, accountID: f.account.id,
                                          remainderPolicy: .closeRemainder, splitsPendingRemainder: true) == nil)
         let under = try #require(store.entries.first { $0.isClaimIncome(for: closed.id) })
@@ -502,12 +503,17 @@ extension Phase2ReimbursementTests {
         let credit = LedgerAccount(name: "合成信用", openingBalanceMinor: 0, bookID: f.book.id, kind: .credit)
         document.accounts += [cash, credit]
         var source = f.sources[0]
-        source.accountID = nil
-        source.splitLines = [LedgerSplitLine(accountID: f.account.id, category: source.category, amountMinor: 500),
-                             LedgerSplitLine(accountID: cash.id, category: source.category, amountMinor: 300)]
+        source.accountID = f.account.id
+        source.splitGroupID = UUID()
+        source.splitLineIndex = 0
+        var other = source
+        other.id = UUID()
+        other.accountID = cash.id
+        other.amountMinor = 300
+        other.splitLineIndex = 1
         let refund = LedgerEntry(date: f.date, kind: .refund, amountMinor: 100, accountID: cash.id, sourceExpenseID: source.id,
                                  category: source.category, note: "", bookID: f.book.id)
-        document.entries = [source, refund]
+        document.entries = [source, other, refund]
         #expect(f.store.replaceLocalLedger(with: document) == nil)
         let pending = try #require(f.store.captureReimbursementSelection(expenseIDs: [source.id], completed: false))
         func register(_ account: UUID?, policy: ReimbursementRemainderPolicy) -> String? {
@@ -515,7 +521,7 @@ extension Phase2ReimbursementTests {
                                           date: f.date, note: "", remainderPolicy: policy)
         }
         #expect(register(credit.id, policy: .closeRemainder) != nil)
-        #expect(register(cash.id, policy: .keepPending) != nil)
+        #expect(register(credit.id, policy: .keepPending) != nil)
         #expect(register(cash.id, policy: .closeRemainder) == nil)
         let receipt = try #require(f.store.entries.first { $0.isReimbursementReceipt })
         let settled = try #require(f.store.captureReimbursementSelection(expenseIDs: [source.id], completed: true))

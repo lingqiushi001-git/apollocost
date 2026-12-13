@@ -85,19 +85,25 @@ public struct LedgerRecordTemplate: Codable, Identifiable, Equatable {
     public var name: String
     public let createdAt: Date
     public var entry: LedgerEntry
-    public init(bookID: UUID, name: String, source: LedgerEntry) {
+    public var splitLines: [LedgerSplitLine]
+    public init(bookID: UUID, name: String, source: LedgerEntry, splitLines: [LedgerSplitLine] = []) {
+        self.splitLines = splitLines
         self.id = UUID(); self.bookID = bookID; self.name = name; self.createdAt = Date()
         var snapshot = source
         snapshot.id = UUID(); snapshot.date = Date(); snapshot.createdAt = Date(); snapshot.updatedAt = Date()
         snapshot.attachmentPaths = []; snapshot.location = nil; snapshot.sourceExpenseID = nil
         snapshot.recurringPlanID = nil; snapshot.recurringOccurrenceID = nil
         snapshot.externalRequestID = nil
+        snapshot.splitGroupID = nil; snapshot.splitLineIndex = nil
+        snapshot.reimbursementSettled = nil; snapshot.reimbursementBatchID = nil
+        snapshot.reimbursementAllocations = nil; snapshot.reimbursementAllocationSnapshot = nil
         snapshot.reimbursementAmountMinor = 0
         snapshot.reimbursementStatus = snapshot.isReimbursable ? .pending : .none
         self.entry = snapshot
     }
 
-    public init(id: UUID, bookID: UUID, name: String, createdAt: Date, entry: LedgerEntry) {
+    public init(id: UUID, bookID: UUID, name: String, createdAt: Date, entry: LedgerEntry, splitLines: [LedgerSplitLine] = []) {
+        self.splitLines = splitLines
         self.id = id; self.bookID = bookID; self.name = name; self.createdAt = createdAt; self.entry = entry
     }
 }
@@ -488,6 +494,7 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
     public var reimbursementAmountMinor: Int64
     public var relatedLoanAccountID: UUID? = nil
     public internal(set) var reimbursementBatchID: UUID? = nil
+    public internal(set) var reimbursementAllocationSnapshot: LedgerReimbursementAllocationSnapshot? = nil
     public internal(set) var reimbursementAllocations: [String: Int64]? = nil
     public internal(set) var reimbursementSettled: Bool? = nil
     public internal(set) var reimbursementAdjustmentReceiptID: UUID? = nil
@@ -507,7 +514,9 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
     /// Historical postings retained when the entry moves to another book.
     /// These references do not make the accounts available to new records.
     var retainedAccountPostingIDs: [UUID]? = nil
-    public var splitLines: [LedgerSplitLine]
+    public internal(set) var splitGroupID: UUID? = nil
+    public internal(set) var splitLineIndex: Int? = nil
+    public var isSplitGroupMember: Bool { splitGroupID != nil }
     public var attachmentPaths: [String]
     public var location: LedgerLocation?
     public var createdAt: Date
@@ -517,7 +526,7 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
         switch kind {
         case .expense:
             return Set([accountID, relatedLoanAccountID, discountMinor > 0 ? discountAccountID : nil]
-                .compactMap { $0 } + splitLines.compactMap(\.accountID))
+                .compactMap { $0 })
         case .income, .refund, .balanceAdjustment:
             return Set([accountID, relatedLoanAccountID].compactMap { $0 })
         case .transfer:
@@ -561,7 +570,6 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
         isReimbursable: Bool = false,
         reimbursementStatus: ReimbursementStatus = .none,
         reimbursementAmountMinor: Int64 = 0,
-        splitLines: [LedgerSplitLine] = [],
         attachmentPaths: [String] = [],
         location: LedgerLocation? = nil,
         createdAt: Date? = nil,
@@ -593,7 +601,6 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
         self.isReimbursable = isReimbursable
         self.reimbursementStatus = reimbursementStatus
         self.reimbursementAmountMinor = reimbursementAmountMinor
-        self.splitLines = splitLines
         self.attachmentPaths = attachmentPaths
         self.location = location
         self.createdAt = createdAt ?? date
@@ -606,7 +613,7 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
         case feeAccountID, sourceExpenseID, category, note, bookID, categoryID, tagIDs
         case currencyCode, exchangeRate, originalAmountMinor, originalDiscountMinor, originalFeeMinor, discountMinor, discountAccountID
         case excludeFromIncomeExpense, excludeFromBudget, isReimbursable
-        case reimbursementStatus, reimbursementAmountMinor, relatedLoanAccountID, reimbursementBatchID, reimbursementAllocations, splitLines, attachmentPaths
+        case reimbursementStatus, reimbursementAmountMinor, relatedLoanAccountID, reimbursementBatchID, reimbursementAllocations, reimbursementAllocationSnapshot, splitGroupID, splitLineIndex, attachmentPaths
         case location, createdAt, updatedAt, reimbursementSettled, reimbursementAdjustmentReceiptID, refundIncomeExcluded, foreignTransfer, importedRefundFX, crossCurrencyRefund, thirdCurrencyRefundPosting
         case installmentPlanID, installmentTermID, installmentComponent
         case retainedInstallmentContext
@@ -645,6 +652,7 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
         reimbursementAmountMinor = try values.decodeIfPresent(Int64.self, forKey: .reimbursementAmountMinor) ?? 0
         relatedLoanAccountID = try values.decodeIfPresent(UUID.self, forKey: .relatedLoanAccountID)
         reimbursementBatchID = try values.decodeIfPresent(UUID.self, forKey: .reimbursementBatchID)
+        reimbursementAllocationSnapshot = try values.decodeIfPresent(LedgerReimbursementAllocationSnapshot.self, forKey: .reimbursementAllocationSnapshot)
         reimbursementAllocations = try values.decodeIfPresent([String: Int64].self, forKey: .reimbursementAllocations)
         reimbursementSettled = try values.decodeIfPresent(Bool.self, forKey: .reimbursementSettled)
         reimbursementAdjustmentReceiptID = try values.decodeIfPresent(UUID.self, forKey: .reimbursementAdjustmentReceiptID)
@@ -661,7 +669,15 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
         importedRefundFX = try values.decodeIfPresent(LedgerImportedRefundFX.self, forKey: .importedRefundFX)
         crossCurrencyRefund = try values.decodeIfPresent(LedgerRefundConversionSnapshot.self, forKey: .crossCurrencyRefund)
         thirdCurrencyRefundPosting = try values.decodeIfPresent(LedgerRefundAccountPostingSnapshot.self, forKey: .thirdCurrencyRefundPosting)
-        splitLines = try values.decodeIfPresent([LedgerSplitLine].self, forKey: .splitLines) ?? []
+        enum RemovedKeys: CodingKey { case splitLines }
+        let removed = try decoder.container(keyedBy: RemovedKeys.self)
+        if removed.contains(.splitLines), try !removed.decodeNil(forKey: .splitLines),
+           (try? removed.nestedUnkeyedContainer(forKey: .splitLines).isAtEnd) != true {
+            throw DecodingError.dataCorruptedError(forKey: .splitLines, in: removed,
+                debugDescription: "账单含已停用的组合付款分行，无法读取。")
+        }
+        splitGroupID = try values.decodeIfPresent(UUID.self, forKey: .splitGroupID)
+        splitLineIndex = try values.decodeIfPresent(Int.self, forKey: .splitLineIndex)
         attachmentPaths = try values.decodeIfPresent([String].self, forKey: .attachmentPaths) ?? []
         location = try values.decodeIfPresent(LedgerLocation.self, forKey: .location)
         createdAt = try values.decodeIfPresent(Date.self, forKey: .createdAt) ?? date
@@ -720,7 +736,7 @@ extension LedgerEntry {
     public var retainedSearchPriceContext: LedgerPriceSearchPolicy.Context? {
         guard let priceKind = LedgerPriceSearchPolicy.Kind(rawValue: kind.rawValue),
               currencyCode == "CNY", originalAmountMinor == nil, foreignTransfer == nil,
-              splitLines.isEmpty, sourceExpenseID == nil,
+              !isSplitGroupMember, sourceExpenseID == nil,
               !isReimbursementReceipt, !isReimbursementAdjustment, relatedLoanAccountID == nil,
               installmentPlanID == nil, installmentTermID == nil, installmentComponent == nil,
               retainedInstallmentContext == nil, !isRecurringOwned, externalRequestID == nil else { return nil }
@@ -920,9 +936,9 @@ public struct EntrySplitDraft: Identifiable, Equatable {
         return selected
     }
 
-    public static func editingLines(_ entry: LedgerEntry) -> [EntrySplitDraft] {
+    public static func editingLines(_ entry: LedgerEntry, lines: [LedgerSplitLine]) -> [EntrySplitDraft] {
         var assigned = false
-        return entry.splitLines.map { line in
+        return lines.map { line in
             let discount = !assigned && entry.discountAccountID == line.accountID ? entry.discountMinor : 0
             if discount > 0 { assigned = true }
             return EntrySplitDraft(id: line.id, accountID: line.accountID, amountText: Money.inputString(line.amountMinor), discountText: Money.inputString(discount))
@@ -935,6 +951,10 @@ public enum AmountOperation: String {
 }
 
 @MainActor public final class EntryDraft: ObservableObject {
+    var splitSnapshot: [LedgerEntry] = []
+    public var editingAttachmentPaths: [String] {
+        splitSnapshot.first?.attachmentPaths ?? editedEntrySnapshot?.attachmentPaths ?? []
+    }
     var allowsSignedAmount = false
     var externalRequestID: UUID? = nil
     var externalURLBookID: UUID? = nil
@@ -984,9 +1004,8 @@ public enum AmountOperation: String {
         }
         self.feeText = editing.map { Money.inputString($0.originalFeeMinor ?? $0.feeMinor) } ?? "0"
         self.discountText = editing.map { Money.inputString($0.originalDiscountMinor ?? $0.discountMinor) } ?? "0"
-        let storedSplitLines = editing?.splitLines ?? []
-        self.isSplitPayment = editing?.kind == .expense && !storedSplitLines.isEmpty
-        self.splitLines = editing.map(EntrySplitDraft.editingLines) ?? []
+        self.isSplitPayment = false
+        self.splitLines = []
         self.date = editing?.date ?? Date()
         let requestedAccount = defaultAccountID.flatMap { id in accounts.contains(where: { $0.id == id }) ? id : nil }
         let initialAccountID = requestedAccount ?? accounts.first?.id
@@ -1026,7 +1045,7 @@ public enum AmountOperation: String {
     // Editing a saved template must produce an unsaved draft. The template ID
     // is kept by the caller and is deliberately not written into editingEntryID,
     // which always identifies a real ledger entry.
-    public convenience init(templateEntry: LedgerEntry, accounts: [LedgerAccount]) {
+    public convenience init(templateEntry: LedgerEntry, accounts: [LedgerAccount], lines: [LedgerSplitLine] = []) {
         self.init(kind: templateEntry.kind, accounts: accounts)
         amountText = Money.inputString(templateEntry.amountMinor)
         feeText = Money.inputString(templateEntry.feeMinor)
@@ -1037,8 +1056,8 @@ public enum AmountOperation: String {
         toAccountID = templateEntry.toAccountID
         feeAccountID = templateEntry.feeAccountID
         discountAccountID = templateEntry.discountAccountID
-        isSplitPayment = templateEntry.kind == .expense && !templateEntry.splitLines.isEmpty
-        splitLines = EntrySplitDraft.editingLines(templateEntry)
+        isSplitPayment = templateEntry.kind == .expense && !lines.isEmpty
+        splitLines = EntrySplitDraft.editingLines(templateEntry, lines: lines)
         sourceExpenseID = templateEntry.sourceExpenseID
         excludeFromIncomeExpense = templateEntry.excludeFromIncomeExpense
         excludeFromBudget = templateEntry.excludeFromBudget
@@ -1052,6 +1071,7 @@ public enum AmountOperation: String {
         imageSelection = nil
         editingEntryID = nil
         editedEntrySnapshot = nil
+        splitSnapshot = []
         externalRequestID = nil
         externalURLBookID = nil
     }
@@ -1067,7 +1087,7 @@ public enum AmountOperation: String {
 
     public func applySplitPayment(_ lines: [EntrySplitDraft], total: Int64) -> String? {
         guard kind == .expense, currencyCode == nil || currencyCode == "CNY" else { return "组合优惠目前仅支持人民币支出。" }
-        guard lines.count >= 2, Set(lines.map(\.id)).count == lines.count,
+        guard lines.count >= (splitSnapshot.isEmpty ? 2 : 1), Set(lines.map(\.id)).count == lines.count,
               lines.allSatisfy({ $0.accountID != nil }), Set(lines.compactMap(\.accountID)).count == lines.count,
               let discount = EntrySplitDraft.discountAllocation(in: lines) else {
             return "请选择不同账户及有效金额；优惠不能超过该账户金额，目前只支持一个账户设置优惠。"
@@ -1108,6 +1128,7 @@ public enum AmountOperation: String {
         let next = EntryDraft(kind: kind, accounts: accounts, defaultAccountID: keepsAccount ? accountID : defaultAccountID)
         editingEntryID = nil
         editedEntrySnapshot = nil
+        splitSnapshot = []
         targetBookID = nil
         externalRequestID = nil
         externalURLBookID = nil
@@ -1354,7 +1375,7 @@ public enum AmountOperation: String {
     }
 
     public func removeSplitLine(_ id: UUID) {
-        guard splitLines.count > 2 else { return }
+        guard splitLines.count > (splitSnapshot.isEmpty ? 2 : 1) else { return }
         splitLines.removeAll { $0.id == id }
     }
 }

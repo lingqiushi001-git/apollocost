@@ -2,6 +2,30 @@ import CoreFoundation
 import Foundation
 import ImageIO
 
+public enum BatchReimbursementAllocationMode: String, Codable, CaseIterable, Sendable {
+    case fifo, proportional
+}
+public enum BatchReimbursementFIFODimension: String, Codable, CaseIterable, Sendable {
+    case date, eligibleAmount
+}
+public enum BatchReimbursementFIFOOrder: String, Codable, CaseIterable, Sendable {
+    case ascending, descending
+}
+
+public struct BatchReimbursementAllocationPolicy: Codable, Equatable, Sendable {
+    public var mode: BatchReimbursementAllocationMode
+    public var dimension: BatchReimbursementFIFODimension
+    public var order: BatchReimbursementFIFOOrder
+
+    public init(mode: BatchReimbursementAllocationMode = .fifo,
+                dimension: BatchReimbursementFIFODimension = .date,
+                order: BatchReimbursementFIFOOrder = .ascending) {
+        self.mode = mode
+        self.dimension = dimension
+        self.order = order
+    }
+}
+
 /// Currency rules shared by standalone preference validation and ledger accounting.
 public enum LedgerRateValidation {
     public static let codes = ["CNY", "USD", "HKD", "GBP"]
@@ -143,6 +167,22 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         public var fuzzyAmountSearch: Bool? = nil
         public var showsReimbursementReceipts: Bool? = nil
         public var pendingReimbursementAllDates: Bool? = nil
+        public var batchReimbursementAllocationMode: String?
+        public var batchReimbursementFIFODimension: String?
+        public var batchReimbursementFIFOOrder: String?
+
+        public var batchReimbursementAllocationPolicy: BatchReimbursementAllocationPolicy {
+            get {
+                .init(mode: batchReimbursementAllocationMode.flatMap(BatchReimbursementAllocationMode.init) ?? .fifo,
+                      dimension: batchReimbursementFIFODimension.flatMap(BatchReimbursementFIFODimension.init) ?? .date,
+                      order: batchReimbursementFIFOOrder.flatMap(BatchReimbursementFIFOOrder.init) ?? .ascending)
+            }
+            set {
+                batchReimbursementAllocationMode = newValue.mode.rawValue
+                batchReimbursementFIFODimension = newValue.dimension.rawValue
+                batchReimbursementFIFOOrder = newValue.order.rawValue
+            }
+        }
         public var uses24HourTime: Bool? = nil
         public var periodFirstWeekday: Int? = nil
         public var periodMonthStartDay: Int? = nil
@@ -430,7 +470,16 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         return snapshot
     }
 
-    private static func validate(_ values: RecordValues) throws {
+    static func validate(_ values: RecordValues) throws {
+        if let mode = values.batchReimbursementAllocationMode, BatchReimbursementAllocationMode(rawValue: mode) == nil {
+            throw SnapshotError(code: .invalidRecordPreferences, detail: "batchReimbursementAllocationMode")
+        }
+        if let dimension = values.batchReimbursementFIFODimension, BatchReimbursementFIFODimension(rawValue: dimension) == nil {
+            throw SnapshotError(code: .invalidRecordPreferences, detail: "batchReimbursementFIFODimension")
+        }
+        if let order = values.batchReimbursementFIFOOrder, BatchReimbursementFIFOOrder(rawValue: order) == nil {
+            throw SnapshotError(code: .invalidRecordPreferences, detail: "batchReimbursementFIFOOrder")
+        }
         if let minute = values.dailyReminderMinute, !(0..<1440).contains(minute) {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "dailyReminderMinute")
         }

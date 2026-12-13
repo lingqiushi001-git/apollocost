@@ -1558,9 +1558,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1598,9 +1595,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1638,9 +1632,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1678,9 +1669,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1708,9 +1696,6 @@
       "note" : "合成模板应用流水",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1740,9 +1725,6 @@
       "recurringPlanID" : "BD2D9951-535C-4BF0-AA63-798A758A2A34",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1773,9 +1755,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1806,9 +1785,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1838,9 +1814,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1869,9 +1842,6 @@
       "reimbursementAmountMinor" : 400,
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1900,9 +1870,6 @@
       "reimbursementAmountMinor" : 600,
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1931,9 +1898,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "D3DED817-8004-45E6-8BA1-D442EEA308E7",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -1962,9 +1926,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "A3909DCA-37A9-4650-842A-AD77136F86AC",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2002,9 +1963,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2042,9 +2000,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2072,9 +2027,6 @@
       "note" : "76c模板应用流水",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2104,9 +2056,6 @@
       "recurringPlanID" : "684A02C1-8C14-4D0D-B779-9F4B2916C177",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2137,9 +2086,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2169,9 +2115,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2202,9 +2145,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2235,9 +2175,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2267,9 +2204,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2297,9 +2231,6 @@
       "note" : "76c合成分期还款",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2308,7 +2239,7 @@
     },
     {
       "accountID" : "40E7D422-A3A1-49B3-8E6C-E15BFED9F8EB",
-      "amountMinor" : 500,
+      "amountMinor" : 400,
       "attachmentPaths" : [
 
       ],
@@ -2322,30 +2253,47 @@
       "excludeFromBudget" : false,
       "excludeFromIncomeExpense" : false,
       "feeMinor" : 0,
-      "id" : "915683FE-7F5E-433C-900B-9447E3EE40CA",
+      "id" : "9B17B4B5-F6DB-4C75-9A58-C46C38E125AF",
       "isReimbursable" : true,
       "kind" : "expense",
       "note" : "合成组合付款样本",
-      "reimbursementAmountMinor" : 500,
+      "reimbursementAmountMinor" : 400,
       "reimbursementBatchID" : "5039FE42-1591-47BD-861A-E3C9DD99C8CD",
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-        {
-          "accountID" : "40E7D422-A3A1-49B3-8E6C-E15BFED9F8EB",
-          "amountMinor" : 400,
-          "category" : "购物",
-          "categoryID" : "9C460742-7024-4F6D-9F26-192EFD138D8D",
-          "id" : "9B17B4B5-F6DB-4C75-9A58-C46C38E125AF"
-        },
-        {
-          "accountID" : "DF7CDB3F-D58B-4BE2-9A74-44909D17C236",
-          "amountMinor" : 100,
-          "category" : "购物",
-          "categoryID" : "9C460742-7024-4F6D-9F26-192EFD138D8D",
-          "id" : "699E3893-C768-45F1-8BE2-09B726762AF3"
-        }
+      "splitGroupID" : "915683FE-7F5E-433C-900B-9447E3EE40CA",
+      "splitLineIndex" : 0,
+      "tagIDs" : [
+
       ],
+      "updatedAt" : "2026-12-06T06:54:08Z"
+    },
+    {
+      "accountID" : "DF7CDB3F-D58B-4BE2-9A74-44909D17C236",
+      "amountMinor" : 100,
+      "attachmentPaths" : [
+
+      ],
+      "bookID" : "9AA296BC-D516-4B0C-8D92-2609A2C40162",
+      "category" : "购物",
+      "categoryID" : "9C460742-7024-4F6D-9F26-192EFD138D8D",
+      "createdAt" : "2026-12-05T18:53:17Z",
+      "currencyCode" : "CNY",
+      "date" : "2026-12-05T16:00:00Z",
+      "discountMinor" : 0,
+      "excludeFromBudget" : false,
+      "excludeFromIncomeExpense" : false,
+      "feeMinor" : 0,
+      "id" : "699E3893-C768-45F1-8BE2-09B726762AF3",
+      "isReimbursable" : true,
+      "kind" : "expense",
+      "note" : "合成组合付款样本",
+      "reimbursementAmountMinor" : 100,
+      "reimbursementBatchID" : "5039FE42-1591-47BD-861A-E3C9DD99C8CD",
+      "reimbursementSettled" : true,
+      "reimbursementStatus" : "completed",
+      "splitGroupID" : "915683FE-7F5E-433C-900B-9447E3EE40CA",
+      "splitLineIndex" : 1,
       "tagIDs" : [
 
       ],
@@ -2376,9 +2324,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2409,9 +2354,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2441,9 +2383,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2471,9 +2410,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2514,9 +2450,6 @@
       "reimbursementBatchID" : "5039FE42-1591-47BD-861A-E3C9DD99C8CD",
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
         "127EFD48-0FC6-4495-B273-86F1185D9A5C"
       ],
@@ -2526,7 +2459,7 @@
       "accountID" : "A76E8382-8638-46DB-8468-F3F0A5E2C270",
       "amountMinor" : 1125,
       "attachmentPaths" : [
-        "attachments\/8A69C760-6AA7-4D19-B46C-3DC9830ACB88.png"
+        "attachments/8A69C760-6AA7-4D19-B46C-3DC9830ACB88.png"
       ],
       "bookID" : "9AA296BC-D516-4B0C-8D92-2609A2C40162",
       "category" : "奖金",
@@ -2544,9 +2477,6 @@
       "note" : "87f合成收入再记",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2586,9 +2516,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2617,9 +2544,6 @@
       "note" : "合成店",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2647,9 +2571,6 @@
       "note" : "合成店",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2678,9 +2599,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "9C0208C3-0AC2-41CD-AD6F-88EC5588B5EC",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2708,9 +2626,6 @@
       "note" : "76c XLSX 合成支出",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2738,9 +2653,6 @@
       "note" : "76c XLSX 合成收入",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2778,9 +2690,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2818,9 +2727,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2852,9 +2758,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2884,9 +2787,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2914,9 +2814,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2945,9 +2842,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -2977,9 +2871,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "relatedLoanAccountID" : "7D9D0AD5-C0FA-4A59-AB7A-3BA5BFCA9987",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3007,9 +2898,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3038,9 +2926,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3070,9 +2955,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "relatedLoanAccountID" : "C49841E6-D5CB-43A0-974A-0D6E5F484D76",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3098,17 +2980,60 @@
       "isReimbursable" : false,
       "kind" : "income",
       "note" : "",
+      "reimbursementAllocationSnapshot" : {
+        "current" : {
+          "adjustmentID" : "9499A76E-EF61-489B-9CE3-3C1F0CC2C1DD",
+          "algorithmRevision" : 1,
+          "lines" : [
+            {
+              "eligibleMinor" : 100,
+              "overageMinor" : 0,
+              "principalMinor" : 100,
+              "receivedMinor" : 100,
+              "sourceID" : "699E3893-C768-45F1-8BE2-09B726762AF3",
+              "sourceSecond" : 1796486400
+            },
+            {
+              "eligibleMinor" : 400,
+              "overageMinor" : 0,
+              "principalMinor" : 400,
+              "receivedMinor" : 400,
+              "sourceID" : "9B17B4B5-F6DB-4C75-9A58-C46C38E125AF",
+              "sourceSecond" : 1796486400
+            },
+            {
+              "eligibleMinor" : 300,
+              "overageMinor" : 0,
+              "principalMinor" : 100,
+              "receivedMinor" : 100,
+              "sourceID" : "B64526E9-816E-46D3-94A2-E3DBD41D442B",
+              "sourceSecond" : 1796486400
+            }
+          ],
+          "policy" : {
+            "dimension" : "date",
+            "mode" : "fifo",
+            "order" : "ascending"
+          },
+          "receivedMinor" : 600,
+          "remainderPolicy" : "closeRemainder"
+        },
+        "history" : [
+
+        ],
+        "priorReceiptIDs" : [
+
+        ]
+      },
       "reimbursementAllocations" : {
-        "915683FE-7F5E-433C-900B-9447E3EE40CA" : 500,
+        "699E3893-C768-45F1-8BE2-09B726762AF3" : 100,
+        "9B17B4B5-F6DB-4C75-9A58-C46C38E125AF" : 400,
         "B64526E9-816E-46D3-94A2-E3DBD41D442B" : 100
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementBatchID" : "5039FE42-1591-47BD-861A-E3C9DD99C8CD",
       "reimbursementStatus" : "none",
-      "sourceExpenseID" : "915683FE-7F5E-433C-900B-9447E3EE40CA",
-      "splitLines" : [
-
-      ],
+      "sourceExpenseID" : "9B17B4B5-F6DB-4C75-9A58-C46C38E125AF",
       "tagIDs" : [
 
       ],
@@ -3137,9 +3062,6 @@
       "reimbursementAdjustmentReceiptID" : "49446A18-7070-46A4-8752-D83B2BD692C2",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3167,9 +3089,6 @@
       "note" : "87f模板编辑后收入",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3199,9 +3118,6 @@
       "recurringPlanID" : "C6D1CD50-57BA-434C-AF2F-98A52DB70C05",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3231,9 +3147,6 @@
       "recurringPlanID" : "C6D1CD50-57BA-434C-AF2F-98A52DB70C05",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3261,9 +3174,6 @@
       "note" : "87f导入关联支出",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3292,9 +3202,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "DF907B1C-6A25-4B0E-8C6D-E77648D2803B",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3332,9 +3239,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3372,9 +3276,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3412,9 +3313,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3452,9 +3350,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3492,9 +3387,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3525,9 +3417,6 @@
       "recurringPlanID" : "FD59CEB8-E6A6-498D-94AB-986F021B1C2F",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3557,9 +3446,6 @@
       "recurringPlanID" : "FD59CEB8-E6A6-498D-94AB-986F021B1C2F",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3589,9 +3475,6 @@
       "recurringPlanID" : "FD59CEB8-E6A6-498D-94AB-986F021B1C2F",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3619,9 +3502,6 @@
       "note" : "合成店",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3649,9 +3529,6 @@
       "note" : "合成店",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3679,9 +3556,6 @@
       "note" : "d75模板应用流水",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3710,9 +3584,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "E2C63FE4-8A52-4127-8EE1-DA8E2F198548",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3741,9 +3612,6 @@
       "reimbursementAmountMinor" : 400,
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3772,9 +3640,6 @@
       "reimbursementAmountMinor" : 600,
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3803,9 +3668,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "8D80B7B6-8F09-47E2-846C-12210F8B9815",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3834,9 +3696,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "98F3EC3E-82AF-4B6C-BF62-D8DA7C442600",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3867,9 +3726,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3899,9 +3755,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3929,9 +3782,6 @@
       "note" : "d75分期末期合成还款",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -3970,9 +3820,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4010,9 +3857,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
         "F2B6837B-49EC-455C-925B-3BC05E80BFBC"
       ],
@@ -4050,9 +3894,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4092,9 +3933,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4123,9 +3961,6 @@
       "note" : "合成店",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4153,9 +3988,6 @@
       "note" : "合成店",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4185,9 +4017,6 @@
       "recurringPlanID" : "6D2A3738-8733-4ABC-8BE9-EAFE7D734256",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4217,9 +4046,6 @@
       "recurringPlanID" : "6D2A3738-8733-4ABC-8BE9-EAFE7D734256",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4249,9 +4075,6 @@
       "recurringPlanID" : "6D2A3738-8733-4ABC-8BE9-EAFE7D734256",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4279,9 +4102,6 @@
       "note" : "319模板应用流水",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4310,9 +4130,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "5B8AF982-1716-438D-93B7-C6FDC6EF4986",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4341,9 +4158,6 @@
       "reimbursementAmountMinor" : 400,
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4372,9 +4186,6 @@
       "reimbursementAmountMinor" : 600,
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4403,9 +4214,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "F9959A40-D465-4DB5-B872-3C48EE299BD1",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4434,9 +4242,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "08265700-6169-4C24-B244-830E868217FA",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4467,9 +4272,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4500,9 +4302,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4532,9 +4331,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4562,9 +4358,6 @@
       "note" : "319分期合成还款",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4596,9 +4389,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4628,9 +4418,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4658,9 +4445,6 @@
       "note" : "319导入关联支出",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4689,9 +4473,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "AA7CDC59-A97E-4BA5-B9C8-51CD38020564",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4719,9 +4500,6 @@
       "note" : "319单表合成支出",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4749,9 +4527,6 @@
       "note" : "319单表合成收入",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4759,7 +4534,7 @@
     },
     {
       "accountID" : "40E7D422-A3A1-49B3-8E6C-E15BFED9F8EB",
-      "amountMinor" : 500,
+      "amountMinor" : 400,
       "attachmentPaths" : [
 
       ],
@@ -4773,29 +4548,47 @@
       "excludeFromBudget" : false,
       "excludeFromIncomeExpense" : false,
       "feeMinor" : 0,
-      "id" : "6586D0A8-CEB0-45F1-B04B-56C5BF01FBCF",
+      "id" : "43F904D6-F37E-4F8C-920D-273F8904ED47",
       "isReimbursable" : true,
       "kind" : "expense",
       "note" : "319组合部分报销样本",
-      "reimbursementAmountMinor" : 500,
+      "reimbursementAmountMinor" : 400,
+      "reimbursementBatchID" : "99C319C2-0AC6-45F4-B9FC-D567D96F9567",
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-        {
-          "accountID" : "40E7D422-A3A1-49B3-8E6C-E15BFED9F8EB",
-          "amountMinor" : 400,
-          "category" : "购物",
-          "categoryID" : "9C460742-7024-4F6D-9F26-192EFD138D8D",
-          "id" : "43F904D6-F37E-4F8C-920D-273F8904ED47"
-        },
-        {
-          "accountID" : "DF7CDB3F-D58B-4BE2-9A74-44909D17C236",
-          "amountMinor" : 100,
-          "category" : "购物",
-          "categoryID" : "9C460742-7024-4F6D-9F26-192EFD138D8D",
-          "id" : "0684D8FF-B141-4AFE-8263-88C18E32092B"
-        }
+      "splitGroupID" : "6586D0A8-CEB0-45F1-B04B-56C5BF01FBCF",
+      "splitLineIndex" : 0,
+      "tagIDs" : [
+
       ],
+      "updatedAt" : "2026-12-06T11:30:11Z"
+    },
+    {
+      "accountID" : "DF7CDB3F-D58B-4BE2-9A74-44909D17C236",
+      "amountMinor" : 100,
+      "attachmentPaths" : [
+
+      ],
+      "bookID" : "9AA296BC-D516-4B0C-8D92-2609A2C40162",
+      "category" : "购物",
+      "categoryID" : "9C460742-7024-4F6D-9F26-192EFD138D8D",
+      "createdAt" : "2026-12-06T11:28:19Z",
+      "currencyCode" : "CNY",
+      "date" : "2026-12-05T16:00:00Z",
+      "discountMinor" : 0,
+      "excludeFromBudget" : false,
+      "excludeFromIncomeExpense" : false,
+      "feeMinor" : 0,
+      "id" : "0684D8FF-B141-4AFE-8263-88C18E32092B",
+      "isReimbursable" : true,
+      "kind" : "expense",
+      "note" : "319组合部分报销样本",
+      "reimbursementAmountMinor" : 100,
+      "reimbursementBatchID" : "99C319C2-0AC6-45F4-B9FC-D567D96F9567",
+      "reimbursementSettled" : true,
+      "reimbursementStatus" : "completed",
+      "splitGroupID" : "6586D0A8-CEB0-45F1-B04B-56C5BF01FBCF",
+      "splitLineIndex" : 1,
       "tagIDs" : [
 
       ],
@@ -4821,12 +4614,50 @@
       "isReimbursable" : false,
       "kind" : "income",
       "note" : "",
-      "reimbursementAmountMinor" : 0,
-      "reimbursementStatus" : "none",
-      "sourceExpenseID" : "6586D0A8-CEB0-45F1-B04B-56C5BF01FBCF",
-      "splitLines" : [
+      "reimbursementAllocationSnapshot" : {
+        "current" : {
+          "algorithmRevision" : 1,
+          "lines" : [
+            {
+              "eligibleMinor" : 100,
+              "overageMinor" : 0,
+              "principalMinor" : 100,
+              "receivedMinor" : 100,
+              "sourceID" : "0684D8FF-B141-4AFE-8263-88C18E32092B",
+              "sourceSecond" : 1796486400
+            },
+            {
+              "eligibleMinor" : 400,
+              "overageMinor" : 0,
+              "principalMinor" : 400,
+              "receivedMinor" : 400,
+              "sourceID" : "43F904D6-F37E-4F8C-920D-273F8904ED47",
+              "sourceSecond" : 1796486400
+            }
+          ],
+          "policy" : {
+            "dimension" : "date",
+            "mode" : "fifo",
+            "order" : "ascending"
+          },
+          "receivedMinor" : 500,
+          "remainderPolicy" : "closeRemainder"
+        },
+        "history" : [
 
-      ],
+        ],
+        "priorReceiptIDs" : [
+
+        ]
+      },
+      "reimbursementAllocations" : {
+        "0684D8FF-B141-4AFE-8263-88C18E32092B" : 100,
+        "43F904D6-F37E-4F8C-920D-273F8904ED47" : 400
+      },
+      "reimbursementAmountMinor" : 0,
+      "reimbursementBatchID" : "99C319C2-0AC6-45F4-B9FC-D567D96F9567",
+      "reimbursementStatus" : "none",
+      "sourceExpenseID" : "43F904D6-F37E-4F8C-920D-273F8904ED47",
       "tagIDs" : [
 
       ],
@@ -4854,9 +4685,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4884,9 +4712,6 @@
       "note" : "319合成还款与利息",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4916,9 +4741,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "relatedLoanAccountID" : "C49841E6-D5CB-43A0-974A-0D6E5F484D76",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4946,9 +4768,6 @@
       "note" : "319合成收款与利息",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -4978,9 +4797,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "relatedLoanAccountID" : "7D9D0AD5-C0FA-4A59-AB7A-3BA5BFCA9987",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5018,9 +4834,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5058,9 +4871,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5089,9 +4899,6 @@
       "note" : "319模板编辑后支出",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5129,9 +4936,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5169,9 +4973,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
         "27C6D61F-F220-4AA1-828A-4F7FA72D0916"
       ],
@@ -5209,9 +5010,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5249,9 +5047,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5281,9 +5076,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "9C18E62D-3D49-4F30-A9D0-581594C9DFEE",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5312,9 +5104,6 @@
       "reimbursementAmountMinor" : 400,
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5343,9 +5132,6 @@
       "reimbursementAmountMinor" : 600,
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5374,9 +5160,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "10A9CAF7-2604-4F92-BA29-809E8AEF195F",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5405,9 +5188,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "745B3D70-6C8B-4FB7-8DB9-B957FBEC6AE5",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5435,9 +5215,6 @@
       "note" : "026模板应用收入",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5467,9 +5244,6 @@
       "recurringPlanID" : "D658377B-E003-4F59-B9DB-1B02FFA422B8",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5499,9 +5273,6 @@
       "recurringPlanID" : "D658377B-E003-4F59-B9DB-1B02FFA422B8",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5532,9 +5303,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5564,9 +5332,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5594,9 +5359,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5628,9 +5390,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5660,9 +5419,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5690,9 +5446,6 @@
       "note" : "合成店",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5720,9 +5473,6 @@
       "note" : "合成店",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5750,9 +5500,6 @@
       "note" : "026导入关联支出",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5781,9 +5528,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "FB514D8D-B1BD-462F-A008-8299A79C3F2D",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5823,9 +5567,6 @@
       "reimbursementBatchID" : "CEA45825-A596-4512-9D64-0A90F0C0725C",
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5863,9 +5604,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5893,9 +5631,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5923,9 +5658,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5953,9 +5685,6 @@
       "note" : "026合成借入还款",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -5985,9 +5714,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "relatedLoanAccountID" : "C49841E6-D5CB-43A0-974A-0D6E5F484D76",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6015,9 +5741,6 @@
       "note" : "026合成借出收款",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6047,9 +5770,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "relatedLoanAccountID" : "7D9D0AD5-C0FA-4A59-AB7A-3BA5BFCA9987",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6089,9 +5809,6 @@
       "reimbursementBatchID" : "CEA45825-A596-4512-9D64-0A90F0C0725C",
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6129,9 +5846,6 @@
       },
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6160,9 +5874,6 @@
       "note" : "026编辑模板收入",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6192,9 +5903,6 @@
       "recurringPlanID" : "91D42348-9DAE-4386-9377-8E8164279197",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6220,6 +5928,43 @@
       "isReimbursable" : false,
       "kind" : "income",
       "note" : "",
+      "reimbursementAllocationSnapshot" : {
+        "current" : {
+          "adjustmentID" : "8349BE38-8CAE-4C44-B8D9-A39789A438AF",
+          "algorithmRevision" : 1,
+          "lines" : [
+            {
+              "eligibleMinor" : 1000,
+              "overageMinor" : 0,
+              "principalMinor" : 900,
+              "receivedMinor" : 900,
+              "sourceID" : "ACE67205-1D2F-4AA6-84F9-1DC521500832",
+              "sourceSecond" : 1796486400
+            },
+            {
+              "eligibleMinor" : 200,
+              "overageMinor" : 0,
+              "principalMinor" : 0,
+              "receivedMinor" : 0,
+              "sourceID" : "09943EF5-9E31-4A7E-B0E3-29C98627555F",
+              "sourceSecond" : 1796533800
+            }
+          ],
+          "policy" : {
+            "dimension" : "date",
+            "mode" : "fifo",
+            "order" : "ascending"
+          },
+          "receivedMinor" : 900,
+          "remainderPolicy" : "closeRemainder"
+        },
+        "history" : [
+
+        ],
+        "priorReceiptIDs" : [
+
+        ]
+      },
       "reimbursementAllocations" : {
         "09943EF5-9E31-4A7E-B0E3-29C98627555F" : 0,
         "ACE67205-1D2F-4AA6-84F9-1DC521500832" : 900
@@ -6228,9 +5973,6 @@
       "reimbursementBatchID" : "CEA45825-A596-4512-9D64-0A90F0C0725C",
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "ACE67205-1D2F-4AA6-84F9-1DC521500832",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6259,9 +6001,6 @@
       "reimbursementAdjustmentReceiptID" : "9C9791DE-3589-4248-96ED-8EE818337144",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6269,7 +6008,7 @@
     },
     {
       "accountID" : "40E7D422-A3A1-49B3-8E6C-E15BFED9F8EB",
-      "amountMinor" : 500,
+      "amountMinor" : 400,
       "attachmentPaths" : [
 
       ],
@@ -6283,29 +6022,47 @@
       "excludeFromBudget" : false,
       "excludeFromIncomeExpense" : false,
       "feeMinor" : 0,
-      "id" : "CE42E053-E890-4928-9872-4963064E44AB",
+      "id" : "257BA25F-2D18-4552-ACA2-40DF41CE5CA7",
       "isReimbursable" : true,
       "kind" : "expense",
       "note" : "026组合部分报销",
-      "reimbursementAmountMinor" : 500,
+      "reimbursementAmountMinor" : 400,
+      "reimbursementBatchID" : "B1306E59-4B61-4811-9939-8E3792A2981B",
       "reimbursementSettled" : true,
       "reimbursementStatus" : "completed",
-      "splitLines" : [
-        {
-          "accountID" : "40E7D422-A3A1-49B3-8E6C-E15BFED9F8EB",
-          "amountMinor" : 400,
-          "category" : "购物",
-          "categoryID" : "9C460742-7024-4F6D-9F26-192EFD138D8D",
-          "id" : "257BA25F-2D18-4552-ACA2-40DF41CE5CA7"
-        },
-        {
-          "accountID" : "DF7CDB3F-D58B-4BE2-9A74-44909D17C236",
-          "amountMinor" : 100,
-          "category" : "购物",
-          "categoryID" : "9C460742-7024-4F6D-9F26-192EFD138D8D",
-          "id" : "B10F659E-453D-4D01-89ED-AC68155F8858"
-        }
+      "splitGroupID" : "CE42E053-E890-4928-9872-4963064E44AB",
+      "splitLineIndex" : 0,
+      "tagIDs" : [
+
       ],
+      "updatedAt" : "2026-12-06T14:25:18Z"
+    },
+    {
+      "accountID" : "DF7CDB3F-D58B-4BE2-9A74-44909D17C236",
+      "amountMinor" : 100,
+      "attachmentPaths" : [
+
+      ],
+      "bookID" : "9AA296BC-D516-4B0C-8D92-2609A2C40162",
+      "category" : "购物",
+      "categoryID" : "9C460742-7024-4F6D-9F26-192EFD138D8D",
+      "createdAt" : "2026-12-06T14:23:31Z",
+      "currencyCode" : "CNY",
+      "date" : "2026-12-05T16:00:00Z",
+      "discountMinor" : 0,
+      "excludeFromBudget" : false,
+      "excludeFromIncomeExpense" : false,
+      "feeMinor" : 0,
+      "id" : "B10F659E-453D-4D01-89ED-AC68155F8858",
+      "isReimbursable" : true,
+      "kind" : "expense",
+      "note" : "026组合部分报销",
+      "reimbursementAmountMinor" : 100,
+      "reimbursementBatchID" : "B1306E59-4B61-4811-9939-8E3792A2981B",
+      "reimbursementSettled" : true,
+      "reimbursementStatus" : "completed",
+      "splitGroupID" : "CE42E053-E890-4928-9872-4963064E44AB",
+      "splitLineIndex" : 1,
       "tagIDs" : [
 
       ],
@@ -6331,12 +6088,50 @@
       "isReimbursable" : false,
       "kind" : "income",
       "note" : "",
-      "reimbursementAmountMinor" : 0,
-      "reimbursementStatus" : "none",
-      "sourceExpenseID" : "CE42E053-E890-4928-9872-4963064E44AB",
-      "splitLines" : [
+      "reimbursementAllocationSnapshot" : {
+        "current" : {
+          "algorithmRevision" : 1,
+          "lines" : [
+            {
+              "eligibleMinor" : 400,
+              "overageMinor" : 0,
+              "principalMinor" : 400,
+              "receivedMinor" : 400,
+              "sourceID" : "257BA25F-2D18-4552-ACA2-40DF41CE5CA7",
+              "sourceSecond" : 1796486400
+            },
+            {
+              "eligibleMinor" : 100,
+              "overageMinor" : 0,
+              "principalMinor" : 100,
+              "receivedMinor" : 100,
+              "sourceID" : "B10F659E-453D-4D01-89ED-AC68155F8858",
+              "sourceSecond" : 1796486400
+            }
+          ],
+          "policy" : {
+            "dimension" : "date",
+            "mode" : "fifo",
+            "order" : "ascending"
+          },
+          "receivedMinor" : 500,
+          "remainderPolicy" : "closeRemainder"
+        },
+        "history" : [
 
-      ],
+        ],
+        "priorReceiptIDs" : [
+
+        ]
+      },
+      "reimbursementAllocations" : {
+        "257BA25F-2D18-4552-ACA2-40DF41CE5CA7" : 400,
+        "B10F659E-453D-4D01-89ED-AC68155F8858" : 100
+      },
+      "reimbursementAmountMinor" : 0,
+      "reimbursementBatchID" : "B1306E59-4B61-4811-9939-8E3792A2981B",
+      "reimbursementStatus" : "none",
+      "sourceExpenseID" : "257BA25F-2D18-4552-ACA2-40DF41CE5CA7",
       "tagIDs" : [
 
       ],
@@ -6364,9 +6159,6 @@
       "note" : "",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6396,9 +6188,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "9C18E62D-3D49-4F30-A9D0-581594C9DFEE",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6427,9 +6216,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "9C18E62D-3D49-4F30-A9D0-581594C9DFEE",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6457,9 +6243,6 @@
       "note" : "026隔离零支出",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6487,9 +6270,6 @@
       "note" : "026隔离零收入",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6517,9 +6297,6 @@
       "note" : "026隔离零转账",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6550,9 +6327,6 @@
       "recurringPlanID" : "186191B3-67EC-46A4-99CB-D8B3A464880F",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6582,9 +6356,6 @@
       "recurringPlanID" : "0D68BE05-638F-4AE2-B26E-8EA095479431",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6614,9 +6385,6 @@
       "recurringPlanID" : "0F0E111C-A891-4752-9CE5-94CF6187A81E",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6646,9 +6414,6 @@
       "originalAmountMinor" : 100,
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6677,9 +6442,6 @@
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
       "sourceExpenseID" : "F62E2BF2-5C7E-49F2-B054-0564E46F0F3D",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6712,9 +6474,6 @@
       "note" : "026隔离人民币转美元",
       "reimbursementAmountMinor" : 0,
       "reimbursementStatus" : "none",
-      "splitLines" : [
-
-      ],
       "tagIDs" : [
 
       ],
@@ -6879,7 +6638,7 @@
           "sequence" : 3
         }
       ],
-      "timeZoneIdentifier" : "Asia\/Shanghai"
+      "timeZoneIdentifier" : "Asia/Shanghai"
     },
     {
       "bookID" : "9AA296BC-D516-4B0C-8D92-2609A2C40162",
@@ -6925,7 +6684,7 @@
           "sequence" : 3
         }
       ],
-      "timeZoneIdentifier" : "Asia\/Shanghai"
+      "timeZoneIdentifier" : "Asia/Shanghai"
     },
     {
       "bookID" : "9AA296BC-D516-4B0C-8D92-2609A2C40162",
@@ -6971,7 +6730,7 @@
           "sequence" : 3
         }
       ],
-      "timeZoneIdentifier" : "Asia\/Shanghai"
+      "timeZoneIdentifier" : "Asia/Shanghai"
     },
     {
       "bookID" : "9AA296BC-D516-4B0C-8D92-2609A2C40162",
@@ -7017,7 +6776,7 @@
           "sequence" : 3
         }
       ],
-      "timeZoneIdentifier" : "Asia\/Shanghai"
+      "timeZoneIdentifier" : "Asia/Shanghai"
     },
     {
       "bookID" : "9AA296BC-D516-4B0C-8D92-2609A2C40162",
@@ -7055,7 +6814,7 @@
           "sequence" : 2
         }
       ],
-      "timeZoneIdentifier" : "Asia\/Shanghai"
+      "timeZoneIdentifier" : "Asia/Shanghai"
     }
   ],
   "recurringPlans" : [
@@ -7081,7 +6840,7 @@
         }
       ],
       "startAt" : "2026-12-04T16:00:00Z",
-      "timeZoneIdentifier" : "Asia\/Shanghai",
+      "timeZoneIdentifier" : "Asia/Shanghai",
       "totalOccurrences" : 1,
       "updatedAt" : "2026-12-05T11:38:49Z"
     },
@@ -7107,7 +6866,7 @@
         }
       ],
       "startAt" : "2026-12-04T16:00:00Z",
-      "timeZoneIdentifier" : "Asia\/Shanghai",
+      "timeZoneIdentifier" : "Asia/Shanghai",
       "totalOccurrences" : 1,
       "updatedAt" : "2026-12-05T13:13:34Z"
     },
@@ -7133,7 +6892,7 @@
         }
       ],
       "startAt" : "2026-12-05T16:00:00Z",
-      "timeZoneIdentifier" : "Asia\/Shanghai",
+      "timeZoneIdentifier" : "Asia/Shanghai",
       "totalOccurrences" : 1,
       "updatedAt" : "2026-12-06T15:18:24Z"
     },
@@ -7166,7 +6925,7 @@
         }
       ],
       "startAt" : "2026-12-04T16:00:00Z",
-      "timeZoneIdentifier" : "Asia\/Shanghai",
+      "timeZoneIdentifier" : "Asia/Shanghai",
       "totalOccurrences" : 2,
       "updatedAt" : "2026-12-06T07:21:48Z"
     },
@@ -7206,7 +6965,7 @@
         }
       ],
       "startAt" : "2026-12-03T16:00:00Z",
-      "timeZoneIdentifier" : "Asia\/Shanghai",
+      "timeZoneIdentifier" : "Asia/Shanghai",
       "totalOccurrences" : 3,
       "updatedAt" : "2026-12-06T09:30:17Z"
     },
@@ -7246,7 +7005,7 @@
         }
       ],
       "startAt" : "2026-12-03T16:00:00Z",
-      "timeZoneIdentifier" : "Asia\/Shanghai",
+      "timeZoneIdentifier" : "Asia/Shanghai",
       "totalOccurrences" : 3,
       "updatedAt" : "2026-12-06T10:37:17Z"
     },
@@ -7279,7 +7038,7 @@
         }
       ],
       "startAt" : "2026-12-04T16:00:00Z",
-      "timeZoneIdentifier" : "Asia\/Shanghai",
+      "timeZoneIdentifier" : "Asia/Shanghai",
       "totalOccurrences" : 2,
       "updatedAt" : "2026-12-06T12:41:15Z"
     },
@@ -7305,7 +7064,7 @@
         }
       ],
       "startAt" : "2026-12-05T16:00:00Z",
-      "timeZoneIdentifier" : "Asia\/Shanghai",
+      "timeZoneIdentifier" : "Asia/Shanghai",
       "totalOccurrences" : 1,
       "updatedAt" : "2026-12-06T14:06:48Z"
     },
@@ -7331,7 +7090,7 @@
         }
       ],
       "startAt" : "2026-12-05T16:00:00Z",
-      "timeZoneIdentifier" : "Asia\/Shanghai",
+      "timeZoneIdentifier" : "Asia/Shanghai",
       "totalOccurrences" : 1,
       "updatedAt" : "2026-12-06T15:23:35Z"
     },
@@ -7357,12 +7116,12 @@
         }
       ],
       "startAt" : "2026-12-04T16:00:00Z",
-      "timeZoneIdentifier" : "Asia\/Shanghai",
+      "timeZoneIdentifier" : "Asia/Shanghai",
       "totalOccurrences" : 1,
       "updatedAt" : "2026-12-06T15:24:40Z"
     }
   ],
-  "schemaVersion" : 44,
+  "schemaVersion" : 45,
   "screenshotImportReceipts" : [
     {
       "bookID" : "9AA296BC-D516-4B0C-8D92-2609A2C40162",

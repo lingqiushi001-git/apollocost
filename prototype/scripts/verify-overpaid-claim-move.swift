@@ -98,7 +98,15 @@ import Foundation
                     case "refund": bad.entries.append(LedgerEntry(date: date, kind: .refund, amountMinor: 1, sourceExpenseID: parent.id, category: "退款", note: "实验退款", bookID: source.id))
                     default: break
                     }
-                    let f = root.appendingPathComponent(mode + ".json"); try LedgerPersistence(fileURL: f).save(bad)
+                    let f = root.appendingPathComponent(mode + ".json")
+                    if ["group"].contains(mode) {
+                        do { try LedgerPersistence(fileURL: f).save(bad); preconditionFailure(mode) }
+                        catch CocoaError.fileReadCorruptFile {
+                            check(!FileManager.default.fileExists(atPath: f.path), "reject invalid v45 receipt: " + mode)
+                        }
+                        continue
+                    }
+                    try LedgerPersistence(fileURL: f).save(bad)
                     let blocked = LedgerStore(fileURL: f); blocked.selectBook(source.id); let bytes = try Data(contentsOf: f)
                     let selected: Set<UUID> = [mode == "receipt-only" ? receipt.id : mode == "difference-only" ? difference.id : parent.id]
                     check(blocked.batchMoveRecords(entryIDs: selected, to: target.id) != nil && (try? Data(contentsOf: f)) == bytes, "malformed/unsupported closure no write: " + mode)

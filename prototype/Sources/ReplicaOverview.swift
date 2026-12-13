@@ -936,6 +936,7 @@ private var assetChart: some View {
     }
     private func dayEntries(on date: Date) -> some View {
         let groups = visibleDayGroups(on: date)
+        let payments = LedgerSplitGroup.projections(matching: groups.filter(\.showsRecord).map(\.entry), in: store.entries)
         return VStack(alignment: .leading, spacing: 0) {
             if !groups.isEmpty {
                 let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: date))!
@@ -972,8 +973,15 @@ private var assetChart: some View {
                             .disabled(batch.isActive)
                         dayRowSeparator
                     }
-                    if group.showsRecord { dayRow(entry) }
-                    if index < groups.count - 1 { dayRowSeparator }
+                    if let id = entry.splitGroupID, let payment = payments[id] {
+                        if entry.id == payment.members.first?.id {
+                            ReplicaPaymentCard(store: store, payment: payment) { member in dayRow(member) }
+                            if index < groups.count - 1 { dayRowSeparator }
+                        }
+                    } else {
+                        if group.showsRecord { dayRow(entry) }
+                        if index < groups.count - 1 { dayRowSeparator }
+                    }
                 }
                 }.background(panelColor, in: RoundedRectangle(cornerRadius: 20)).clipShape(RoundedRectangle(cornerRadius: 20))
                     .padding(.horizontal, state.cycle == .year ? -1.5 : 0)
@@ -1046,7 +1054,7 @@ private var assetChart: some View {
         let showsTransferFee = !discount && entry.kind == .transfer && entry.feeMinor > 0
         let showsExtras = entry.kind == .transfer && (entry.discountMinor > 0 || showsTransferFee)
         let alignsAtTop = claimBadge != nil && !entry.note.isEmpty || showsExtras
-        let accountText = entry.kind == .expense && !entry.splitLines.isEmpty ? "包含\(entry.splitLines.count)个账户" : entry.kind == .transfer && !discount ? store.accountName(entry.fromAccountID) + " ➜ " + store.accountName(entry.toAccountID) : store.accountName(discount ? entry.discountAccountID : entry.accountID ?? entry.fromAccountID)
+        let accountText = entry.kind == .transfer && !discount ? store.accountName(entry.fromAccountID) + " ➜ " + store.accountName(entry.toAccountID) : store.accountName(discount ? entry.discountAccountID : entry.accountID ?? entry.fromAccountID)
         let direction = entry.isReimbursementReceipt ? "" : discount || entry.kind == .income || entry.kind == .refund ? "+" : entry.kind == .expense && !entry.isReimbursable ? "-" : ""
         let displayedAmount = moneyDisplay.direction(direction, amount: amount)
         let ordinaryExpense = !discount && entry.kind == .expense && !entry.isReimbursable
@@ -1196,5 +1204,30 @@ private var assetChart: some View {
     private func segmented(_ titles: [String], selection: Binding<Int>) -> some View {
         let horizontal: CGFloat = titles.first == "净资产" ? 4 : titles.count == 2 ? 5.5 : 8
         return HStack(spacing: 0) { ForEach(titles.indices, id: \.self) { index in Button { selection.wrappedValue = index } label: { Text(interface[titles[index]]).font(.system(size: 11, weight: selection.wrappedValue == index ? .semibold : .regular)).padding(.horizontal, horizontal).frame(height: 20).background(selection.wrappedValue == index ? (colorScheme == .dark ? Color(white: 0.24) : panelColor) : .clear, in: Capsule()) }.buttonStyle(.plain) } }.padding(1.5).background(colorScheme == .dark ? Color(white: 0.19) : Color.primary.opacity(0.1), in: Capsule()).frame(height: 26)
+    }
+}
+
+struct ReplicaPaymentCard<Content: View>: View {
+    let store: LedgerStore
+    let payment: LedgerSplitGroup
+    var search = false
+    @ViewBuilder let leaf: (LedgerEntry) -> Content
+
+    var body: some View {
+        DisclosureGroup {
+            ForEach(payment.members) { member in
+                VStack(alignment: .leading, spacing: 0) {
+                    leaf(member)
+                    Text(store.splitLineDescription(member)).font(.caption).foregroundStyle(.secondary)
+                        .padding(.horizontal, 10).padding(.bottom, 6)
+                }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text((payment.members.first?.category ?? "") + " · " +
+                     (search ? payment.hitLabel : "组合付款 \(payment.members.count) 户")).font(.headline)
+                Text(payment.summary).font(.caption).monospacedDigit()
+            }.padding(.vertical, 9)
+        }.padding(.horizontal, 12)
     }
 }
