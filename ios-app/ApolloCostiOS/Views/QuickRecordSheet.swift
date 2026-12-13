@@ -373,18 +373,19 @@ struct QuickRecordSheet: View {
 
     private var transferFields: some View {
         VStack(spacing: 12) {
-            HStack { Text("转出账户"); Spacer(); accountMenu(selection: draft.fromAccountID, external: true, set: selectSource) }
+            HStack { Text("转出账户"); Spacer(); accountMenu(selection: draft.fromAccountID, external: true, excluding: draft.toAccountID, set: selectSource) }
             Divider()
-            HStack { Text("转入账户"); Spacer(); accountMenu(selection: draft.toAccountID, external: true) { draft.toAccountID = $0 } }
+            HStack { Text("转入账户"); Spacer(); accountMenu(selection: draft.toAccountID, external: true, excluding: draft.fromAccountID) { draft.toAccountID = $0 } }
+            if draft.hasSameTransferAccount { Text("转出与转入账户须不同。").foregroundStyle(.red) }
         }.font(.subheadline).ledgerCard()
     }
 
-    private func accountMenu(selection: UUID?, external: Bool, set: @escaping (UUID?) -> Void) -> some View {
+    private func accountMenu(selection: UUID?, external: Bool, excluding: UUID? = nil, set: @escaping (UUID?) -> Void) -> some View {
         Menu {
             Button(external ? "外部账户" : "不选账户") { if selection != nil { set(nil) } }
             ForEach(ledgerRecordAccountChoices(store: store, bookID: recordBookID, selectedID: selection,
                                               includesHidden: preferences.allowsHiddenAccounts)
-                .filter { !isTemplateEditor || $0.currencyCode == "CNY" }) { account in
+                .filter { $0.id != excluding && (!isTemplateEditor || $0.currencyCode == "CNY") }) { account in
                 Button(account.name + " · " + account.currencyCode) {
                     if selection != account.id { set(account.id) }
                 }
@@ -505,7 +506,8 @@ struct QuickRecordSheet: View {
                 }.buttonStyle(.plain).accessibilityLabel(key == "⌫" ? "退格" : key)
                     .disabled(key == again && draft.editingEntryID != nil)
                     .opacity(key == again && (isTemplateEditor || isExternalConfirmation) ? 0 : 1)
-                    .disabled((key == again && (isTemplateEditor || isExternalConfirmation)) ||
+                    .disabled((draft.hasSameTransferAccount && (key == again || key == complete)) ||
+                              (key == again && (isTemplateEditor || isExternalConfirmation)) ||
                               (isTemplateFlow && (key == again || key == complete) && !controller.canWrite(bookID: recordBookID)))
                     .accessibilityHidden(key == again && (isTemplateEditor || isExternalConfirmation))
             }

@@ -47,7 +47,7 @@ extension StatsView {
                     ("报销收入", totals?.reimbursementIncome, theme.text)
                 ], usesCard: false) { openMetric($0, data: data) }
                 Divider()
-                Button { panel = .reimbursements } label: {
+                Button { pendingIdentities = nil; panel = .reimbursements } label: {
                     HStack {
                         Label("报销中心", systemImage: "doc.text")
                         Spacer()
@@ -283,6 +283,11 @@ extension StatsView {
         let snapshot = allPending ? LedgerStatisticsEngine.snapshot(document: store.searchDocument, scope: data.scope,
             period: interval, groupsParents: false, showsHidden: store.showsHiddenAccountsAndBills) : data.totals
         let identities = metric.map { snapshot?.sourceIdentities[$0.0] ?? [] }
+        if metric?.0 == "pending" {
+            pendingIdentities = identities
+            panel = .reimbursements
+            return
+        }
         openBills(title: title + "账单", period: interval, scope: data.scope, identities: identities, side: metric?.1 ?? .record)
     }
 
@@ -389,7 +394,7 @@ extension StatsView {
 
     private var assetTrend: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("资产趋势图").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(assetMetric.chartTitle).accessibilityLabel(assetMetric.chartTitle).font(.headline).accessibilityAddTraits(.isHeader)
             Toggle("仅统计至今日", isOn: $asOfToday).font(.subheadline)
             StatisticsChoicePicker(title: "资产指标", selection: $assetMetric, choices: AssetMetric.allCases)
             if assets.isEmpty {

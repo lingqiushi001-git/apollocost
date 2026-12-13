@@ -310,7 +310,7 @@ struct ReplicaStatisticsView: View {
     private var assetChart: some View {
         let amounts = intervals.map { interval -> Int64? in
             guard let cutoff = LedgerAssetsUIPolicy.trendCutoff(for: interval, displayCutoff: assetDisplayCutoff),
-                  let totals = store.displayAssetTotals(asOf: cutoff) else { return nil }
+                  let totals = store.assetDisplayTotals(options: .init(isMultiBookEnabled: true), asOf: cutoff, statisticsScope: state.scope) else { return nil }
             return state.assetKind == 0 ? totals.net : state.assetKind == 1 ? totals.assets : totals.liabilities
         }
         let values = amounts.map { $0.map { Double($0) / 100 } }
@@ -323,7 +323,7 @@ struct ReplicaStatisticsView: View {
         }()
         let index = min(state.assetIndex ?? intervals.firstIndex(where: { $0.start <= ReplicaPreviewClock.now && $0.end > ReplicaPreviewClock.now }) ?? max(0, values.count - 1), max(0, values.count - 1))
         return VStack(spacing: 8) {
-            HStack { heading(["净资产趋势图", "总资产趋势图", "总负债趋势图"][state.assetKind], icon: "chart_trend");Spacer() }
+            HStack { heading(LedgerAssetMetric.allCases[state.assetKind].chartTitle, icon: "chart_trend").accessibilityElement(children: .ignore).accessibilityLabel(LedgerAssetMetric.allCases[state.assetKind].chartTitle);Spacer() }
             Chart {
                 if assetDisplayCutoff != nil {
                     ForEach(intervals.indices, id: \.self) { index in
@@ -402,7 +402,9 @@ struct ReplicaStatisticsView: View {
     private func showBills(interval: DateInterval) { state.billsTitle = "统计账单";state.billsIncomeComponents = false;state.billsSummary = nil;state.bills = baseBills(interval: interval) }
     private func showBills(label: String) {
         if label == "待报销" || label == "已报销" {
-            if onSelectReimbursements?(state.scope.bookIDs, label == "已报销") == true { return }
+            let books = state.scope.scopedBookIDs(in: document)
+            guard !books.isEmpty else { return }
+            if onSelectReimbursements?(books, label == "已报销") == true { return }
         }
         var filter = baseBills()
         let keys = ["支出": "expense", "月均支出": "expense", "日均支出": "expense", "年均支出": "expense", "收入": "income", "退款": "refund", "退款收入": "refundIncome", "优惠": "discount", "手续费": "fee", "转账": "transfer", "还款": "repayments", "充值": "recharge", "收款": "collections", "借入": "borrowed", "借出": "lent", "待报销": "pending", "已报销": "reimbursed", "报销入账": "reimbursementIncome", "报销收入": "reimbursementIncome"]
@@ -433,9 +435,9 @@ struct ReplicaStatisticsView: View {
         state.cycle = .custom;state.flowIndex = nil;state.assetIndex = nil;state.panel = nil
     }
     private var scopeContentHeight: CGFloat {
-        var height: CGFloat = 116
+        var height: CGFloat = 154
         if state.expandedScopes.contains("books") {
-            height += max(0, CGFloat(document.books.filter { !$0.isArchived }.count) * 46 - 1)
+            height += max(0, CGFloat(document.books.count) * 46 - 1)
         }
         if state.expandedScopes.contains("accounts") {
             height += max(0, CGFloat(document.accounts.filter { !$0.isArchived }.count) * 46 - 1)
@@ -463,9 +465,10 @@ struct ReplicaStatisticsView: View {
                     if state.expandedScopes.contains("tags") {
                         ReplicaTagFlowLayout(spacing: 8) { ForEach(document.tags.filter { $0.isArchived != true }) { tag in Button(tag.name) { if state.draft.tagIDs.contains(tag.id) { state.draft.tagIDs.remove(tag.id) } else { state.draft.tagIDs.insert(tag.id) } }.font(.system(size: 12)).padding(5).background(state.draft.tagIDs.contains(tag.id) ? blue.opacity(0.25) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6)) } }.padding(10).background(Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 14))
                     }
-                    scopeHeader("筛选账本", key: "books") { state.draft.bookIDs = [] }
-                    if state.expandedScopes.contains("books") { VStack(spacing: 0) { ForEach(document.books.filter { !$0.isArchived }.sorted { $0.sortOrder < $1.sortOrder }) { book in
-                        Button { if state.draft.bookIDs.contains(book.id) { state.draft.bookIDs.remove(book.id) } else { state.draft.bookIDs.insert(book.id) } } label: { HStack(spacing: 8) { scopeBookIcon(book);Text(book.name);Spacer();Image(systemName: state.draft.bookIDs.contains(book.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(state.draft.bookIDs.contains(book.id) ? blue : secondary) }.font(.system(size: 13, weight: .semibold)).padding(.horizontal, 10).frame(height: 45) };if book.id != document.books.sorted(by: { $0.sortOrder < $1.sortOrder }).last?.id { Rectangle().fill(Color.primary.opacity(0.14)).frame(height: 1).padding(.leading, 10) }
+                    scopeHeader("筛选账本", key: "books") { state.draft.bookIDs = []; state.draft.excludesArchivedBooks = false }
+                    Toggle("排除已归档账本", isOn: $state.draft.excludesArchivedBooks).toggleStyle(.switch)
+                    if state.expandedScopes.contains("books") { VStack(spacing: 0) { ForEach(document.books.sorted { $0.sortOrder < $1.sortOrder }) { book in
+                        Button { if state.draft.bookIDs.contains(book.id) { state.draft.bookIDs.remove(book.id) } else { state.draft.bookIDs.insert(book.id) } } label: { HStack(spacing: 8) { scopeBookIcon(book);Text(book.name + (book.isArchived ? "（已归档）" : ""));Spacer();Image(systemName: state.draft.bookIDs.contains(book.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(state.draft.bookIDs.contains(book.id) ? blue : secondary) }.font(.system(size: 13, weight: .semibold)).padding(.horizontal, 10).frame(height: 45) };if book.id != document.books.sorted(by: { $0.sortOrder < $1.sortOrder }).last?.id { Rectangle().fill(Color.primary.opacity(0.14)).frame(height: 1).padding(.leading, 10) }
                     } }.background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 18)) }
                     scopeHeader("筛选账户", key: "accounts") { state.draft.accountIDs = [] }
                     if state.expandedScopes.contains("accounts") {

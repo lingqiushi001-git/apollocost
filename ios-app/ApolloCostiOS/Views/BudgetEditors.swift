@@ -21,6 +21,7 @@ struct BudgetAmountEditor: View {
         NavigationStack {
             LedgerForm {
                 Section(name + " · " + currency) {
+                    Text("留空可清除预算，输入 0 可保留零额预算。").font(.caption).foregroundStyle(.secondary)
                     TextField("0.00", text: $amount).keyboardType(.decimalPad)
                         .ledgerHero(32).monospacedDigit().focused($editing).accessibilityLabel("预算金额")
                 }

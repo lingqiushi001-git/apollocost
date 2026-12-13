@@ -1119,6 +1119,7 @@ public final class LedgerPersistence {
             let existingData = try readCurrentData()
             try verifyRevision(of: existingData)
             try validatingCompanion()
+            var previousImages = Set<String>()
             if let existingData, !replacingEntireLedger {
                 let previous = try decoder.decode(LedgerDocument.self, from: existingData)
                 try LedgerInstallmentLedger.validateTransition(
@@ -1132,10 +1133,16 @@ public final class LedgerPersistence {
                 try LedgerScreenshotImportReceipt.validateTransition(from: previous, to: durableCandidate)
                 try LedgerImportHistory.validateTransition(from: previous, to: durableCandidate, action: historyAction)
                 try validateCompanionReferences(from: previous, to: durableCandidate)
+                previousImages = Set(previous.entries.flatMap(\.attachmentPaths))
             }
             if let backupLabel { _ = try createBackup(label: backupLabel) }
             try data.write(to: fileURL, options: .atomic)
             loadedRevision = Revision(data)
+            // Keep the exclusive revision lock through the post-commit unlink.
+            if !previousImages.isEmpty {
+                LedgerImageStorage(directory: directory).removeReleasedImages(previousImages,
+                    retaining: Set(durableCandidate.entries.flatMap(\.attachmentPaths)))
+            }
         }
     }
 

@@ -511,8 +511,8 @@ extension LedgerStore {
         document.entries.removeAll { $0.bookID == activeBookID && entryIDs.contains($0.id) }
         guard accountDocumentFitsAssetTotals(document) else { return "批量删除后的账户余额或资产合计超出支持范围。" }
         do {
-            try persistence.save(document);storedDocument = document
-            publishActiveBookEntries()
+            guard let activeBookID else { return "请选择当前账本。" }
+            try commitRecordDocument(document, bookID: activeBookID)
             return nil
         }
         catch { return "批量删除失败：\(error.localizedDescription)" }

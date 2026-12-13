@@ -1,7 +1,7 @@
 import ApolloCostCore
 import SwiftUI
 
-private let savingsViewBoundary = "仅更新存钱计划进度，不生成真实资金流水、不改变账户余额。"
+private let savingsViewBoundary = "仅更新目标进度，不会转账或改变账户余额。"
 
 struct SavingsView: View {
     @EnvironmentObject private var controller: AppLedgerController

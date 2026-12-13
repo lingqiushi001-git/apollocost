@@ -440,7 +440,7 @@ struct LedgerView: View {
 
     // The management screen follows the selected books, across all dates.
     private func openPendingReimbursements(bookIDs: Set<UUID>, completed: Bool = false) -> Bool {
-        let available = Set(store.searchDocument.books.filter { !$0.isArchived }.map(\.id))
+        let available = Set(store.searchDocument.books.map(\.id))
         let scope = bookIDs.isEmpty ? available : bookIDs.intersection(available)
         guard !scope.isEmpty else { return false }
         guard canPresentOrdinaryEntry else { return true }
@@ -3579,7 +3579,7 @@ private struct ReplicaRefundEditor: View {
 }
 
 @MainActor private final class ClaimListState: ObservableObject {
-    let openingBookID: UUID?
+    @Published var openingBookID: UUID?
     let scopedBookIDs: Set<UUID>?
     init(openingBookID: UUID?, scopedBookIDs: Set<UUID>?, opensCompleted: Bool) {
         self.openingBookID = openingBookID
@@ -3634,7 +3634,7 @@ private struct ReimbursementManagementView: View {
         if let bookIDs = state.scopedBookIDs {
             return LedgerReimbursementDisplayOptions.managementRows(in: store.searchDocument,
                 bookIDs: bookIDs, completed: state.completed, query: state.query,
-                showsHidden: store.showsHiddenAccountsAndBills)
+                showsHidden: store.showsHiddenAccountsAndBills, includesArchivedBooks: true)
         }
         guard allowsReimbursementWrites else { return [] }
         return store.overviewEntries.filter { entry in
@@ -3651,7 +3651,7 @@ private struct ReimbursementManagementView: View {
         return next.overflow ? .max : next.partialValue
     }
     private func canSelect(_ entry: LedgerEntry) -> Bool {
-        allowsReimbursementWrites && entry.bookID == state.openingBookID
+        allowsReimbursementWrites && entry.bookID == state.openingBookID && store.activeBook?.isArchived == false && !entry.isInstallmentOwned && !entry.isRecurringOwned
     }
     private func amount(_ entry: LedgerEntry) -> Int64 {
         if state.completed { return entry.reimbursementAmountMinor }
@@ -3742,7 +3742,13 @@ private struct ReimbursementManagementView: View {
                         Text(bookName(for: entry) + " · " + accountName(for: entry))
                         Text(dateText(entry.date))
                         if !entry.note.isEmpty { Text(entry.note) }
-                        Text(interface["如需处理报销，请切换至此账本。"]).font(.footnote).foregroundStyle(.secondary)
+                        if let book = store.books.first(where: { $0.id == entry.bookID }), !book.isArchived,
+                           !state.completed, !entry.isRecurringOwned, !entry.isInstallmentOwned {
+                            Button("切换到「\(book.name)」并处理") { switchToClaim(entry) }.buttonStyle(.borderedProminent)
+                        } else {
+                            Text(store.books.first(where: { $0.id == entry.bookID })?.isArchived == true
+                                 ? "账本已归档，仅可查看" : "当前仅可查看").foregroundStyle(.secondary)
+                        }
                         Spacer()
                     }.frame(width: 616, height: 616).background(background)
                 }
@@ -3829,6 +3835,23 @@ private struct ReimbursementManagementView: View {
     private func monthText(_ date: Date) -> String { let f = DateFormatter();f.locale = Locale(identifier: interface.usesEnglish ? "en_US" : "zh_CN");f.dateFormat = interface.usesEnglish ? "MMM yyyy" : "yyyy/MM";return f.string(from: date) }
     private func shortDate(_ date: Date) -> String { let f = DateFormatter();f.locale = Locale(identifier: interface.usesEnglish ? "en_US" : "zh_CN");f.dateFormat = interface.usesEnglish ? "MMM d" : "MM-dd";return f.string(from: date) }
     private func dateText(_ date: Date) -> String { LedgerClockDisplay.dated(date, pattern: interface.usesEnglish ? "MMM d, yyyy" : "yyyy年MM月dd日", uses24Hours: clockPreferences.uses24Hours, english: interface.usesEnglish) }
+    private func switchToClaim(_ entry: LedgerEntry) {
+        state.detailIdentity = nil
+        state.selected = []
+        state.selectedMonths = []
+        state.allSelected = false
+        state.targetAccountID = nil
+        state.customAmount = nil
+        state.confirmationSelection = nil
+        guard let snapshot = store.switchToPendingReimbursement(entry) else {
+            state.error = "账本或待报销账单已变化，请重新打开。"
+            return
+        }
+        state.openingBookID = snapshot.bookID
+        state.selected = snapshot.expenseIDs
+        state.confirmationSelection = snapshot
+        state.panel = "account"
+    }
     private func beginConfirmation() {
         let ids = Set(selectedRows.map(\.id))
         guard ids == state.selected, let selection = store.captureReimbursementSelection(expenseIDs: ids, completed: state.completed) else {
@@ -4906,6 +4929,7 @@ struct EntryEditorView: View {
     @FocusState private var noteFocused: Bool
 
     private var entryCommitUnavailableMessage: String? {
+        if draft.hasSameTransferAccount { return "转出与转入账户须不同。" }
         if let canCommit, !canCommit() {
             return onCrossBookRepeat == nil
                 ? "此资产会话已不可修改，请回到原账本后重试，或关闭并重新打开。"
@@ -5251,7 +5275,7 @@ struct EntryEditorView: View {
                         if (Money.parseMinorUnits(draft.feeText) ?? 0) > 0 {
                             accountPicker("手续费账户", selection: binding(\.feeAccountID))
                         }
-                        Text("两侧可选择同一账户；“外部账户”表示资金进出本账本，不计入账户余额合计。")
+                        Text("转出与转入账户须不同。“外部账户”表示资金进出本账本，不计入账户余额合计。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -5400,6 +5424,7 @@ struct EntryEditorView: View {
                     } label: { ReplicaIcon(name: "transfer_switch", size: 17).foregroundStyle(Color.primary.opacity(0.6)) }
                     .buttonStyle(.plain).frame(height: 30).accessibilityLabel(interface["交换转出和转入账户"])
                     replicaTransferAccount("转入账户", selection: binding(\.toAccountID))
+                    if draft.hasSameTransferAccount { Text("转出与转入账户须不同。").font(.caption).foregroundColor(.red) }
                 }.padding(.horizontal, 8).frame(height: 244 - (recordKeyHeight - 44.5) * 4, alignment: .top)
             } else {
                 replicaCategoryGrid

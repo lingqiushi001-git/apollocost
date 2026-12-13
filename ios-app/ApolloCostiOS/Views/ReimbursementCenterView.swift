@@ -40,6 +40,15 @@ struct ReimbursementCenterView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
+    let statisticsScope: LedgerSearchFilter?
+    let pendingIdentities: Set<LedgerSearchEntryIdentity>?
+
+    init(statisticsScope: LedgerSearchFilter? = nil, pendingIdentities: Set<LedgerSearchEntryIdentity>? = nil) {
+        self.statisticsScope = statisticsScope
+        self.pendingIdentities = pendingIdentities
+        _allBooks = State(initialValue: statisticsScope != nil)
+    }
+
     @State private var openingBook: UUID?
     @State private var allBooks = false
     @State private var completed = false
@@ -57,9 +66,10 @@ struct ReimbursementCenterView: View {
 
     var body: some View {
         let document = store.searchDocument
-        let bookIDs = allBooks ? Set(document.books.map(\.id)) : Set([openingBook].compactMap { $0 })
+        let bookIDs = allBooks ? (statisticsScope ?? LedgerSearchFilter()).scopedBookIDs(in: document) : Set([openingBook].compactMap { $0 })
         let rows = LedgerReimbursementDisplayOptions.managementRows(in: document, bookIDs: bookIDs,
             completed: completed, query: query, showsHidden: store.showsHiddenAccountsAndBills, includesArchivedBooks: allBooks)
+            .filter { !allBooks || completed || pendingIdentities?.contains($0.claimIdentity) != false }
         return NavigationStack {
             List {
                 Section {
@@ -68,8 +78,8 @@ struct ReimbursementCenterView: View {
                         Text("已报销").tag(true)
                     }.pickerStyle(.segmented)
                     Picker("账本范围", selection: $allBooks) {
-                        Text("打开时的账本").tag(false)
-                        Text("所有账本").tag(true)
+                        Text("当前账本").tag(false)
+                        Text(statisticsScope == nil ? "全部账本" : "统计范围").tag(true)
                     }
                 }.listRowBackground(theme.card)
                 Section {
@@ -91,7 +101,7 @@ struct ReimbursementCenterView: View {
                                 }.buttonStyle(.plain).accessibilityAddTraits(selected.contains(row.id) ? .isSelected : [])
                             } else {
                                 NavigationLink {
-                                    ClaimRecordView(identity: row.claimIdentity, openingBook: openingBook)
+                                    ClaimRecordView(identity: row.claimIdentity, openingBook: openingBook, onSwitch: { openingBook = $0 })
                                 } label: { managementLabel(row, document: document) }
                             }
                         }
@@ -227,13 +237,15 @@ private struct ClaimRecordView: View {
     @Environment(\.ledgerTheme) private var theme
     let identity: LedgerSearchEntryIdentity
     let openingBook: UUID?
+    var onSwitch: ((UUID) -> Void)? = nil
+    @State private var switchedBook: UUID?
     @State private var editor: ClaimEditorRequest?
     @State private var revocation: ClaimEditorRequest?
     @State private var error: String?
 
     private var store: LedgerStore { controller.store }
     private var canWrite: Bool {
-        openingBook == identity.bookID && controller.canWrite(bookID: openingBook)
+        (switchedBook ?? openingBook) == identity.bookID && controller.canWrite(bookID: identity.bookID)
     }
     var body: some View {
         let document = store.searchDocument
@@ -251,7 +263,10 @@ private struct ClaimRecordView: View {
                     LabeledContent("账户", value: document.accounts.first { $0.id == row.accountID }?.name ?? "未选择账户")
                     LabeledContent("时间", value: row.date.formatted(date: .abbreviated, time: .shortened))
                     if !row.note.isEmpty { LabeledContent("备注", value: row.note) }
-                    if !canWrite { Label("其他账本只读", systemImage: "lock") }
+                    if !canWrite {
+                        let archived = document.books.first { $0.id == row.bookID }?.isArchived == true
+                        Label(archived ? "账本已归档，仅可查看" : "当前仅可查看", systemImage: "lock")
+                    }
                 }.listRowBackground(theme.card)
                 if row.isReimbursementReceipt {
                     receiptContents(row, rows: rows)
@@ -266,6 +281,20 @@ private struct ClaimRecordView: View {
                             LabeledContent("剩余待报销", value: Money.display(LedgerReimbursementDisplayOptions.remaining(row, entries: rows)))
                             if row.isInstallmentOwned || row.isRecurringOwned { Text("计划生成的账单仅供查看。").foregroundStyle(theme.muted) }
                             else if canWrite { Button("登记报销") { open([row.id], completed: false) } }
+                            else if let book = document.books.first(where: { $0.id == row.bookID && !$0.isArchived }),
+                                    !controller.isViewingRestoredCopy {
+                                Button("切换到「\(book.name)」并处理") {
+                                    guard !controller.isViewingRestoredCopy,
+                                          let snapshot = store.switchToPendingReimbursement(row),
+                                          controller.canWrite(bookID: book.id) else {
+                                        error = "账本或待报销账单已变化，请重新打开。"
+                                        return
+                                    }
+                                    switchedBook = book.id
+                                    onSwitch?(book.id)
+                                    editor = ClaimEditorRequest(bookID: book.id, selection: snapshot)
+                                }
+                            }
                         }.listRowBackground(theme.card)
                     }
                     if !receipts.isEmpty {
@@ -322,7 +351,7 @@ private struct ClaimRecordView: View {
     }
 
     private func open(_ ids: Set<UUID>, completed: Bool, receipt: LedgerEntry? = nil) {
-        guard canWrite, let openingBook, let snapshot = store.captureReimbursementSelection(expenseIDs: ids, completed: completed)
+        guard canWrite, let openingBook = switchedBook ?? openingBook, let snapshot = store.captureReimbursementSelection(expenseIDs: ids, completed: completed)
         else { error = "账本或报销状态已变化，请重新打开。"; return }
         let request = ClaimEditorRequest(bookID: openingBook, selection: snapshot, receipt: receipt)
         if completed && receipt == nil { revocation = request } else { editor = request }

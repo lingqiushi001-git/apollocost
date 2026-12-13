@@ -34,6 +34,13 @@ public struct LedgerSearchFilter: Equatable {
     public var minimumMinor: Int64?
     public var maximumMinor: Int64?
     public var bookIDs: Set<UUID> = []
+    public var excludesArchivedBooks = false
+
+    public func scopedBookIDs(in document: LedgerDocument) -> Set<UUID> {
+        Set(document.books.filter {
+            (!excludesArchivedBooks || !$0.isArchived) && (bookIDs.isEmpty || bookIDs.contains($0.id))
+        }.map(\.id))
+    }
     public var accountIDs: Set<UUID> = []
     public var categoryIDs: Set<UUID> = []
     public var tagIDs: Set<UUID> = []
@@ -305,7 +312,9 @@ public enum LedgerSearchEngine {
         } else { range = filter.time.interval(asOf: date, calendar: calendar, rules: periodRules) }
         let query = filter.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let priceQuery = !refundIncomeProjection && !incomeComponents ? LedgerPriceSearchPolicy.query(query) : nil
+        let allowedBooks = filter.excludesArchivedBooks ? filter.scopedBookIDs(in: document) : nil
         let result = document.entries.filter { entry in
+            if let allowedBooks, entry.bookID.map(allowedBooks.contains) != true { return false }
             if entry.kind == .balanceAdjustment || (refundIncomeProjection && entry.kind != .refund) { return false }
             if let selected = filter.entryIDs, !selected.contains(entry.id) { return false }
             if let selected = filter.entryIdentities, !selected.contains(LedgerSearchEntryIdentity(entry)) { return false }

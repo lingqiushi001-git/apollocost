@@ -591,7 +591,7 @@ private var assetChart: some View {
             }
         }()
         return VStack(spacing: 0) {
-            HStack { heading("净资产趋势图", icon: "chart_trend"); Spacer() }.offset(y: -4)
+            HStack { heading(LedgerAssetMetric.allCases[state.assetKind].chartTitle, icon: "chart_trend").accessibilityElement(children: .ignore).accessibilityLabel(LedgerAssetMetric.allCases[state.assetKind].chartTitle); Spacer() }.offset(y: -4)
             Color.clear.frame(height: 17).padding(.top, 4.5)
             Chart {
                 ForEach(days) { day in
@@ -897,6 +897,7 @@ private var assetChart: some View {
             + interface["收入"] + " " + moneyDisplay.aggregateAmount(income)
     }
     private func calendarAmount(_ minor: Decimal, sign: String, color: Color) -> some View {
+        let sign = minor == 0 ? "" : sign
         let major = NSDecimalNumber(decimal: minor / 100)
         return ViewThatFits(in: .horizontal) {
             Text(sign + major.stringValue).fixedSize()

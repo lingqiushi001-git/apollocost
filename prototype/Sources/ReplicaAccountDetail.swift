@@ -14,6 +14,7 @@ struct LedgerAssetDetailSession: Equatable {
     let assetSession: LedgerAssetDetailSession?
     init(assetSession: LedgerAssetDetailSession? = nil) { self.assetSession = assetSession }
     @Published var collapsed: Set<Date> = []
+    @Published var calculation: LedgerTransferCalculation?
     @Published var selectedEntry: UUID?
     @Published var editor = false
     @Published var repayment = false
@@ -527,7 +528,7 @@ struct ReplicaAccountDetail: View {
                             Menu {
                                 Button("修改") { beginEdit(account) }
                                 if account.isArchived {
-                                    Button("取消归档") { performAssetWrite { store.setAccountArchived(account.id, archived: false); state.error = store.accountMessage } }
+                                    Button("取消归档（保留原资产统计设置）") { performAssetWrite { store.setAccountArchived(account.id, archived: false); state.error = store.accountMessage } }
                                 } else {
                                     Button(account.isHidden ? "显示账户" : "隐藏账户") { performAssetWrite { store.setAccountHidden(account.id, hidden: !account.isHidden); state.error = store.accountMessage } }
                                     Button("归档账户") { performAssetWrite { state.pendingArchive = true } }
@@ -542,6 +543,9 @@ struct ReplicaAccountDetail: View {
                                 }
                             } label: { Text("更多").font(.system(size: 11, weight: .semibold)) }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(width: 34.5, height: 17).background(Color.primary.opacity(0.045), in: Capsule()).accessibilityLabel("账户更多操作").disabled(!allowsAssetWrites).help(allowsAssetWrites ? "账户更多操作" : readOnlyMessage)
                         }.offset(y: 2)
+                        if account.includesInAssets == false {
+                            Text("当前不计入资产。如需开启，请在「更多 → 修改」中打开「计入资产」。").font(.caption).foregroundStyle(.secondary)
+                        }
                         Text((account.kind == .loan ? (account.displayType.usesDebtBalance ? "应付金额 " : "应收金额 ") : account.displayType.usesDebtBalance ? "当前欠款 " : "账户余额 ") + "(\(account.currencyCode))").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.primary.opacity(0.38)).padding(.top, 1)
                         Button { performAssetWrite {
                             if state.assetSession != nil { state.balanceAdjustment = true }
@@ -589,6 +593,13 @@ struct ReplicaAccountDetail: View {
         .onChange(of: accountID) { _ in resetCreditDisplay() }
         .onChange(of: months) { _ in resetCreditDisplay() }
         .onChange(of: store.entries) { _ in state.showsUnbilled = false }
+        .sheet(item: $state.calculation) { calculation in
+            VStack(alignment: .leading, spacing: 14) {
+                Text("汇率计算").font(.headline)
+                Text(calculation.explanation).lineSpacing(6).textSelection(.enabled)
+                Button("完成") { state.calculation = nil }.keyboardShortcut(.defaultAction)
+            }.padding(24).frame(width: 380)
+        }
         .sheet(item: Binding(get: { state.selectedEntry.map(EntryIdentity.init) }, set: { state.selectedEntry = $0?.id })) { value in OverviewEntryDetail(store: store, entryID: value.id, closeAction: { state.selectedEntry = nil }, comparisonCurrencyCode: account?.currencyCode, canCommit: assetCommitAuthorization) }
         .sheet(isPresented: $state.editor) { ReplicaAccountCreation(store: store, editingAccountID: accountID, canCommit: { allowsAssetWrites }, close: { state.editor = false }) }
         .sheet(isPresented: $state.balanceAdjustment) {
@@ -709,12 +720,18 @@ struct ReplicaAccountDetail: View {
                     ForEach(items.filter { Calendar.current.isDate($0.entry.date, inSameDayAs: day) }) { row in
                         let amount = entryRowAmount(row)
                         let balance = entryRowBalance(row)
-                        Button { performAssetWrite { state.selectedEntry = row.id } } label: {
-                            entryRow(row, amountText: amount, balanceText: balance)
+                        HStack(spacing: 2) {
+                            Button { performAssetWrite { state.selectedEntry = row.id } } label: {
+                                entryRow(row, amountText: amount, balanceText: balance)
+                            }
+                            .accessibilityLabel(accountEntryAccessibilityLabel(row.entry))
+                            .accessibilityValue(amount + "，" + balance)
+                            .disabled(!allowsAssetWrites)
+                            if let detail = calculation(row.entry) {
+                                Button("汇率") { state.calculation = detail }
+                                    .accessibilityLabel("查看汇率计算").padding(.trailing, 8)
+                            }
                         }
-                        .accessibilityLabel(accountEntryAccessibilityLabel(row.entry))
-                        .accessibilityValue(amount + "，" + balance)
-                        .disabled(!allowsAssetWrites)
                         if row.id != items.last?.id || opening.map({ Calendar.current.isDate($0, inSameDayAs: day) }) == true { Rectangle().fill(account?.kind == .loan ? Color(.sRGB, white: scheme == .dark ? 0.19 : 0.88, opacity: 1) : Color.primary.opacity(0.06)).frame(height: account?.kind == .loan ? 1 : 0.5).padding(.leading, 14) }
                     }
                     if let opening, Calendar.current.isDate(opening, inSameDayAs: day), let account {
@@ -820,16 +837,13 @@ struct ReplicaAccountDetail: View {
         return moneyDisplay.direction(value > 0 ? "+" : value < 0 ? "-" : "", amount: magnitude)
     }
 
+    private func calculation(_ entry: LedgerEntry) -> LedgerTransferCalculation? {
+        account.flatMap { LedgerTransferCalculation(entry, accountID: accountID, currency: $0.currencyCode) }
+    }
+
     private func entryRowAmount(_ row: LedgerStore.AccountLedgerRow) -> String {
         let entry = row.entry
-        if entry.foreignTransfer != nil, entry.currencyCode == "HKD", entry.toAccountID == accountID,
-           account?.kind == .credit, account?.currencyCode == "CNY" {
-            // EQ: the row displays nominal HKD while its flow total and debt stay CNY.
-            return moneyDisplay.entryAmount(entry, directionRequested: "+")
-        }
-        if entry.foreignTransfer != nil, entry.currencyCode == "CNY" {
-            return moneyDisplay.amount(entry.amountMinor, directionRequested: entry.toAccountID == accountID ? "+" : "-")
-        }
+        if let calculation = calculation(entry) { return directionalFlowAmount(calculation.accountChange) }
         if entry.kind == .balanceAdjustment {
             return moneyDisplay.currency(entry.amountMinor, code: entry.currencyCode)
         }

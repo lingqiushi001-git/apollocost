@@ -210,6 +210,14 @@ public enum LedgerWechatFile {
         return (result, delimiter)
     }
 
+    /// Normalize only the decoded copy. File hashes and byte limits use the original data.
+    static func normalizedCSV(_ text: String, stripBOM: Bool = true) -> String {
+        let scalars = text.unicodeScalars
+        let body = stripBOM && scalars.first == "\u{feff}" ? String(scalars.dropFirst()) : text
+        return body.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+    }
+
     static func read(_ data: Data, delimiter: Character) throws -> Result {
         guard data.count <= 5 * 1024 * 1024 else { throw ReadError.tooLarge }
         guard delimiter != "\"" && delimiter != "\r" && delimiter != "\n" && delimiter != "\r\n" && delimiter != "\0" else { throw ReadError.malformed }
@@ -224,8 +232,7 @@ public enum LedgerWechatFile {
                 break
             }
         }
-        guard var text = decoded else { throw ReadError.invalidEncoding }
-        if text.first == "\u{feff}" { text.removeFirst() }
+        guard let text = decoded else { throw ReadError.invalidEncoding }
         var rows: [[String]] = []
         var lines: [Int] = []
         var row: [String] = []
@@ -235,7 +242,7 @@ public enum LedgerWechatFile {
         var started = false
         var line = 1
         var startLine = 1
-        let chars = Array(text)
+        let chars = Array(normalizedCSV(text))
         var i = 0
         func appendField() throws {
             guard field.utf8.count <= 16 * 1024, row.count < 100 else { throw ReadError.fieldTooLarge }
@@ -260,12 +267,12 @@ public enum LedgerWechatFile {
                     afterQuote = true
                 } else {
                     field.append(c)
-                    if c == "\n" || c == "\r\n" || c == "\r" { line += 1 }
+                    if c == "\n" { line += 1 }
                 }
             } else if c == delimiter {
                 try appendField()
                 started = true
-            } else if c == "\n" || c == "\r\n" || c == "\r" {
+            } else if c == "\n" {
                 try appendRow()
                 line += 1
                 startLine = line

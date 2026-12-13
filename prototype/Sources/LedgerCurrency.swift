@@ -6,6 +6,61 @@ public struct LedgerDisplayConversion: Equatable {
     public var rate: String
 }
 
+/// All values come from the posting snapshot, including reverse-priced credit repayments.
+public struct LedgerTransferCalculation: Identifiable, Equatable {
+    public let id: UUID
+    public let sourceCurrency: String
+    public let sourceMinor: Int64
+    public let destinationCurrency: String
+    public let destinationMinor: Int64
+    public let accountChange: Int64
+    public let accountCurrency: String
+    public let lockedRate: String
+    public let formula: String
+    public let explanation: String
+
+    public init?(_ entry: LedgerEntry, accountID: UUID, currency: String) {
+        guard entry.kind == .transfer, let leg = entry.foreignTransfer,
+              let from = entry.fromAccountID, let to = entry.toAccountID, from != to,
+              accountID == from || accountID == to else { return nil }
+        id = entry.id
+        sourceCurrency = leg.sourceCurrencyCode ?? entry.currencyCode
+        sourceMinor = leg.sourceAmountMinor ?? entry.originalAmountMinor ?? entry.amountMinor
+        destinationCurrency = leg.destinationCurrencyCode
+        destinationMinor = leg.destinationAmountMinor
+        accountCurrency = currency
+        guard currency == (accountID == from ? sourceCurrency : destinationCurrency),
+              sourceMinor > 0, destinationMinor > 0 else { return nil }
+        accountChange = accountID == from ? -sourceMinor : destinationMinor
+        let reverse = leg.hasSourceSnapshot
+        let input = reverse ? destinationMinor : sourceMinor
+        let output = reverse ? sourceMinor : destinationMinor
+        let inputCode = reverse ? destinationCurrency : sourceCurrency
+        let outputCode = reverse ? sourceCurrency : destinationCurrency
+        guard let rate = reverse ? leg.sourceRate : leg.destinationRate,
+              LedgerCurrency.convert(input, rate: rate) == output,
+              let multiplier = Decimal(string: rate, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+        lockedRate = rate
+        let lhs = LedgerCurrency.display(input, code: inputCode)
+        let rhs = LedgerCurrency.display(output, code: outputCode)
+        // Show division only for an exact reciprocal. Never recompute the posting with a rounded inverse.
+        let inverse = Decimal(1) / multiplier
+        if inputCode == "CNY", inverse * multiplier == 1, NSDecimalNumber(decimal: inverse).stringValue.count <= 10 {
+            formula = "\(lhs) ÷ \(inverse) = \(rhs)"
+        } else {
+            formula = "\(lhs) × \(multiplier) = \(rhs)"
+        }
+        var lines = ["转出 \(LedgerCurrency.display(sourceMinor, code: sourceCurrency)) → 转入 \(LedgerCurrency.display(destinationMinor, code: destinationCurrency))",
+                     "锁定汇率 1 \(inputCode) = \(rate) \(outputCode)", formula]
+        if reverse { lines.append("按还款金额反算转出账户扣款。") }
+        if sourceCurrency != "CNY", destinationCurrency != "CNY", let base = entry.exchangeRate {
+            lines.append("账本折算 \(lhs) × \(base) = \(LedgerCurrency.display(entry.amountMinor, code: "CNY"))")
+        }
+        lines.append("按交易时的汇率快照折算，分别四舍五入到分。")
+        explanation = lines.joined(separator: "\n")
+    }
+}
+
 public enum LedgerCurrency {
     public static let codes = LedgerRateValidation.codes
     public static func name(_ code: String) -> String {

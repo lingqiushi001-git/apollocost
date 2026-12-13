@@ -1,5 +1,10 @@
 import Foundation
 
+public enum LedgerAssetMetric: String, CaseIterable {
+    case net = "净资产", assets = "总资产", debt = "总负债"
+    public var chartTitle: String { rawValue + "趋势图" }
+}
+
 /// Display order only. Stable identifiers never enter the statistics engine or ledger.
 public enum LedgerStatisticsSection: String, CaseIterable, Identifiable {
     case incomeExpense, categories, billSummary, flowTrend, assetTrend, transfers, reimbursements

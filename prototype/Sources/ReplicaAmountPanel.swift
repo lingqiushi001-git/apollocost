@@ -7,6 +7,7 @@ struct ReplicaAmountPanel: View {
     let title: String
     let heading: String?
     let placeholder: String?
+    let emptyClearsAmount: Bool
     let requiresAccount: Bool
     let allowsSignedAmount: Bool
     let currencyCode: String
@@ -20,10 +21,11 @@ struct ReplicaAmountPanel: View {
     @StateObject private var calculation: EntryDraft
     @FocusState private var amountFocused: Bool
 
-    init(title: String, initialText: String, initialAccountID: UUID?, accounts: [LedgerAccount], accountTitle: String, accent: Color, heading: String? = nil, placeholder: String? = nil, requiresAccount: Bool = true, allowsSignedAmount: Bool = false, balanceAdjustmentCounts: Binding<Bool>? = nil, currencyCode: String = "CNY", usesTransferExtraKeypad: Bool = false, close: @escaping () -> Void, confirm: @escaping (String, UUID?) -> String?) {
+    init(title: String, initialText: String, initialAccountID: UUID?, accounts: [LedgerAccount], accountTitle: String, accent: Color, heading: String? = nil, placeholder: String? = nil, requiresAccount: Bool = true, emptyClearsAmount: Bool = false, allowsSignedAmount: Bool = false, balanceAdjustmentCounts: Binding<Bool>? = nil, currencyCode: String = "CNY", usesTransferExtraKeypad: Bool = false, close: @escaping () -> Void, confirm: @escaping (String, UUID?) -> String?) {
         self.title = title
         self.heading = heading
         self.placeholder = placeholder
+        self.emptyClearsAmount = emptyClearsAmount
         self.requiresAccount = requiresAccount
         self.allowsSignedAmount = allowsSignedAmount
         self.currencyCode = currencyCode
@@ -36,7 +38,7 @@ struct ReplicaAmountPanel: View {
         self.accountTitle = accountTitle
         let draft = EntryDraft(kind: .transfer, accounts: [])
         draft.allowsSignedAmount = allowsSignedAmount
-        draft.amountText = (Money.parseSignedMinorUnits(initialText) ?? 0) == 0 ? "" : initialText
+        draft.amountText = !emptyClearsAmount && (Money.parseSignedMinorUnits(initialText) ?? 0) == 0 ? "" : initialText
         draft.accountID = initialAccountID ?? accounts.last?.id
         _calculation = StateObject(wrappedValue: draft)
     }
@@ -160,6 +162,10 @@ struct ReplicaAmountPanel: View {
     private func finish() {
         if calculation.pendingAmountOperation != nil {
             calculation.validationMessage = calculation.finishAmountCalculation()
+            return
+        }
+        if emptyClearsAmount && calculation.amountText.isEmpty {
+            calculation.validationMessage = confirm("", calculation.accountID)
             return
         }
         let input = calculation.amountText.isEmpty ? "0" : calculation.amountText

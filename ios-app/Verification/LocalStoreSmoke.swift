@@ -61,6 +61,7 @@ struct LocalStoreSmoke {
         try check(restored.store.entries.count == originalCount && restored.store.accounts.count == 5,
                   "恢复演示账本失败")
 
+        try wave1(file: root.appendingPathComponent("wave1/ledger.json"))
         try phase2(app: restored)
         try phase3PublicAPIs(file: root.appendingPathComponent("phase3/ledger.json"))
         try phase3BatchWrite(file: root.appendingPathComponent("phase3-batch/ledger.json"))
@@ -85,6 +86,35 @@ struct LocalStoreSmoke {
         } catch let error as Failure { throw error }
         catch { try check(try Data(contentsOf: file) == damaged, "启动覆盖损坏账本") }
         print("通过：真实 iOS 演示首建、三币汇率、外币支出、重开、清空/重置、陈旧和损坏文件保护")
+    }
+
+    @MainActor static func wave1(file: URL) throws {
+        let app = try AppLedgerController(ledgerURL: file)
+        let store = app.store
+        let cash = try required(store.accounts.first { $0.kind == .cash && $0.currencyCode == "CNY" }, "缺少现金")
+        let bank = try required(store.accounts.first { $0.kind == .bank && $0.currencyCode == "CNY" }, "缺少银行")
+        let initial = store.balanceMinor(for: cash.id)
+        for kind: EntryKind in [.expense, .income, .transfer] {
+            let draft = store.makeDraft(kind: kind)
+            if kind == .transfer {
+                draft.fromAccountID = cash.id
+                draft.toAccountID = cash.id
+                draft.amountText = "0"
+                try check(QuickRecordCommit.save(draft, in: store, again: false) != nil, "同户零转账未拦截")
+                draft.toAccountID = bank.id
+            } else {
+                draft.accountID = cash.id
+                draft.selectCategory(try required(store.ordinaryEntryCategories.first { $0.kind == kind }, "缺少收支分类"))
+            }
+            draft.amountText = kind == .expense ? "0" : "0.00"
+            draft.note = "零额速记" + kind.title
+            try success(QuickRecordCommit.save(draft, in: store, again: kind == .income))
+        }
+        let reopened = try AppLedgerController(ledgerURL: file).store
+        try check(reopened.balanceMinor(for: cash.id) == initial &&
+                  reopened.entries.filter { $0.note.hasPrefix("零额速记") && $0.amountMinor == 0 }.count == 3,
+                  "零额速记重开或余额异常")
+        print("通过：iOS 普通零额速记、保存再记、同户拦截与重开")
     }
 
     /// Exercise the same commit and row projection entry points used by the iPhone screens.

@@ -50,12 +50,29 @@ public enum LedgerOverviewPeriod {
     }
 }
 
+/// Book-currency contributions captured with the same refund scope as the category total.
+public struct LedgerCategoryContribution {
+    public let amount: Int64
+    public let original: Int64
+    public let refunded: Int64
+    public let discount: Int64
+
+    public func subtitle(_ display: LedgerMoneyDisplayOptions = .init()) -> String? {
+        guard refunded > 0 || discount > 0 else { return nil }
+        var parts = ["原 " + display.amount(original)]
+        if discount > 0 { parts.append("优惠 " + display.amount(discount)) }
+        if refunded > 0 { parts.append("已退 " + display.amount(refunded)) }
+        return parts.joined(separator: " · ")
+    }
+}
+
 public struct LedgerStatisticsCategory: Identifiable {
     public var id: String
     public var categoryID: UUID?
     public var name: String
     public var amount: Int64
     public var entryIdentities: Set<LedgerSearchEntryIdentity>
+    public fileprivate(set) var contributions: [LedgerSearchEntryIdentity: LedgerCategoryContribution] = [:]
     public init(id: String, categoryID: UUID?, name: String, amount: Int64, entryIdentities: Set<LedgerSearchEntryIdentity>) {
         self.id = id
         self.categoryID = categoryID
@@ -72,8 +89,9 @@ public struct LedgerStatisticsCategory: Identifiable {
         let filter = LedgerSearchFilter(entryIdentities: entryIdentities, sort: sort)
         let rows = LedgerSearchEngine.filter(document, using: filter, asOf: date, showsHidden: showsHidden)
         guard [.largest, .smallest].contains(sort),
-              ["transfer-fee", "transfer-discount", "refund-excess"].contains(id) else { return rows }
+              !contributions.isEmpty || ["transfer-fee", "transfer-discount", "refund-excess"].contains(id) else { return rows }
         func component(_ entry: LedgerEntry) -> Int64 {
+            if let value = contributions[LedgerSearchEntryIdentity(entry)] { return value.amount }
             switch id {
             case "transfer-fee": return entry.feeMinor
             case "transfer-discount": return entry.discountMinor
@@ -133,7 +151,7 @@ public enum LedgerStatisticsEngine {
             let (sum, overflow) = result[keyPath: key].addingReportingOverflow(amount)
             if overflow { valid = false } else { result[keyPath: key] = sum }
         }
-        func group(_ amount: Int64, entry: LedgerEntry, derived: String? = nil, title: String? = nil, income: Bool) {
+        func group(_ amount: Int64, entry: LedgerEntry, derived: String? = nil, title: String? = nil, income: Bool, refunded: Int64 = 0) {
             guard amount > 0 else { return }
             var category = document.categories.first { $0.id == entry.categoryID }
             if groupsParents, let parent = category?.parentID { category = document.categories.first { $0.id == parent } ?? category }
@@ -141,7 +159,11 @@ public enum LedgerStatisticsEngine {
             var value = (income ? incomeGroups[key] : expenseGroups[key]) ?? LedgerStatisticsCategory(id: key, categoryID: derived == nil ? category?.id : nil, name: title ?? category?.name ?? entry.category, amount: 0, entryIdentities: [])
             let (sum, overflow) = value.amount.addingReportingOverflow(amount)
             if overflow { valid = false; return }
-            value.amount = sum; value.entryIdentities.insert(LedgerSearchEntryIdentity(entry))
+            let identity = LedgerSearchEntryIdentity(entry)
+            value.amount = sum
+            value.entryIdentities.insert(identity)
+            value.contributions[identity] = LedgerCategoryContribution(amount: amount, original: entry.amountMinor,
+                refunded: refunded, discount: entry.kind == .expense ? entry.discountMinor : 0)
             if income { incomeGroups[key] = value } else { expenseGroups[key] = value }
         }
         for entry in items {
@@ -186,7 +208,7 @@ public enum LedgerStatisticsEngine {
                 if refunded > 0 { track("refund", entry) }
                 if entry.discountMinor > 0 { track("discount", entry) }
                 add(net, \.expense); add(refunded, \.refund); add(entry.discountMinor, \.discount)
-                group(net, entry: entry, income: false)
+                group(net, entry: entry, income: false, refunded: refunded)
             case .income:
                 if entry.sourceExpenseID != nil { track("reimbursementIncome", entry);add(entry.amountMinor, \.reimbursementIncome);continue }
                 track("income", entry);add(entry.amountMinor, \.income); group(entry.amountMinor, entry: entry, income: true)

@@ -186,7 +186,7 @@ public enum LedgerCSVImport {
             return .failure(fileName: fileName, bookID: snapshot.bookID, bookName: snapshot.bookName, message: "文件或账本已变化，请重新预览并选择映射。", sourceHash: hash)
         }
         let inspection: LedgerWechatFile.Inspection
-        do { inspection = try LedgerWechatFile.inspect(data, detectHeaderDelimiter: review != nil) }
+        do { inspection = try LedgerWechatFile.inspect(data, detectHeaderDelimiter: true) }
         catch { return .failure(fileName: fileName, bookID: snapshot.bookID, bookName: snapshot.bookName, message: error.localizedDescription, sourceHash: hash) }
         guard inspection.warnings.isEmpty else {
             return .failure(fileName: fileName, bookID: snapshot.bookID, bookName: snapshot.bookName,
@@ -509,7 +509,7 @@ public enum LedgerCSVImport {
             do { rows = try LedgerWorkbookImport.rows(from: data) }
             catch { return failure(error.localizedDescription) }
         } else {
-            let parsed = parseRFC4180(data, allowsLF: review != nil)
+            let parsed = parseRFC4180(data)
             if let message = parsed.error { return failure(message) }
             rows = parsed.rows
         }
@@ -743,7 +743,7 @@ public enum LedgerCSVImport {
             }
 
             var crossLeg: LedgerForeignTransfer?
-            if review != nil, kind == .transfer, let account, account.id == destinationAccount?.id {
+            if kind == .transfer, let account, account.id == destinationAccount?.id {
                 addError("转出与转入账户须不同。")
             }
             if kind == .transfer {
@@ -928,16 +928,15 @@ public enum LedgerCSVImport {
         }
         return [entry.bookID?.uuidString ?? "", entry.kind.rawValue, String(dateBits), String(fingerprintAmount),
                 entry.categoryID?.uuidString ?? "", entry.accountID?.uuidString ?? "", entry.fromAccountID?.uuidString ?? "", entry.toAccountID?.uuidString ?? "", fingerprintCurrency,
-                entry.note, entry.tagIDs.map(\.uuidString).sorted().joined(separator: ","), String(entry.discountMinor),
+                LedgerWechatFile.normalizedCSV(entry.note, stripBOM: false), entry.tagIDs.map(\.uuidString).sorted().joined(separator: ","), String(entry.discountMinor),
                 String(entry.feeMinor), entry.isReimbursable ? "1" : "0", entry.excludeFromBudget ? "1" : "0",
                 entry.excludeFromIncomeExpense ? "1" : "0", entry.splitLines.isEmpty ? "0" : "1", refundSource].joined(separator: "|")
     }
 
-    private static func parseRFC4180(_ data: Data, allowsLF: Bool = false) -> ParseResult {
+    private static func parseRFC4180(_ data: Data) -> ParseResult {
         guard data.count <= maximumFileBytes else { return ParseResult(rows: [], error: "CSV 文件超过 5 MiB 上限。") }
-        guard String(data: data, encoding: .utf8) != nil else { return ParseResult(rows: [], error: "CSV 必须使用有效 UTF-8 编码。") }
-        var bytes = Array(data)
-        if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes.removeFirst(3) }
+        guard let text = String(data: data, encoding: .utf8) else { return ParseResult(rows: [], error: "CSV 必须使用有效 UTF-8 编码。") }
+        let bytes = Array(LedgerWechatFile.normalizedCSV(text).utf8)
         guard !bytes.isEmpty else { return ParseResult(rows: [], error: "CSV 文件为空。") }
 
         var records: [[String]] = []
@@ -974,36 +973,15 @@ public enum LedgerCSVImport {
                         }
                         inQuotes = false; afterQuote = true; index += 1; continue
                     }
-                    if byte == 0x0D {
-                        guard index + 1 < bytes.count && bytes[index + 1] == 0x0A else { throw csvError("带引号字段中的换行必须为 CRLF。") }
-                        try addByte(0x0D); try addByte(0x0A); index += 2; continue
-                    }
-                    if byte == 0x0A && !allowsLF { throw csvError("带引号字段中的换行必须为 CRLF。") }
                     try addByte(byte); index += 1; continue
                 }
 
-                if afterQuote {
-                    if allowsLF && byte == 0x0A { try finishRecord(); index += 1; continue }
-                    if byte == 0x2C { try finishField(); index += 1; continue }
-                    if byte == 0x0D {
-                        guard index + 1 < bytes.count && bytes[index + 1] == 0x0A else { throw csvError("CSV 行尾必须使用 CRLF。") }
-                        try finishRecord(); index += 2; continue
-                    }
-                    throw csvError("双引号结束后只能接逗号、CRLF 或文件结尾。")
-                }
-
+                if byte == 0x0A { try finishRecord(); index += 1; continue }
+                if byte == 0x2C { try finishField(); index += 1; continue }
+                if afterQuote { throw csvError("双引号结束后只能接逗号、换行或文件结尾。") }
                 if byte == 0x22 {
                     guard field.isEmpty else { throw csvError("未加引号字段中出现双引号。") }
                     inQuotes = true; recordStarted = true; index += 1; continue
-                }
-                if byte == 0x2C { try finishField(); index += 1; continue }
-                if byte == 0x0D {
-                    guard index + 1 < bytes.count && bytes[index + 1] == 0x0A else { throw csvError("CSV 行尾必须使用 CRLF。") }
-                    try finishRecord(); index += 2; continue
-                }
-                if byte == 0x0A {
-                    guard allowsLF else { throw csvError("CSV 行尾必须使用 CRLF。") }
-                    try finishRecord(); index += 1; continue
                 }
                 try addByte(byte); recordStarted = true; index += 1
             }

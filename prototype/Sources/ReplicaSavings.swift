@@ -124,7 +124,7 @@ struct ReplicaSavingsDraft {
                 }
                 Divider()
                 HStack {
-                    Text(interface["存取仅更新计划进度"]).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(interface["仅更新目标进度，不会转账或改变账户余额"]).font(.system(size: 12)).foregroundStyle(.secondary)
                     Spacer()
                     Button(interface["取出"]) { openEditor(.movement(plan.id, .withdrawal)) }
                         .disabled((plan.balanceMinor ?? 0) == 0)
@@ -190,7 +190,7 @@ struct ReplicaSavingsDraft {
                     Text(account.name).tag(Optional(account.id))
                 }
             }
-            Text(interface["关联账户用于查看计划。存取只更新计划进度。"])
+            Text(interface["关联账户用于查看计划。仅更新目标进度，不会转账或改变账户余额。"])
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }

@@ -196,6 +196,7 @@ extension LedgerStore {
                 guard accountIsAvailable(draft.accountID, previousID: previous?.accountID) else { return "请选择当前账本中可用的人民币账户。" }
             }
         } else {
+            if draft.hasSameTransferAccount { return "转出与转入账户须不同。" }
             guard draft.fromAccountID != nil || draft.toAccountID != nil,
                   accountIsAvailable(draft.fromAccountID, previousID: previous?.fromAccountID),
                   accountIsAvailable(draft.toAccountID, previousID: previous?.toAccountID) else { return "转账至少需要一个当前账本可用的人民币账户。" }

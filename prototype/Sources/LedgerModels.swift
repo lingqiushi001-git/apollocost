@@ -1176,6 +1176,15 @@ public enum AmountOperation: String {
         return nil
     }
 
+    public var hasSameTransferAccount: Bool {
+        kind == .transfer && fromAccountID != nil && fromAccountID == toAccountID
+    }
+
+    public var allowsOrdinaryZero: Bool {
+        [.expense, .income, .transfer].contains(kind) && !isSplitPayment && !isReimbursable &&
+            (currencyCode ?? "CNY") == "CNY"
+    }
+
     public func previewAmountMinor() -> Int64? {
         guard pendingAmountOperation != nil, firstAmountMinor != nil else {
             return Money.parseMinorUnits(amountText.isEmpty ? "0" : amountText)

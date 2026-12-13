@@ -93,7 +93,7 @@ struct ReplicaBudgetView: View {
             if state.showsAmount {
                 ZStack {
                     Color.black.opacity(0.3).contentShape(Rectangle()).onTapGesture { state.showsAmount = false }
-                    ReplicaAmountPanel(title: "金额", initialText: Money.inputString(state.amountCategoryID.flatMap { store.categoryBudgetAmount($0, cycle: state.cycle, for: state.date) } ?? (state.amountCategoryID == nil ? amount : 0)), initialAccountID: nil, accounts: [], accountTitle: "", accent: Color(red: 1, green: 0.75, blue: 0.09), heading: "设置预算", requiresAccount: false, close: { state.showsAmount = false }) { value, _ in
+                    ReplicaAmountPanel(title: "金额", initialText: state.amountCategoryID.flatMap { store.categoryBudgetAmount($0, cycle: state.cycle, for: state.date) }.map(Money.inputString) ?? (state.amountCategoryID == nil ? Money.inputString(amount) : ""), initialAccountID: nil, accounts: [], accountTitle: "", accent: Color(red: 1, green: 0.75, blue: 0.09), heading: "设置预算", requiresAccount: false, emptyClearsAmount: state.amountCategoryID != nil, close: { state.showsAmount = false }) { value, _ in
                         let error = store.setBudget(amountText: value, cycle: state.cycle, for: state.date, categoryID: state.amountCategoryID)
                         if error == nil { state.showsAmount = false }
                         return error

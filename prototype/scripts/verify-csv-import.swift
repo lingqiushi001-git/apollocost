@@ -318,12 +318,12 @@ import Foundation
         expect(!invalidUTF8.canCommit && invalidUTF8.errors.first?.contains("UTF-8") == true, "invalid UTF-8 is rejected")
         let unterminated = await preview(store, Data((csvLine(header) + "\r\n\"2026年11月15日 12:00:00,支出,1").utf8), "unterminated.csv")
         expect(!unterminated.canCommit && unterminated.errors.first?.contains("未闭合") == true, "unterminated quoted fields are rejected")
-        let bareLineFeed = await preview(store, Data((csvLine(header) + "\n" + csvLine(row())).utf8), "lf.csv")
-        expect(!bareLineFeed.canCommit && bareLineFeed.errors.first?.contains("CRLF") == true, "RFC4180 row separators require CRLF")
+        let bareLineFeed = await preview(store, Data((csvLine(header) + "\n" + csvLine(row(note: "LF与无结尾换行虚构样本"))).utf8), "lf.csv")
+        expect(bareLineFeed.canCommit && bareLineFeed.rows.count == 1, "LF and unterminated last record accepted")
 
         let multiline = csv([row(note: "第一行\r\n第二行\"引号\"")])
         let multilinePreview = await preview(store, multiline)
-        expect(multilinePreview.canCommit && multilinePreview.rows[0].note == "第一行\r\n第二行\"引号\"", "quoted newlines and escaped quotes are preserved")
+        expect(multilinePreview.canCommit && multilinePreview.rows[0].note == "第一行\n第二行\"引号\"", "quoted newlines and escaped quotes are preserved")
         let emptyCurrency = await preview(store, csv([row(note: "空币种虚构样本", currency: "")]))
         let lowercaseCurrency = await preview(store, csv([row(note: "小写币种虚构样本", currency: "cny")]))
         expect(emptyCurrency.canCommit && emptyCurrency.stagedEntries.first?.currencyCode == "CNY" &&
@@ -418,13 +418,13 @@ import Foundation
         let sameTransferData = csv([row(type: "转账", category: "转账", account: "现金", secondaryAccount: "现金", note: "虚构同账户转账")])
         let sameTransfer = await preview(transferStore, sameTransferData)
         let sameBefore = transferStore.balanceMinor(for: transferBase.accountA)
-        expect(sameTransfer.canCommit && transferStore.commitCSVImport(sameTransfer) == nil && transferStore.balanceMinor(for: transferBase.accountA) == sameBefore,
-               "same-account transfer import follows the existing rule and has zero net movement")
+        expect(!sameTransfer.canCommit && transferStore.commitCSVImport(sameTransfer) != nil && transferStore.balanceMinor(for: transferBase.accountA) == sameBefore,
+               "same-account transfer import rejected without movement")
         let sameReloaded = LedgerStore(fileURL: transferURL, preferences: try LedgerFilePreferences(fileURL: transferURL.deletingPathExtension().appendingPathExtension("preferences.json")))
-        expect(sameReloaded.balanceMinor(for: transferBase.accountA) == sameBefore && sameReloaded.entries.contains { $0.note == "虚构同账户转账" && $0.fromAccountID == transferBase.accountA && $0.toAccountID == transferBase.accountA },
-               "same-account transfer and its unchanged balance survive reload")
+        expect(sameReloaded.balanceMinor(for: transferBase.accountA) == sameBefore && !sameReloaded.entries.contains { $0.note == "虚构同账户转账" && $0.fromAccountID == transferBase.accountA && $0.toAccountID == transferBase.accountA },
+               "rejected transfer absent and unchanged balance survives reload")
         let sameReplay = await preview(sameReloaded, sameTransferData)
-        expect(!sameReplay.canCommit && sameReplay.duplicateRowCount == 1, "same-account transfer cannot be imported twice")
+        expect(!sameReplay.canCommit && sameReplay.duplicateRowCount == 0, "rejected transfer never recorded as a duplicate")
         let (newTransferStore, newTransferURL) = try fixture("transfer-new-accounts", transferBase.document)
         let newTransferData = csv([row(type: "转账", category: "转账", account: "虚构新来源", secondaryAccount: "虚构新目标", note: "新账户转账")])
         let newTransferPreview = await preview(newTransferStore, newTransferData)

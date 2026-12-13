@@ -93,7 +93,7 @@ import Foundation
         let sameAccountTransfer = store.makeDraft(kind: .transfer)
         sameAccountTransfer.fromAccountID = accountA.id; sameAccountTransfer.toAccountID = accountA.id
         sameAccountTransfer.amountText = "1"; sameAccountTransfer.category = "账户互转"
-        expect(store.saveRecordTemplate(draft: sameAccountTransfer, name: "同账户转账") == nil, "template behavior preserves the store's permitted same-account transfer rule")
+        expect(store.saveRecordTemplate(draft: sameAccountTransfer, name: "同账户转账") != nil, "same-account transfer templates rejected")
 
         let crossBook = try fixture("cross-book", document)
         let crossDraft = expenseDraft(crossBook.0, accountID: accountA.id, category: clothing)

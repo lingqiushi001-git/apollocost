@@ -51,7 +51,6 @@ struct ReplicaCategoryStatisticsView: View {
     private func refundPortion(_ entry: LedgerEntry) -> LedgerRefundIncomePortion? {
         LedgerRefundIncome.portion(forRefund: entry, in: document.entries)
     }
-    private func derivedAmount(_ entry: LedgerEntry) -> Int64 { isRefundIncome ? refundPortion(entry)?.amount ?? 0 : route.categoryKey == "transfer-fee" ? entry.feeMinor : entry.discountMinor }
     private func derivedAccount(_ entry: LedgerEntry) -> UUID? { isRefundIncome ? entry.accountID : route.categoryKey == "transfer-fee" ? entry.feeAccountID ?? entry.fromAccountID : entry.discountAccountID }
     private var period: DateInterval {
         if route.cycle.isRange { return LedgerStatisticsPeriod.range(start: route.customStart, end: route.customEnd) }
@@ -220,18 +219,19 @@ struct ReplicaCategoryStatisticsView: View {
     private var axisIndexes: [Int] { intervals.count > 14 ? Array(Set([0, (intervals.count - 1) / 2, intervals.count - 1])).sorted() : Array(intervals.indices) }
     private func shortBucket(_ date: Date) -> String { route.cycle == .year ? "\(Calendar.current.component(.month, from: date))月" : route.cycle.isRange ? String(Calendar.current.component(.year, from: date)) : "\(Calendar.current.component(.month, from: date))-\(Calendar.current.component(.day, from: date))" }
     private var rows: some View {
+        let contributions = total?.contributions ?? [:]
         let groups = replicaLedgerDaySections(entries)
         return VStack(spacing: 0) {
             if groups.isEmpty && state.bills { Text("暂无数据").font(.system(size: 13)).foregroundStyle(secondary).padding(.top, 230) }
             ForEach(groups) { section in
                 let day = section.day, records = section.entries
                 Button { if state.foldedDays.contains(day) { state.foldedDays.remove(day) } else { state.foldedDays.insert(day) } } label: {
-                    HStack { Text(categoryDayTitle(day));Spacer();Text((route.income ? "收入: " : "支出: ") + moneyDisplay.amount(dayAmount(records)));Image(systemName: state.foldedDays.contains(day) ? "chevron.right" : "chevron.down").font(.system(size: 9)) }.font(.system(size: 11, weight: .semibold)).foregroundStyle(secondary).frame(height: state.bills ? 27 : 33)
+                    HStack { Text(categoryDayTitle(day));Spacer();Text((route.income ? "收入: " : "支出: ") + moneyDisplay.amount(records.reduce(0) { $0 + (contributions[LedgerSearchEntryIdentity($1)]?.amount ?? 0) }));Image(systemName: state.foldedDays.contains(day) ? "chevron.right" : "chevron.down").font(.system(size: 9)) }.font(.system(size: 11, weight: .semibold)).foregroundStyle(secondary).frame(height: state.bills ? 27 : 33)
                 }.accessibilityLabel("折叠分类日期" + day.formatted(.dateTime.month().day()))
                 if !state.foldedDays.contains(day) {
                     VStack(spacing: 0) {
                         ForEach(records.map { LedgerSearchResultRow(entry: $0, refundIncomeAmount: nil) }) { row in
-                            recordRow(row.entry)
+                            if let value = contributions[row.identity] { recordRow(row.entry, value: value) }
                             if row.identity != records.last.map(LedgerSearchEntryIdentity.init) { Divider().padding(.leading, 48) }
                         }
                     }.background(card, in: RoundedRectangle(cornerRadius: 20))
@@ -243,13 +243,14 @@ struct ReplicaCategoryStatisticsView: View {
         let formatter = DateFormatter();formatter.locale = Locale(identifier: "zh_CN");formatter.dateFormat = "MM/dd EEEE"
         return formatter.string(from: day)
     }
-    private func dayAmount(_ records: [LedgerEntry]) -> Int64 { if isRefundIncome { return records.reduce(0) { $0 + derivedAmount($1) } };if isTransferDerived { let summary = LedgerSearchEngine.summary(records, document: document);return (route.categoryKey == "transfer-fee" ? summary?.fee : summary?.discount) ?? 0 };return LedgerSearchEngine.summary(records, document: document).map { route.income ? $0.income : $0.expense } ?? 0 }
     private func refundSubtitle(_ entry: LedgerEntry) -> String {
         guard let source = refundPortion(entry) else { return entry.note }
         let note = entry.note.isEmpty ? source.expense.note : entry.note
         return source.expense.category + (note.isEmpty ? "" : " · " + note)
     }
-    private func recordRow(_ entry: LedgerEntry) -> some View {
+    private func recordRow(_ entry: LedgerEntry, value: LedgerCategoryContribution) -> some View {
+        let displayed = moneyDisplay.amount(value.amount, directionRequested: route.income ? "+" : "-")
+        let subtitle = value.subtitle(moneyDisplay)
         let sourceCategoryID = isRefundIncome ? refundPortion(entry)?.expense.categoryID : entry.categoryID
         let category = document.categories.first { $0.id == sourceCategoryID }
         let parent = category?.parentID.flatMap { id in document.categories.first { $0.id == id } }
@@ -265,11 +266,12 @@ struct ReplicaCategoryStatisticsView: View {
             HStack(spacing: 8) {
                 ReplicaIcon(name: isRefundIncome ? "退款" : isTransferDerived ? "转账" : category.map(ReplicaAssets.categoryIcon) ?? "icon_58", size: 16).foregroundStyle(.white).frame(width: 27, height: 27).background(accent, in: Circle())
                 VStack(spacing: 3) {
-                    HStack { Text(title).font(.system(size: 13, weight: .bold));Spacer();Text(moneyDisplay.amount(isDerived ? derivedAmount(entry) : entry.amountMinor, directionRequested: route.income ? "+" : "-")).font(.system(size: 13, weight: .medium)).foregroundStyle(appearance.billAmountColor(accent)) }
+                    HStack { Text(title).font(.system(size: 13, weight: .bold));Spacer();Text(displayed).font(.system(size: 13, weight: .medium)).foregroundStyle(appearance.billAmountColor(accent)) }
+                    if let subtitle { Text(subtitle).font(.caption).foregroundStyle(secondary).frame(maxWidth: .infinity, alignment: .leading) }
                     HStack { Text(isRefundIncome ? refundSubtitle(entry) : isTransferDerived ? "转账" : entry.note).lineLimit(1);Spacer();Text(document.accounts.first { $0.id == (isDerived ? derivedAccount(entry) : entry.accountID) }?.name ?? "无").lineLimit(1) }.font(.system(size: 11)).foregroundStyle(secondary)
                 }
             }.padding(.horizontal, 13).padding(.vertical, 7.5).frame(minHeight: 50)
-        }.accessibilityLabel("查看分类账单" + entry.note).accessibilityValue(title + " " + moneyDisplay.amount(isDerived ? derivedAmount(entry) : entry.amountMinor, directionRequested: route.income ? "+" : "-"))
+        }.accessibilityLabel("查看分类账单" + entry.note).accessibilityValue([title, displayed, subtitle].compactMap { $0 }.joined(separator: "，"))
     }
 }
 

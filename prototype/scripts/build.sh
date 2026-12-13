@@ -50,7 +50,7 @@ xcrun swiftc \
   "$project_dir/Sources/LedgerCSVImport.swift" \
   "$project_dir/Sources/LedgerWechatFile.swift" \
   "$project_dir/Sources/LedgerAttachments.swift" \
-  "$project_dir/Sources/LedgerStore.swift" \
+  "$project_dir/Sources/LedgerStore.swift" "$project_dir"/Sources/LedgerStore+*.swift \
   "$project_dir/Sources/LedgerStatistics.swift" \
   "$project_dir/Sources/LedgerPriceSearchPolicy.swift" \
   "$project_dir/Sources/LedgerSearch.swift" \

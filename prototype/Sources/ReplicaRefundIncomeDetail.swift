@@ -32,7 +32,7 @@ struct ReplicaRefundIncomeRow: View {
                     Text(store.accountName(source.refund.accountID)).font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }.padding(10).background(grouped ? Color.clear : Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("退款收入" + source.refund.note).accessibilityValue(moneyDisplay.amount(source.amount))
+        }.buttonStyle(.plain).accessibilityLabel("退款收入" + source.refund.note).accessibilityValue(moneyDisplay.amount(source.amount, directionRequested: "+"))
             .sheet(item: $state.selectedDetail) { identity in
                 ReplicaRefundIncomeDetail(store: store, refundID: identity.entryID,
                     canCommit: { store.entryInActiveBook(for: identity) != nil },
@@ -89,7 +89,7 @@ struct ReplicaRefundIncomeDetail: View {
                         }.background(card, in: RoundedRectangle(cornerRadius: 20))
                         VStack(spacing: 0) {
                             row("时间", date(source.refund.date))
-                            row("金额", moneyDisplay.amount(source.amount))
+                            row("金额", moneyDisplay.amount(source.amount, directionRequested: "+"))
                             row("货币", LedgerCurrency.name(source.refund.currencyCode) + " (" + source.refund.currencyCode + ")")
                             row("账户", store.accountForHistoricalDisplay(source.refund.accountID).map { $0.name + " (" + $0.displayType.title + ")" } ?? "无", last: true)
                         }.background(card, in: RoundedRectangle(cornerRadius: 20))

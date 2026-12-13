@@ -22,9 +22,7 @@ enum FlowMetric: String, CaseIterable {
     }
 }
 
-enum AssetMetric: String, CaseIterable {
-    case net = "净资产", assets = "总资产", debt = "总负债"
-}
+typealias AssetMetric = LedgerAssetMetric
 
 enum CategoryComparison: String, CaseIterable {
     case off = "关闭", previous = "环比", year = "同比"
@@ -121,6 +119,7 @@ struct StatsView: View {
     @State private var scope = LedgerSearchFilter()
     @State private var data: StatisticsData?
     @State var assets: [AssetObservation] = []
+    @State var pendingIdentities: Set<LedgerSearchEntryIdentity>?
     @State var panel: Panel?
     @State var categoryRoute: CategoryStatisticsRoute?
     @State var billRoute: StatisticsBillRoute?
@@ -191,7 +190,7 @@ struct StatsView: View {
             case .filters: StatisticsFilterSheet(scope: $scope, document: store.searchDocument,
                                                  showsHidden: store.showsHiddenAccountsAndBills)
             case .order: StatisticsSettingsSheet(colorsBalance: $colorsBalance)
-            case .reimbursements: ReimbursementCenterView()
+            case .reimbursements: ReimbursementCenterView(statisticsScope: scope, pendingIdentities: pendingIdentities)
             case .date: dateSheet
             case .bills: if let billRoute { StatisticsBillListView(route: billRoute) }
             }
@@ -222,7 +221,7 @@ struct StatsView: View {
         .onChange(of: controller.month) { if cycle == .month, controller.month != date { date = controller.month } }
         .onChange(of: customStart) { if cycle == .custom { reloadPeriod() } }
         .onChange(of: customEnd) { if cycle == .custom { reloadPeriod() } }
-        .onChange(of: scope) { expandedCategory = nil; reloadStatistics() }
+        .onChange(of: scope) { expandedCategory = nil; reloadPeriod() }
         .onChange(of: groupsParents) { expandedCategory = nil; selectedCategory = nil }
         .onChange(of: comparison) { reloadStatistics() }
         .onChange(of: categoryMetric) { expandedCategory = nil; selectedCategory = nil }
@@ -247,10 +246,7 @@ struct StatsView: View {
         let current = period
         let now = Date()
         let document = store.searchDocument
-        let openBooks = Set(document.books.filter { !$0.isArchived }.map(\.id))
-        var filter = scope
-        filter.bookIDs = scope.bookIDs.isEmpty ? openBooks : scope.bookIDs.intersection(openBooks)
-        if filter.bookIDs.isEmpty { filter.entryIdentities = [] }
+        let filter = scope
         let showsHidden = store.showsHiddenAccountsAndBills
         func snapshot(_ interval: DateInterval, groupsParents: Bool = true) -> LedgerStatisticsSnapshot? {
             LedgerStatisticsEngine.snapshot(document: document, scope: filter, period: interval,
@@ -282,7 +278,7 @@ struct StatsView: View {
         let owners = AssetPreferences.ownerOptions(store: store, enabled: ownerEnabled)
         func observation(at cutoff: Date, projected: Bool) -> AssetObservation {
             AssetObservation(id: previousDay(cutoff), projected: projected,
-                             totals: store.assetDisplayTotals(options: owners, asOf: cutoff))
+                             totals: store.assetDisplayTotals(options: owners, asOf: cutoff, statisticsScope: scope))
         }
 
         assets = LedgerStatisticsPeriod.buckets(in: period, cycle: cycle, calendar: calendar).flatMap { bucket -> [AssetObservation] in
@@ -297,7 +293,7 @@ struct StatsView: View {
     }
 
     private var toolbar: some View {
-        let count = scope.bookIDs.count + scope.accountIDs.count + scope.tagIDs.count
+        let count = scope.bookIDs.count + scope.accountIDs.count + scope.tagIDs.count + (scope.excludesArchivedBooks ? 1 : 0)
         return ViewThatFits(in: .horizontal) {
             HStack {
                 Text("统计").font(.title2.bold()).accessibilityAddTraits(.isHeader)

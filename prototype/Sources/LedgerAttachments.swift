@@ -49,6 +49,34 @@ struct PreparedLedgerImages {
 public struct LedgerImageStorage {
     public static let maximumAttachmentCount = 3
     let directory: URL
+    /// Only collect paths released by this transaction. Other UUID files may be
+    /// staged by a concurrent writer, or owned by a separate restored copy.
+    func removeReleasedImages(_ previous: Set<String>, retaining current: Set<String>) {
+        let retained = Set(current.map { $0.lowercased() })
+        let released = previous.filter { !retained.contains($0.lowercased()) }
+        guard !released.isEmpty else { return }
+        let root = Darwin.open(directory.path, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_RDONLY)
+        guard root >= 0 else { return }
+        defer { Darwin.close(root) }
+        let folder = Darwin.openat(root, "attachments", O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_RDONLY)
+        guard folder >= 0 else { return }
+        defer { Darwin.close(folder) }
+        for path in released {
+            guard path.hasPrefix("attachments/"), path.hasSuffix(".png") else { continue }
+            let name = String(path.dropFirst("attachments/".count))
+            guard let uuid = UUID(uuidString: String(name.dropLast(4))),
+                  name.lowercased() == uuid.uuidString.lowercased() + ".png" else { continue }
+            let fd = Darwin.openat(folder, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            guard fd >= 0 else { continue }
+            defer { Darwin.close(fd) }
+            var file = stat(), link = stat()
+            guard fstat(fd, &file) == 0, file.st_mode & S_IFMT == S_IFREG, file.st_nlink == 1,
+                  fstatat(folder, name, &link, AT_SYMLINK_NOFOLLOW) == 0,
+                  link.st_dev == file.st_dev, link.st_ino == file.st_ino else { continue }
+            _ = unlinkat(folder, name, 0)
+        }
+    }
+
     public func ownedURL(_ path: String) -> URL? {
         guard path.hasPrefix("attachments/"), !path.contains(".."), !path.hasPrefix("/") else { return nil }
         let base = directory.resolvingSymlinksInPath().standardizedFileURL

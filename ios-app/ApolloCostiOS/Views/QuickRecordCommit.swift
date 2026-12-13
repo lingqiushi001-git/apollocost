@@ -16,10 +16,11 @@ enum QuickRecordCommit {
 
     static func save(_ draft: EntryDraft, in store: LedgerStore, again: Bool) -> String? {
         if draft.pendingAmountOperation != nil, let error = draft.finishAmountCalculation() { return error }
-        guard let minor = Money.parseMinorUnits(draft.amountText), minor > 0 else {
+        guard let minor = Money.parseMinorUnits(draft.amountText), minor > 0 || (minor == 0 && draft.allowsOrdinaryZero) else {
+            if draft.allowsOrdinaryZero { return "请输入有效金额，最多输入两位小数。" }
             return "金额必须大于 0，最多输入两位小数。"
         }
-        if draft.kind == .transfer, draft.fromAccountID == draft.toAccountID {
+        if draft.hasSameTransferAccount {
             return "转出与转入账户须不同。"
         }
         if draft.feeText.isEmpty { draft.feeText = "0" }

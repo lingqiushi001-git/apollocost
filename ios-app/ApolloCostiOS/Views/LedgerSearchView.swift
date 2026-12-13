@@ -692,7 +692,7 @@ struct LedgerBillRow: View {
             if adjustment != nil {
                 Text(LedgerCurrency.displayEntryAmount(entry)).strikethrough().font(.caption2).foregroundStyle(theme.muted)
             }
-            Text(sign + amount)
+            Text(LedgerMoneyDisplayOptions().direction(sign, amount: amount))
                 .font(.subheadline.bold()).monospacedDigit().foregroundStyle(theme.color(for: entry.kind))
             HStack(spacing: 3) {
                 Text(adjustment != nil ? "CNY" : code)

@@ -16,6 +16,7 @@ struct AccountDetailView: View {
     @State private var action: AccountAction?
     @State private var showsInstallments = false
     @State private var archiveDialog = false
+    @State private var calculation: LedgerTransferCalculation?
     @State private var restoreDialog = false
     @State private var error: String?
 
@@ -56,10 +57,18 @@ struct AccountDetailView: View {
             Button("归档且不计入资产") { archive(exclude: true) }
             Button("取消", role: .cancel) {}
         }
-        .confirmationDialog("恢复账户", isPresented: $restoreDialog, titleVisibility: .visible) {
-            Button("恢复并计入资产") { restore(include: true) }
-            Button("恢复，继续不计入资产") { restore(include: false) }
+        .confirmationDialog("取消归档", isPresented: $restoreDialog, titleVisibility: .visible) {
+            Button("取消归档（保留原资产统计设置）") { restore() }
             Button("取消", role: .cancel) {}
+        } message: {
+            Text(account?.includesInAssets == false ? "恢复后仍不计入资产。如需开启，请在账户管理中手动打开「计入资产」。" : "将保留当前的资产统计设置。")
+        }
+        .sheet(item: $calculation) { detail in
+            NavigationStack {
+                ScrollView { Text(amountsHidden ? "••••" : detail.explanation).lineSpacing(8).padding() }
+                    .navigationTitle("汇率计算").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { Button("完成") { calculation = nil } }
+            }.presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showsInstallments) { InstallmentsView(initialAccountID: accountID) }
         .sheet(item: $action) { selected in
@@ -170,8 +179,15 @@ struct AccountDetailView: View {
                             HStack {
                                 Text(row.entry.category.isEmpty ? row.entry.kind.title : row.entry.category)
                                 Spacer()
-                                Text(display(row.change, code: account.currencyCode))
-                                    .monospacedDigit().foregroundStyle(theme.color(for: row.entry.kind))
+                                if let detail = LedgerTransferCalculation(row.entry, accountID: accountID, currency: account.currencyCode) {
+                                    Text((!amountsHidden && detail.accountChange > 0 ? "+" : "") + display(detail.accountChange, code: account.currencyCode)).monospacedDigit()
+                                    if !amountsHidden {
+                                        Button("汇率") { calculation = detail }.buttonStyle(.borderless).accessibilityLabel("查看汇率计算")
+                                    }
+                                } else {
+                                    Text(display(row.change, code: account.currencyCode))
+                                        .monospacedDigit().foregroundStyle(theme.color(for: row.entry.kind))
+                                }
                             }
                             Text(row.entry.date.formatted(.dateTime.month().day()) + " · 余额 " + display(row.balance, code: account.currencyCode))
                                 .font(.caption).foregroundStyle(theme.muted)
@@ -192,11 +208,15 @@ struct AccountDetailView: View {
     @ViewBuilder private func management(_ account: LedgerAccount, hasRows: Bool) -> some View {
         Section("账户管理") {
             if account.isArchived {
-                Button("恢复归档账户") {
-                    if account.includesInAssets == false { restoreDialog = true }
-                    else { restore(include: nil) }
-                }
+                Button("取消归档") { restoreDialog = true }
             } else {
+                if account.includesInAssets == false {
+                    Text("当前不计入资产。如需纳入统计，请手动开启「计入资产」。").font(.footnote).foregroundStyle(theme.muted)
+                }
+                Toggle("计入资产", isOn: Binding(get: { account.includesInAssets != false }, set: { included in
+                    guard canManage, self.account?.isArchived == false else { return }
+                    error = store.updateManagedAccountArchive(accountID, in: bookAtOpening, archived: false, includesInAssets: included)
+                }))
                 if account.kind != .loan {
                     Button("调整余额") { action = .adjust }
                     if account.openingRecordDeleted != true {
@@ -218,9 +238,9 @@ struct AccountDetailView: View {
         }
     }
 
-    private func restore(include: Bool?) {
+    private func restore() {
         guard canManage, account?.isArchived == true else { return }
-        error = store.updateManagedAccountArchive(accountID, in: bookAtOpening, archived: false, includesInAssets: include)
+        error = store.updateManagedAccountArchive(accountID, in: bookAtOpening, archived: false, includesInAssets: nil)
     }
 
     private func archive(exclude: Bool) {

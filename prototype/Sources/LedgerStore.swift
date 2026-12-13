@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 import Darwin
 
@@ -975,6 +976,11 @@ public enum LedgerScreenshotRowStatus {
                                   asOf cutoff: Date? = nil) -> Int64? {
         guard let document = assetDisplayDocument(),
               let account = assetDisplayAccount(id: accountID, options: options) else { return nil }
+        return assetDisplayBalance(account, document: document, asOf: cutoff)
+    }
+
+    private func assetDisplayBalance(_ account: LedgerAccount, document: LedgerDocument, asOf cutoff: Date?) -> Int64? {
+        let accountID = account.id
         let actual = assetDisplayActualBalance(account, in: document, asOf: cutoff)
         let plans = document.installmentPlans ?? []
         guard plans.contains(where: {
@@ -1027,13 +1033,23 @@ public enum LedgerScreenshotRowStatus {
     /// state remains explicit in assetDisplayAccounts. Hidden loan totals keep
     /// the earlier GX unavailable policy in their own consumer.
     public func assetDisplayTotals(options: LedgerAssetOwnerOptions,
-                            asOf cutoff: Date? = nil) -> (net: Int64, assets: Int64, liabilities: Int64)? {
-        guard assetDisplayDocument() != nil else { return nil }
-        let members = assetDisplayAccounts(options: options, includesArchived: true,
+                            asOf cutoff: Date? = nil, statisticsScope: LedgerSearchFilter? = nil) -> (net: Int64, assets: Int64, liabilities: Int64)? {
+        guard var document = assetDisplayDocument() else { return nil }
+        var members = assetDisplayAccounts(options: options, includesArchived: true,
                                           showsHidden: true).filter { $0.includesInAssets != false }
+        if let scope = statisticsScope {
+            let books = scope.scopedBookIDs(in: document)
+            members.removeAll { account in
+                (!scope.accountIDs.isEmpty && !scope.accountIDs.contains(account.id)) ||
+                    (account.bookID.map(books.contains) != true && account.visibleInAllBooks != true) || books.isEmpty
+            }
+            document.entries.removeAll { $0.bookID.map(books.contains) != true }
+            document.installmentPlans = document.installmentPlans?.filter { books.contains($0.bookID) }
+        }
         var net: Int64 = 0, assets: Int64 = 0, liabilities: Int64 = 0
         for account in members {
-            guard let value = assetDisplayBaseBalanceMinor(for: account.id, options: options, asOf: cutoff) else { return nil }
+            guard let native = assetDisplayBalance(account, document: document, asOf: cutoff),
+                  let value = LedgerAccountValuation.baseMinor(native, account: account) else { return nil }
             let sum = net.addingReportingOverflow(value)
             guard !sum.overflow else { return nil }; net = sum.partialValue
             if value > 0 {
@@ -1311,14 +1327,16 @@ public enum LedgerScreenshotRowStatus {
     public func sumCategoryBudgets(cycle: LedgerBudgetCycle, for date: Date, parentID: UUID? = nil, calendar: Calendar = .current) -> String? {
         let selected = categories.filter { $0.kind == .expense && !$0.isArchived && $0.parentID == parentID }
         var amount: Int64 = 0
+        var hasValue = false
         for category in selected {
             if isBudgetCategoryExcluded(category.id, cycle: cycle, for: date, calendar: calendar) { continue }
-            let value = categoryBudgetAmount(category.id, cycle: cycle, for: date, calendar: calendar) ?? 0
+            guard let value = categoryBudgetAmount(category.id, cycle: cycle, for: date, calendar: calendar) else { continue }
+            hasValue = true
             let (next, overflow) = amount.addingReportingOverflow(value)
             guard !overflow else { return "合计预算超出支持范围。" }
             amount = next
         }
-        return setBudget(amountText: Money.inputString(amount), cycle: cycle, for: date, categoryID: parentID, calendar: calendar)
+        return setBudget(amountText: hasValue || parentID == nil ? Money.inputString(amount) : "", cycle: cycle, for: date, categoryID: parentID, calendar: calendar)
     }
 
     public var savingsPlans: [LedgerSavingsPlan] { activeBook?.savingsPlans ?? [] }
@@ -2370,8 +2388,22 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
+    /// A book-qualified read-only row cannot authorize a write. Resolve it again after switching.
+    public func switchToPendingReimbursement(_ expected: LedgerEntry) -> ReimbursementSelection? {
+        let identity = LedgerSearchEntryIdentity(expected)
+        guard storageUsable, let target = expected.bookID,
+              books.contains(where: { $0.id == target && !$0.isArchived }),
+              identity.resolveUnique(in: storedDocument.entries) == expected,
+              expected.kind == .expense, expected.isReimbursable, !expected.isInstallmentOwned, !expected.isRecurringOwned,
+              [.pending, .partial].contains(expected.reimbursementStatus),
+              LedgerReimbursementDisplayOptions.remaining(expected, entries: storedDocument.entries) > 0,
+              openEntryBook(for: identity), activeBookID == target,
+              identity.resolveUnique(in: entries) == expected else { return nil }
+        return captureReimbursementSelection(expenseIDs: [expected.id], completed: false)
+    }
+
     public func captureReimbursementSelection(expenseIDs: Set<UUID>, completed: Bool) -> ReimbursementSelection? {
-        guard let bookID = activeBookID, !expenseIDs.isEmpty else { return nil }
+        guard storageUsable, activeBook?.isArchived == false, let bookID = activeBookID, !expenseIDs.isEmpty else { return nil }
         let sources = entries.filter { expenseIDs.contains($0.id) && $0.bookID == bookID && $0.kind == .expense && $0.isReimbursable }
         guard sources.allSatisfy({ !$0.isInstallmentOwned && !$0.isRecurringOwned }), sources.count == expenseIDs.count, sources.allSatisfy({
             completed ? $0.isSettledReimbursement : [.pending, .partial].contains($0.reimbursementStatus)
@@ -4084,7 +4116,7 @@ public enum LedgerScreenshotRowStatus {
                       }
                       return entry.accountID == nil && entry.categoryID == nil && entry.category == "账户互转" &&
                           entry.currencyCode == "CNY" &&
-                          (entry.fromAccountID != nil || entry.toAccountID != nil) &&
+                          entry.fromAccountID != entry.toAccountID &&
                           (entry.fromAccountID == nil || validAccount(entry.fromAccountID)) &&
                           (entry.toAccountID == nil || validAccount(entry.toAccountID))
                   }
@@ -4291,9 +4323,10 @@ public enum LedgerScreenshotRowStatus {
         if existing?.originalFeeMinor != nil { return "此外币手续费组合目前仅支持批量切回人民币后编辑。" }
         if existing?.originalDiscountMinor != nil { return "此外币优惠组合目前仅支持批量切回人民币后编辑。" }
         if let existing, existing.relatedLoanAccountID != nil, existing.kind != draft.kind { return "关联借贷的利息记录不能更改收支类型。" }
+        if draft.hasSameTransferAccount { return "转出与转入账户须不同。" }
         let effectiveCurrency = draft.currencyCode ?? existing?.currencyCode ?? book.currencyCode
         let allowsMicroRefundZero = existing?.crossCurrencyRefund?.roundedTargetMinor == 0 && draft.kind == .refund
-        let allowsRecordZero = ([.expense, .income, .transfer].contains(draft.kind) && !draft.isSplitPayment && effectiveCurrency == "CNY") || allowsMicroRefundZero
+        let allowsRecordZero = (draft.allowsOrdinaryZero && effectiveCurrency == "CNY" && existing?.retainedInstallmentContext == nil && existing?.relatedLoanAccountID == nil && existing?.isReimbursementAdjustment != true) || allowsMicroRefundZero
         guard let inputAmount = Money.parseMinorUnits(draft.amountText), inputAmount > 0 || (inputAmount == 0 && allowsRecordZero) else {
             return allowsRecordZero ? "请输入有效金额，最多输入两位小数。" : "金额必须大于 0，最多输入两位小数。"
         }
@@ -4710,7 +4743,56 @@ public enum LedgerScreenshotRowStatus {
         document.entries.append(contentsOf: remaining)
     }
 
-    func commitRecordDocument(_ document: LedgerDocument, bookID: UUID, backupLabel: String? = nil) throws {
+    // v44 has an explicit claim flag but no loan flag. Give newly synthesized
+    // loan categories a reproducible identity. Never infer ownership by name.
+    private static func loanCategory(bookID: UUID, name: String, kind: EntryKind) -> LedgerCategory {
+        let key = "ApolloCost.loan.category/\(bookID.uuidString)/\(kind.rawValue)/\(name)"
+        let digest = SHA256.hash(data: Data(key.utf8))
+        let id = digest.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+        return LedgerCategory(id: id, bookID: bookID, name: name, kind: kind)
+    }
+
+    func unusedSystemCategories(in document: LedgerDocument, bookID: UUID) -> Set<UUID> {
+        guard filterStorageUsable, templateStorageUsable else { return [] }
+        let candidates = document.categories.filter { category in
+            guard category.bookID == bookID, !category.isArchived, category.parentID == nil else { return false }
+            if category.isReimbursementSystemCategory == true { return true }
+            guard ["账户互转", "利息支出", "利息收入"].contains(category.name) else { return false }
+            return category == Self.loanCategory(bookID: bookID, name: category.name, kind: category.kind)
+        }
+        guard !candidates.isEmpty else { return [] }
+        var used = Set(document.categories.compactMap(\.parentID))
+        used.formUnion(savedFilters.compactMap(\.categoryID))
+        for book in document.books {
+            used.formUnion((book.categoryBudgets ?? []).map(\.categoryID))
+            for period in book.periodBudgets ?? [] {
+                used.formUnion(period.categories.map(\.categoryID))
+                used.formUnion(period.excludedCategoryIDs ?? [])
+            }
+        }
+        func collect(_ entry: LedgerEntry) {
+            if let id = entry.categoryID { used.insert(id) }
+            else { used.formUnion(candidates.filter { $0.name == entry.category }.map(\.id)) }
+            for line in entry.splitLines {
+                if let id = line.categoryID { used.insert(id) }
+                else { used.formUnion(candidates.filter { $0.name == line.category }.map(\.id)) }
+            }
+        }
+        document.entries.forEach(collect)
+        savedRecordTemplates.forEach { collect($0.entry) }
+        return Set(candidates.compactMap { category in
+            guard !used.contains(category.id), !planUsesCategory(category.id, in: document),
+                  document.categories.filter({ $0.id == category.id }).count == 1 else { return nil }
+            return category.id
+        })
+    }
+
+    func commitRecordDocument(_ candidate: LedgerDocument, bookID: UUID, backupLabel: String? = nil) throws {
+        var document = candidate
+        if candidate.entries.count <= storedDocument.entries.count {
+            let unused = unusedSystemCategories(in: candidate, bookID: bookID)
+            document.categories.removeAll { unused.contains($0.id) }
+        }
         try writeLedger(document, backupLabel: backupLabel)
         storedDocument = document
         books = document.books.sorted { $0.sortOrder < $1.sortOrder }
@@ -5136,7 +5218,7 @@ public enum LedgerScreenshotRowStatus {
         account.includesInAssets = includesInAssets ? nil : false;account.selectableForRecords = selectableForRecords ? nil : false
         account.loanDueDate = dueDate;account.customIconName = iconName
         let category = document.categories.first { $0.bookID == transactionBook && $0.kind == .transfer && $0.name == "账户互转" && !$0.isArchived }
-            ?? LedgerCategory(bookID: transactionBook, name: "账户互转", kind: .transfer)
+            ?? Self.loanCategory(bookID: transactionBook, name: "账户互转", kind: .transfer)
         var entry = origin ?? LedgerEntry(date: date, kind: .transfer, amountMinor: principal, category: category.name, note: note, bookID: transactionBook, categoryID: category.id)
         entry.date = date
         entry.amountMinor = principal
@@ -5190,7 +5272,7 @@ public enum LedgerScreenshotRowStatus {
             guard let funding = accounts.first(where: { $0.id == fundingAccountID && $0.kind != .loan && !$0.isArchived && $0.selectableForRecords != false && $0.currencyCode == "CNY" }), funding.bookID == activeBookID || funding.sharedAcrossBooks == true else { return "请选择本账本可用的收付款账户。" }
         }
         var document = storedDocument
-        let category = document.categories.first { $0.bookID == activeBookID && $0.kind == .transfer && !$0.isArchived } ?? LedgerCategory(bookID: activeBookID, name: "账户互转", kind: .transfer)
+        let category = document.categories.first { $0.bookID == activeBookID && $0.kind == .transfer && !$0.isArchived } ?? Self.loanCategory(bookID: activeBookID, name: "账户互转", kind: .transfer)
         let now = Date()
         var payment = LedgerEntry(date: date, kind: .transfer, amountMinor: principal, fromAccountID: debt ? fundingAccountID : accountID, toAccountID: debt ? accountID : fundingAccountID, category: debt ? "还款" : "收款", note: note, bookID: activeBookID, categoryID: category.id, createdAt: now, updatedAt: now)
         let paymentIndex = document.entries.endIndex
@@ -5198,7 +5280,7 @@ public enum LedgerScreenshotRowStatus {
         if !document.categories.contains(where: { $0.id == category.id }) { document.categories.append(category) }
         if interest > 0 {
             let title = debt ? "利息支出" : "利息收入", kind: EntryKind = debt ? .expense : .income
-            let interestCategory = document.categories.first { $0.bookID == activeBookID && $0.kind == kind && $0.name == title && !$0.isArchived } ?? LedgerCategory(bookID: activeBookID, name: title, kind: kind)
+            let interestCategory = document.categories.first { $0.bookID == activeBookID && $0.kind == kind && $0.name == title && !$0.isArchived } ?? Self.loanCategory(bookID: activeBookID, name: title, kind: kind)
             let precedingSecond = date.addingTimeInterval(-1)
             let interestDate = max(postingDay, precedingSecond)
             // At midnight both postings can serialize to the same timestamp. Preserve their display order with the tie-break timestamp.
@@ -5846,6 +5928,7 @@ public enum LedgerScreenshotRowStatus {
         document.categories.removeAll { $0.bookID == bookID && ids.contains($0.id) }
         guard let bookIndex = document.books.firstIndex(where: { $0.id == bookID }) else { return }
         document.books[bookIndex].categoryBudgets?.removeAll { ids.contains($0.categoryID) }
+        if document.books[bookIndex].categoryBudgets?.isEmpty == true { document.books[bookIndex].categoryBudgets = nil }
         if var periods = document.books[bookIndex].periodBudgets {
             for index in periods.indices {
                 periods[index].categories.removeAll { ids.contains($0.categoryID) }

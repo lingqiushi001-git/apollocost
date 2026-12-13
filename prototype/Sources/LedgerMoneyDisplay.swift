@@ -22,7 +22,7 @@ public struct LedgerMoneyDisplayOptions: Equatable, Sendable {
         let cents = magnitude % 100
         let fraction = (cents < 10 ? "0" : "") + String(cents)
         let rendered = formatCurrency(integer: String(magnitude / 100), fraction: fraction, negative: minor < 0, code: code)
-        return direction(directionRequested, amount: rendered)
+        return minor == 0 ? rendered : direction(directionRequested, amount: rendered)
     }
 
     public func aggregateAmount(_ minor: Decimal) -> String {
@@ -81,6 +81,7 @@ public struct LedgerMoneyDisplayOptions: Equatable, Sendable {
     /// Controls only an explicit, pre-existing transaction direction prefix.
     public func direction(_ requested: String, amount: String) -> String {
         guard showsDirectionSigns, ["+", "-", "−"].contains(requested),
+              amount.contains(where: { "123456789".contains($0) }),
               !amount.hasPrefix("-"), !amount.hasPrefix("−") else { return amount }
         return requested + amount
     }

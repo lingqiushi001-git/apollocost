@@ -4,7 +4,7 @@ domain: product/apollocost
 source_bot: antigravity
 type: index
 status: 待验收
-date: 2026-12-11
+date: 2026-12-13
 ---
 
 # ApolloCost v1.0 文档与验收总览
@@ -42,12 +42,15 @@ date: 2026-12-11
 ## 三、关键设计与交接文档
 
 - **产品蓝图**：[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)
+- **iOS 1.0 信息架构与交互重塑定案**：[IOS_1.0_IA_AND_UX_REDESIGN.md](./IOS_1.0_IA_AND_UX_REDESIGN.md)（L0 全局底栏与 L1 账本首页已于 2026-12-13 定案）
+- **核心业务规则、数据模型与商业化详设** [APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md](./APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md) 汇总组合付款迁移、短款报销分摊、导入去重、周期补记与会员分层方案，并列出 17 项规则的实施波次与验收条件。
+- **远期大版本规划与 Backlog 沉淀**：[APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md](./APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md)（共同记账/共享账本、投资记账与双向资金联动及待办收口）
 - **功能清单与分期规划**：[APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md](./APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md)
 - **阶段总结与交接**：
   - [SESSION_SUMMARY_20261207.md](./SESSION_SUMMARY_20261207.md)
   - [SESSION_SUMMARY_20261208.md](./SESSION_SUMMARY_20261208.md)
   - [SESSION_SUMMARY_20261208_HANDOFF.md](./SESSION_SUMMARY_20261208_HANDOFF.md)
-- **产品口径决策清单**：[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（P01–P02、R01–R15 待用户最终签收）
+- **产品口径决策清单**：[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（P01–P02、R01–R15 已于 2026-12-13 全部签收定稿）
 
 ---
 
@@ -56,3 +59,13 @@ date: 2026-12-11
 - **Core 单元测试**：`swift test --package-path prototype` / `xcodebuild test -scheme ApolloCostCore`
 - **本地存储与控制器冒烟**：[run-local-store-smoke.sh](../../ios-app/Verification/run-local-store-smoke.sh)
 - **核心专项回归脚本**：`prototype/scripts/` 下 `verify-*.sh`（含 `verify-grouped-claim-edit.sh`、`verify-batch-boundaries.sh` 等）
+
+---
+
+## 五、下一轮产品设计研究方向（已记录）
+
+结合已签收的 17 项规则定案（含 P02 商业化会员体系回归与定位/地图 Backlog、R06 组合付款子支出模型、R13 周期漏期自动补记），后续产品设计聚焦以下方向：
+
+1. **iOS 1.0 交互与信息架构深度重塑**：高频场景（3 秒速记、总览与日历、资产与信用卡、统计下钻、报销/退款/分期）体验体检与减法优化。
+2. **Mac 1.0 自主桌面产品设计**：告别原版复刻，打造「大屏复盘 + 批量导入 + 复杂对账」自主桌面界面与双端协同。
+3. **Phase 5 & Phase 6 前瞻设计**：CloudKit 冲突与周期自动补记防重交互、商业化会员体系与 `✦` AI 助手边界与人机确认流。

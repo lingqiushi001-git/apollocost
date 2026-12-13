@@ -296,8 +296,9 @@ struct CategoryStatsDetailView: View {
         let title = row.side == .record ? [parent?.name, category?.name ?? row.entry.category].compactMap { $0 }.joined(separator: " / ") : row.side.title
         let account = document.accounts.first { $0.id == row.accountID }?.name
         let book = document.books.first { $0.id == row.entry.bookID }?.name
-        let subtitle = [book, account].compactMap { $0 }.joined(separator: " · ")
-        let amount = (route.income ? "+" : "−") + row.displayAmount
+        let value = row.contribution(in: data?.category)
+        let subtitle = [value?.subtitle(), book, account].compactMap { $0 }.joined(separator: " · ")
+        let amount = value.map { LedgerMoneyDisplayOptions().amount($0.amount, directionRequested: route.income ? "+" : "-") } ?? "—"
 
         return Button {
             requested = row
@@ -318,6 +319,7 @@ struct CategoryStatsDetailView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(amount + "，" + subtitle)
         .accessibilityHint("查看账单详情")
     }
 

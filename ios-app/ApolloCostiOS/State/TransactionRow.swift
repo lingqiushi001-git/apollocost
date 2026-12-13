@@ -29,6 +29,10 @@ struct TransactionRow: Identifiable {
         case .record, .excess: entry.accountID
         }
     }
+    func contribution(in category: LedgerStatisticsCategory?) -> LedgerCategoryContribution? {
+        category?.contributions[LedgerSearchEntryIdentity(entry)]
+    }
+
     var displayAmount: String {
         switch side {
         case .fee: LedgerCurrency.displayEntryFee(entry)

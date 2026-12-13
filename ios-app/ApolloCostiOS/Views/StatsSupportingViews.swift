@@ -23,8 +23,10 @@ struct StatisticsFilterSheet: View {
                     }
                 } header: { Text("标签") }
                 Section("账本") {
-                    ForEach(document.books.filter { !$0.isArchived }.sorted { $0.sortOrder < $1.sortOrder }) { book in
-                        option(book.name, id: book.id, selection: $draft.bookIDs)
+                    Toggle("排除已归档账本", isOn: $draft.excludesArchivedBooks)
+                    ForEach(document.books.sorted { $0.sortOrder < $1.sortOrder }) { book in
+                        option(book.name + (book.isArchived ? "（已归档）" : ""), id: book.id, selection: $draft.bookIDs)
+                            .disabled(book.isArchived && draft.excludesArchivedBooks && !draft.bookIDs.contains(book.id))
                     }
                 }
                 Section("账户") {

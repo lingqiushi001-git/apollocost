@@ -83,7 +83,7 @@ struct RelatedTransactionSections: View {
                     }
                     if let excess = LedgerSearchEngine.refundIncomeAmount(entry, document: store.searchDocument) {
                         Button { selectedRow = .init(entry: entry, side: .excess, excess: excess) } label: {
-                            LabeledContent("退款收入", value: Money.display(excess))
+                            LabeledContent("退款收入", value: LedgerMoneyDisplayOptions().amount(excess, directionRequested: "+"))
                         }
                     }
                 }
