@@ -121,6 +121,10 @@ struct ReimbursementCenterView: View {
                         set: { error = store.setShowsReimbursementReceipts($0) }))
                     Toggle("待报销统计全部日期", isOn: Binding(get: { store.pendingReimbursementAllDates },
                         set: { error = store.setPendingReimbursementAllDates($0) }))
+                    Toggle("账本首页显示待报销", isOn: Binding(
+                        get: { store.recordPreferencesSnapshot.showsHomePendingReimbursement == true },
+                        set: { value in error = store.updateRecordPreferences { $0.showsHomePendingReimbursement = value } }
+                    ))
                 }.listRowBackground(theme.card)
             }
             .scrollContentBackground(.hidden).background(theme.background)

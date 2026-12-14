@@ -5,19 +5,36 @@ struct LedgerHomeView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @AppStorage(AssetPreferences.enabledKey) private var legacyAssetsEnabled = true
     @State private var sheet: HomeSheet?
     let onRecord: () -> Void
     @State private var detail: TransactionRow?
     @State private var batchSelection: Set<LedgerSearchEntryIdentity>?
     @State private var preferenceError: String?
     @State private var currency = "CNY"
+    @State private var selectedDay: Date?
+    @State private var refundSource: LedgerEntry?
+    @State private var swipeDeletion: SwipeDeletionConfirmation?
 
     private enum HomeSheet: String, Identifiable {
-        case books, search, csv, ocr, budget, installments, recurring, savings, templates, receipt
+        case books, search, ocr, budget, installments, recurring, share
         var id: Self { self }
     }
 
+    private struct SwipeDeletionConfirmation: Identifiable {
+        let id = UUID()
+        let entry: LedgerEntry
+        let selection: LedgerSearchBatchSelection
+        let refundCount: Int
+        let members: [LedgerEntry]
+    }
+
     private var store: LedgerStore { controller.store }
+    private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
+    private var assetsEnabled: Bool { preferences.assetsEnabled ?? legacyAssetsEnabled }
+    private var dockConfig: LedgerIOSDockConfiguration {
+        LedgerIOSDockConfiguration.resolve(values: preferences, assetsEnabled: assetsEnabled)
+    }
     private var period: DateInterval {
         store.periodRules.monthInterval(containing: controller.month) ?? DateInterval(start: controller.month, duration: 0)
     }
@@ -27,62 +44,239 @@ struct LedgerHomeView: View {
     }
 
     var body: some View {
-        let rows = TransactionRow.overview(in: period, store: store)
-        let selectable = BatchEditSupport.selectableIdentities(in: rows, activeBookID: store.activeBookID)
-        let days = groups(rows)
+        let monthRows = TransactionRow.overview(in: period, store: store)
+        let visibleRows = selectedDay.map { day in
+            monthRows.filter { Calendar.current.isDate($0.entry.accountingDate, inSameDayAs: day) }
+        } ?? monthRows
+        let selectable = BatchEditSupport.selectableIdentities(in: visibleRows, activeBookID: store.activeBookID)
+        let days = groups(visibleRows)
+        let showsCalendar = preferences.showsHomeCalendarHeatmap ?? true
+        let showsPending = preferences.showsHomePendingReimbursement == true && (preferences.reimbursementEnabled ?? true)
+
         VStack(spacing: 0) {
-            header(canBatchEdit: !selectable.isEmpty)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    LedgerDailyReminderBanner()
-                    summary
-                    PlanDueBanners { sheet = $0 == .installments ? .installments : .recurring }
-                    ReimbursementPendingMetric()
-                    actions
-                    if days.isEmpty {
-                        ContentUnavailableView("本月暂无流水", systemImage: "list.bullet.rectangle", description: Text("点「记一笔」录入第一笔收支。"))
-                            .padding(.vertical, 24)
-                    } else {
-                        ForEach(days, id: \.date) { day in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(day.date, format: .dateTime.month().day().weekday(.wide))
-                                    .font(.subheadline.weight(.semibold)).foregroundStyle(theme.muted)
-                                VStack(spacing: 0) {
-                                    PaymentRows(rows: day.rows, entries: store.entries, selection: $batchSelection,
-                                                selectable: selectable) { detail = $0 }
-                                }
-                                .padding(.horizontal, 12)
-                                .background(theme.card, in: RoundedRectangle(cornerRadius: 16))
-                                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(theme.hairline, lineWidth: 0.7) }
+            header
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 14) {
+                        LedgerDailyReminderBanner()
+                        summary
+                        if showsCalendar {
+                            HomeCalendarHeatmapView(selectedDay: $selectedDay, currencyCode: currency, formatMoney: display)
+                        }
+                        PlanDueBanners { sheet = $0 == .installments ? .installments : .recurring }
+                        if showsPending {
+                            ReimbursementPendingMetric().ledgerCard()
+                        }
+                        actions
+                    }
+                    .padding(.vertical, 4)
+                }
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+
+                if days.isEmpty {
+                    Section {
+                        if selectedDay != nil {
+                            ContentUnavailableView {
+                                Label("当天暂无流水", systemImage: "calendar")
+                            } description: {
+                                Text("点击「显示整月」或切换日历日期查看其他记录。")
+                            } actions: {
+                                Button("显示整月") { selectedDay = nil }
                             }
+                            .padding(.vertical, 16)
+                        } else {
+                            ContentUnavailableView("本月暂无流水", systemImage: "list.bullet.rectangle", description: Text("点「记一笔」录入第一笔收支。"))
+                                .padding(.vertical, 24)
                         }
                     }
-                }.padding(.horizontal, 16).padding(.vertical, 12)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                } else {
+                    ForEach(days, id: \.date) { day in
+                        Section {
+                            PaymentRows(
+                                rows: day.rows,
+                                entries: store.entries,
+                                selection: $batchSelection,
+                                selectable: selectable,
+                                onLongPressEnterBatch: { identity in
+                                    if batchSelection == nil, selectable.contains(identity) {
+                                        batchSelection = [identity]
+                                    }
+                                },
+                                open: { detail = $0 }
+                            ) { entry in
+                                swipeButtons(for: entry)
+                            }
+                            .listRowBackground(theme.card)
+                        } header: {
+                            dayHeader(day.date)
+                        }
+                    }
+                }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(theme.background)
         }
         .background(theme.background).foregroundStyle(theme.text)
         .modifier(BatchEditSupport(selection: $batchSelection, selectable: selectable))
+        .onChange(of: controller.month) { _, _ in selectedDay = nil }
+        .onChange(of: store.activeBookID) { _, _ in selectedDay = nil }
         .sheet(item: $sheet) { item in
             switch item {
             case .books: LedgerBookPicker()
             case .search: LedgerSearchView()
-            case .csv: ImportCenterView()
             case .ocr: ScreenshotOCRView()
             case .installments: InstallmentsView()
             case .recurring: RecurringView()
             case .budget: BudgetCenterView(date: controller.month)
-            case .savings: SavingsView()
-            case .templates: TemplatesView(management: false, onReturnHome: { sheet = nil })
-            case .receipt: ReceiptShareView(initialDate: controller.month)
+            case .share: LedgerShareHubView(initialPeriodDate: controller.month)
             }
         }
         .sheet(item: $detail) { TransactionDestination(row: $0) }
-        .alert("显示设置未保存", isPresented: Binding(get: { preferenceError != nil }, set: { if !$0 { preferenceError = nil } })) {
+        .sheet(item: $refundSource) { RefundSheet(source: $0) }
+        .confirmationDialog(
+            swipeDeletion?.entry.kind == .refund ? "撤销本笔退款？" : "删除这笔账单？",
+            isPresented: Binding(get: { swipeDeletion != nil }, set: { if !$0 { swipeDeletion = nil } }),
+            titleVisibility: .visible,
+            presenting: swipeDeletion
+        ) { confirmation in
+            if confirmation.entry.isSplitGroupMember {
+                Button("删除整组", role: .destructive) { executeSwipeDeletion(confirmation, entireGroup: true) }
+            }
+            Button(
+                confirmation.entry.isSplitGroupMember ? "仅删此笔"
+                : confirmation.entry.kind == .refund ? "撤销本笔退款" : "删除账单",
+                role: .destructive
+            ) {
+                executeSwipeDeletion(confirmation)
+            }
+            Button("取消", role: .cancel) {}
+        } message: { confirmation in
+            if let group = store.splitSummary(for: confirmation.entry) {
+                Text(group.summary + "。有退款或报销凭证的子单须先撤销凭证。")
+            } else if confirmation.entry.kind == .expense, confirmation.refundCount > 0 {
+                Text("关联的 \(confirmation.refundCount) 笔退款也将一并删除。")
+            } else {
+                Text("删除后无法恢复。")
+            }
+        }
+        .alert("操作提示", isPresented: Binding(get: { preferenceError != nil }, set: { if !$0 { preferenceError = nil } })) {
             Button("好") { preferenceError = nil }
         } message: { Text(preferenceError ?? "") }
     }
 
-    private func header(canBatchEdit: Bool) -> some View {
+    private func dayHeader(_ date: Date) -> some View {
+        let dayInterval = Calendar.current.dateInterval(of: .day, for: date)
+        let dayTotals = dayInterval.map { store.incomeExpenseStatistics(from: $0.start, to: $0.end) }
+        return HStack {
+            Text(date, format: .dateTime.month().day().weekday(.wide))
+            Spacer()
+            if let dayTotals, dayTotals.expense > 0 || dayTotals.income > 0 {
+                HStack(spacing: 8) {
+                    if dayTotals.expense > 0 {
+                        Text("支 " + display(dayTotals.expense))
+                    }
+                    if dayTotals.income > 0 {
+                        Text("收 " + display(dayTotals.income))
+                    }
+                }
+                .monospacedDigit()
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(theme.muted)
+        .textCase(nil)
+    }
+
+    @ViewBuilder
+    private func swipeButtons(for entry: LedgerEntry) -> some View {
+        if controller.canWrite(bookID: entry.bookID) {
+            if allowsStandardChanges(entry) {
+                Button(role: .destructive) {
+                    confirmSwipeDeletion(of: entry)
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+            }
+            if store.canRecordRefund(for: entry), preferences.refundsEnabled ?? true {
+                Button {
+                    refundSource = entry
+                } label: {
+                    Label("退款", systemImage: "arrowshape.turn.up.backward")
+                }
+                .tint(theme.transfer)
+            }
+            if store.canTogglePendingReimbursement(for: entry), preferences.reimbursementEnabled ?? true {
+                Button {
+                    let remaining = store.remainingReimbursementMinor(for: entry.id)
+                    preferenceError = store.setPendingReimbursement(!entry.isReimbursable, confirming: entry, expectedRemainingMinor: remaining)
+                } label: {
+                    Label(entry.isReimbursable ? "取消待报" : "标待报", systemImage: "doc.text")
+                }
+                .tint(theme.accent)
+            }
+        }
+    }
+
+    private func allowsStandardChanges(_ entry: LedgerEntry) -> Bool {
+        entry.kind != .balanceAdjustment && !entry.isInstallmentOwned && !entry.isRecurringOwned
+            && entry.claimSourceIDs.isEmpty && entry.reimbursementAdjustmentReceiptID == nil
+    }
+
+    private func confirmSwipeDeletion(of entry: LedgerEntry) {
+        let identity = LedgerSearchEntryIdentity(entry)
+        guard controller.canWrite(bookID: identity.bookID),
+              let snapshot = LedgerSearchBatchSelection(
+                identities: [identity],
+                activeBookID: store.activeBookID,
+                entries: store.entries,
+                includesRelated: true
+              ) else {
+            preferenceError = "账单或关联凭证已变化，请刷新后再试。"
+            return
+        }
+        let refundCount = store.entries.filter {
+            $0.kind == .refund && $0.sourceExpenseID == entry.id && $0.bookID == entry.bookID
+        }.count
+        swipeDeletion = SwipeDeletionConfirmation(
+            entry: entry,
+            selection: snapshot,
+            refundCount: refundCount,
+            members: store.splitMembers(of: entry)
+        )
+    }
+
+    private func executeSwipeDeletion(_ confirmation: SwipeDeletionConfirmation, entireGroup: Bool = false) {
+        let identity = LedgerSearchEntryIdentity(confirmation.entry)
+        guard controller.canWrite(bookID: identity.bookID),
+              confirmation.selection.writeIDs(
+                visibleSelection: [identity],
+                activeBookID: store.activeBookID,
+                entries: store.entries
+              ) == [identity.entryID] else {
+            preferenceError = "账单或关联凭证已变化，请重新核对后再删除。"
+            return
+        }
+        if confirmation.entry.isSplitGroupMember {
+            guard confirmation.members == store.splitMembers(of: confirmation.entry) else {
+                preferenceError = "组合付款已变化，请重新核对。"
+                return
+            }
+            preferenceError = store.deleteSplitPayment(confirming: confirmation.entry, entireGroup: entireGroup)
+            return
+        }
+        store.pendingDeleteID = identity.entryID
+        store.deletePendingEntry()
+        if store.entries.contains(where: { $0.id == identity.entryID && $0.bookID == identity.bookID }) {
+            preferenceError = store.storageMessage ?? "删除未完成。"
+        }
+    }
+
+    private var header: some View {
         ViewThatFits(in: .horizontal) {
             if !dynamicType.isAccessibilitySize {
                 HStack(spacing: 4) {
@@ -90,11 +284,11 @@ struct LedgerHomeView: View {
                     Spacer(minLength: 0)
                     monthNavigation
                     Spacer(minLength: 0)
-                    headerActions(canBatchEdit: canBatchEdit)
+                    headerActions
                 }
             }
             VStack(spacing: 2) {
-                HStack { bookButton; Spacer(); headerActions(canBatchEdit: canBatchEdit) }
+                HStack { bookButton; Spacer(); headerActions }
                 monthNavigation
             }
         }.buttonStyle(.plain).padding(.horizontal, 12)
@@ -128,34 +322,13 @@ struct LedgerHomeView: View {
         }
     }
 
-    private func headerActions(canBatchEdit: Bool) -> some View {
+    private var headerActions: some View {
         HStack(spacing: 0) {
             Button { sheet = .search } label: { headerIcon("magnifyingglass") }
                 .accessibilityLabel("搜索账单")
-            Menu {
-                Button {
-                    batchSelection = batchSelection == nil ? [] : nil
-                } label: {
-                    Label(batchSelection == nil ? "批量编辑" : "退出批量编辑", systemImage: "checklist")
-                }.disabled(batchSelection == nil && !canBatchEdit)
-                Section("显示设置") {
-                    Toggle("显示退款入账", isOn: preference(store.showsRefundReceipts, store.setShowsRefundReceipts))
-                    Toggle("显示报销入账", isOn: preference(store.showsReimbursementReceipts, store.setShowsReimbursementReceipts))
-                    Toggle("待报销统计全部日期", isOn: preference(store.pendingReimbursementAllDates, store.setPendingReimbursementAllDates))
-                }
-                Button { sheet = .csv } label: { Label("账单导入", systemImage: "square.and.arrow.down") }
-                Button { sheet = .ocr } label: { Label("截图 OCR", systemImage: "text.viewfinder") }
-                Section {
-                    Button { sheet = .savings } label: { Label("存钱计划", systemImage: "target") }
-                    Button { sheet = .templates } label: { Label("记账模板", systemImage: "rectangle.on.rectangle") }
-                    Button { sheet = .receipt } label: { Label("记账小票", systemImage: "receipt") }
-                }
-            } label: { headerIcon("ellipsis") }.accessibilityLabel("账本操作与显示设置")
+            Button { sheet = .share } label: { headerIcon("square.and.arrow.up") }
+                .accessibilityLabel("分享或导出账本")
         }
-    }
-
-    private func preference(_ value: Bool, _ write: @escaping (Bool) -> String?) -> Binding<Bool> {
-        Binding(get: { value }, set: { updated in preferenceError = write(updated) })
     }
 
     private func headerIcon(_ name: String) -> some View {
@@ -167,36 +340,105 @@ struct LedgerHomeView: View {
 
     private var summary: some View {
         let totals = store.incomeExpenseStatistics(from: period.start, to: period.end)
+        let netBalance = totals.income - totals.expense
+        let metric = LedgerHomeSummaryMetric(rawValue: preferences.homeSummaryPrimaryMetric ?? "") ?? .expense
+        let budgetEnabled = preferences.budgetEnabled ?? true
         let balance = store.budgetBalance(cycle: .month, for: controller.month)
         let ratio = balance.usageFraction(includingCarry: true)
+
+        let heroTitle: String
+        let heroMinor: Int64
+        let heroColor: Color
+        switch metric {
+        case .expense:
+            heroTitle = "本月支出"
+            heroMinor = totals.expense
+            heroColor = theme.expense
+        case .income:
+            heroTitle = "本月收入"
+            heroMinor = totals.income
+            heroColor = theme.income
+        case .balance:
+            heroTitle = "本月结余"
+            heroMinor = netBalance
+            heroColor = netBalance >= 0 ? theme.income : theme.expense
+        }
+
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("本月支出").font(.subheadline.weight(.semibold)).foregroundStyle(theme.muted)
+                Text(heroTitle).font(.subheadline.weight(.semibold)).foregroundStyle(theme.muted)
                 Spacer()
-                Button { sheet = .budget } label: {
-                    Text(balance.budget == nil ? "设置预算" : ratio.map { "已用 " + $0.formatted(.percent.precision(.fractionLength(2))) } ?? "月预算")
-                        .font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 6)
-                        .foregroundStyle(theme.accentText).background(theme.soft, in: Capsule())
-                }.buttonStyle(.plain)
+                if budgetEnabled, balance.budget != nil {
+                    Button { sheet = .budget } label: {
+                        Text(ratio.map { "已用 " + $0.formatted(.percent.precision(.fractionLength(2))) } ?? "月预算")
+                            .font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 6)
+                            .foregroundStyle(theme.accentText).background(theme.soft, in: Capsule())
+                    }.buttonStyle(.plain)
+                }
             }
-            Text(display(totals.expense)).ledgerHero(38).minimumScaleFactor(0.6).lineLimit(1)
-                .foregroundStyle(theme.expense)
-            Button { sheet = .budget } label: {
-                ProgressView(value: min(max(NSDecimalNumber(decimal: ratio ?? 0).doubleValue, 0), 1))
-                    .tint(theme.accent).frame(minHeight: 32).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("查看月预算进度")
+            Text(display(heroMinor)).ledgerHero(38).minimumScaleFactor(0.6).lineLimit(1)
+                .foregroundStyle(heroColor)
+                .monospacedDigit()
+
+            if budgetEnabled {
+                if balance.budget == nil {
+                    Button { sheet = .budget } label: {
+                        HStack(spacing: 6) {
+                            Text("设置月预算")
+                            Image(systemName: "chevron.right").font(.caption2)
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.accentText)
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("设置月预算")
+                } else {
+                    Button { sheet = .budget } label: {
+                        ProgressView(value: min(max(NSDecimalNumber(decimal: ratio ?? 0).doubleValue, 0), 1))
+                            .tint((balance.remaining ?? 0) < 0 ? theme.expense : theme.accent)
+                            .frame(minHeight: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("查看月预算进度")
+                }
+            }
+
             HStack {
-                Text("收入 ") + Text(display(totals.income)).foregroundColor(theme.income).bold()
+                secondaryMetricView(metric: metric, totals: totals, netBalance: netBalance)
                 Spacer()
-                Text("余预算 ") + Text(balance.budget == nil ? "未设置" : balance.remaining.map(display) ?? "—").bold()
-            }.font(.caption).monospacedDigit()
-        }.ledgerCard()
+                if budgetEnabled, let remaining = balance.remaining {
+                    Text(remaining < 0 ? "超支 " : "余预算 ") + Text(display(remaining).replacingOccurrences(of: "-", with: "")).bold()
+                } else if metric != .balance {
+                    Text("结余 ") + Text(display(netBalance)).bold()
+                }
+            }
+            .font(.caption)
+            .monospacedDigit()
+        }
+        .ledgerCard()
+    }
+
+    @ViewBuilder
+    private func secondaryMetricView(metric: LedgerHomeSummaryMetric, totals: (income: Int64, expense: Int64), netBalance: Int64) -> some View {
+        switch metric {
+        case .expense:
+            Text("收入 ") + Text(display(totals.income)).foregroundColor(theme.income).bold()
+        case .income:
+            Text("支出 ") + Text(display(totals.expense)).foregroundColor(theme.expense).bold()
+        case .balance:
+            HStack(spacing: 10) {
+                Text("收入 ") + Text(display(totals.income)).foregroundColor(theme.income).bold()
+                Text("支出 ") + Text(display(totals.expense)).foregroundColor(theme.expense).bold()
+            }
+        }
     }
 
     private var actions: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 7) {
-                if store.recordPreferencesSnapshot.recordEntryInNavigation != true {
+                if !dockConfig.showsRecordButtonInDock {
                     Button(action: onRecord) {
                         Label("记一笔", systemImage: "plus").font(.subheadline.bold())
                             .padding(.horizontal, 12).frame(minHeight: 44)
@@ -204,14 +446,10 @@ struct LedgerHomeView: View {
                             .contentShape(Capsule())
                     }
                     .accessibilityIdentifier("ledger.add")
-                    .contextMenu {
-                        if store.recordPreferencesSnapshot.templateShortcutsEnabled ?? true {
-                            Button("记账模板", systemImage: "rectangle.on.rectangle") { sheet = .templates }
-                        }
-                    }
                 }
-                Button("截图 OCR") { sheet = .ocr }.modifier(LedgerChip())
-                Button("账单导入") { sheet = .csv }.modifier(LedgerChip())
+                Button { sheet = .ocr } label: {
+                    Label("截图 OCR", systemImage: "text.viewfinder")
+                }.modifier(LedgerChip())
                 Menu {
                     ForEach(LedgerCurrency.codes, id: \.self) { code in
                         Button { currency = code } label: {

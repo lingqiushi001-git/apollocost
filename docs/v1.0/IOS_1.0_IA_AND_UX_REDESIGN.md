@@ -11,7 +11,7 @@ date: 2026-12-13
 
 > [!NOTE]
 > 本文档基于 **iPhone 18 Pro（iOS 27.2）** 原生客户端实屏逐页对照产生，用于沉淀 **iOS 1.0 高频路径体检与减法优化** 的正式拍板结论。
-> - **当前进度**：**全局原则、全局底栏（L0）与账本首页（L1）已于 2026-12-13 完成拍板定案**；3 秒速记、资产、统计与「我的」页待后续逐页对照补充。
+> - **当前进度**：**全局原则、全局底栏（L0）与账本首页（L1）已于 2026-12-13 完成拍板定案，并于 2026-12-14 完成第 1 站代码落地与本地编译/回归门禁验收**；第 2–5 站（3 秒速记、资产、统计与「我的」页）待逐页评审，真机/模拟器 UI 与 VoiceOver 交互点检待执行。
 > - **关联基线**：[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（17 项核心规则定案）、[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)、[DESIGN_SPEC.md](../../ios-prototype/DESIGN_SPEC.md)。
 
 ---
@@ -56,8 +56,30 @@ date: 2026-12-13
 
 | 站点 | 覆盖范围 | 关键议题预览 | 状态 |
 |---|---|---|---|
-| **第 1 站** | **全局底栏（L0）+ 账本首页（L1）** | 展示/配置分离、自定义底栏、日历、摘要卡、OCR/导入分流、分享升格、长按批量、左滑确认删除 | **已定案（2026-12-13）** |
+| **第 1 站** | **全局底栏（L0）+ 账本首页（L1）** | 展示/配置分离、自定义底栏、日历、摘要卡、OCR/导入分流、分享升格、长按批量、左滑确认删除 | **已落地代码（2026-12-14；待真机交互与 VoiceOver 点检）** |
 | **第 2 站** | **3 秒速记抽屉（L2–L3）** | 运算符统一、金额区与外币换算减噪、转账一键互换、R06 组合付款录入体验、选项条与二级抽屉提速 | 待逐页评审 |
 | **第 3 站** | **资产与账户详情（L1–L4）** | 净资产卡与分组信息密度、R04 账户明细汇率计算按钮、信用卡周期/分期/借贷入口收口 | 待逐页评审 |
 | **第 4 站** | **统计与专项闭环（L1–L4）** | 7 张统计卡默认布局、R11 单分类钻取净额+原价+已退展示、报销中心（含 R05/R06/R07）与退款流 | 待逐页评审 |
 | **第 5 站** | **「我的 / 设置」重构 + P02 商业化（L1–L3）** | 将 12 组 31 行重组为清晰工作台与个性化设置中心，承接全部配置项、商业化 Free/Pro 权益卡与定位/地图 Backlog | 待逐页评审 |
+
+---
+
+## 五、第 1 站代码落地与本地验证记录（2026-12-14）
+
+### 5.1 落地范围（Schema v45 保持不变）
+- **Core 层（`ApolloCostCore`）**：
+  - 新增 [LedgerIOSPreferences.swift](../../prototype/Sources/LedgerIOSPreferences.swift)（`LedgerIOSDockItem` / `LedgerIOSDockAssistantPlacement` / `LedgerIOSDockConfiguration` / `LedgerHomeSummaryMetric`）、[LedgerShareFormatter.swift](../../prototype/Sources/LedgerShareFormatter.swift)（周期与单条记录 Markdown 导出格式化）及 [IOSStation1IARedesignTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation1IARedesignTests.swift)；
+  - 扩展 [LedgerLocalPreferences.swift](../../prototype/Sources/LedgerLocalPreferences.swift)（新增 6 项向后兼容可选偏好字段与校验）、放宽 [LedgerCalendarCellDisplay.swift](../../prototype/Sources/LedgerCalendarCellDisplay.swift) 访问级别、为 [LedgerReceipt.swift](../../prototype/Sources/LedgerReceipt.swift) 增加周期 `receiptSummary(in:)`。
+- **iOS 1.0 视图层（`ApolloCostiOS`）**：
+  - **L0 底栏**（[ApolloCostiOSApp.swift](../../ios-app/ApolloCostiOS/App/ApolloCostiOSApp.swift)、[PersonalizationSettingsView.swift](../../ios-app/ApolloCostiOS/Views/PersonalizationSettingsView.swift)）：默认展示 `账本 / 统计 / 资产 / 我的` 4 模块，通过「我的 → 个性化设置 → 自定义底部导航栏」支持模块显隐（账本/我的必显）、拖拽排序、超过 5 项自动收纳「更多」、以及 `✦` AI 助手开关与左浮/右浮/内嵌位置选择。
+  - **L1 账本首页**（[LedgerHomeView.swift](../../ios-app/ApolloCostiOS/Views/LedgerHomeView.swift)、[HomeCalendarHeatmapView.swift](../../ios-app/ApolloCostiOS/Views/HomeCalendarHeatmapView.swift)、[LedgerShareHubView.swift](../../ios-app/ApolloCostiOS/Views/LedgerShareHubView.swift)、[BatchEditSupport.swift](../../ios-app/ApolloCostiOS/Views/BatchEditSupport.swift)、[TransactionProjection.swift](../../ios-app/ApolloCostiOS/Views/TransactionProjection.swift)）：
+    - 顶栏减法（移除 `…` 菜单及 3 个显示开关、独立批量入口、导入/存钱/模板入口），保留搜索与一级分享按钮；
+    - 摘要卡支持「本月支出 / 本月收入 / 本月结余」主指标切换与预算三态展示（关闭隐藏 / 开启未设仅显示引导 / 已设显示进度条）；
+    - 新增月历热力图卡片（支持点击按日筛选下方流水）；待报销模块默认隐藏并可由设置开启；
+    - 高频区仅留「记一笔」（若未固定到底栏）、「截图 OCR」与币种切换；
+    - 原生 `List` 分组流水支持长按进入批量编辑（含 VoiceOver 辅助动作）与左滑快捷操作（退款 / 标待报 / 必须弹出二次确认对话框的删除）；
+    - 升格多形态分享中心（周期账本 / 单条记录 × 记账小票 / Markdown / 范围 3 表 Excel / 保存相册图片），并联动 [LedgerSearchView.swift](../../ios-app/ApolloCostiOS/Views/LedgerSearchView.swift) 账单详情页。
+
+### 5.2 本机验证实测与未做边界
+- **已通过本地门禁**：Core 单元测试 **151/151**（XCTest `13/13` + Swift Testing `138/138`，16 Suites）、`run-core-regression.sh` **5/5**、`verify-preference-migration.sh` **32/32**、`verify-complete-local-backup.sh` **57/57**、`run-local-store-smoke.sh` **7/7**、Mac `build.sh`（产出 `ApolloCost.app`）、iOS 17 模拟器全源码 typecheck（`IOS_TYPECHECK_PASS`）。
+- **明确未做**：真机 / iOS 模拟器实际点击交互、热力日历视觉走查、相册写入实机权限弹窗及 VoiceOver 朗读点检；第 2–5 站逐页评审。

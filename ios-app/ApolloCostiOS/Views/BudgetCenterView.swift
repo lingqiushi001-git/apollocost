@@ -175,6 +175,11 @@ struct BudgetCenterView: View {
 
     private var settingsMenu: some View {
         Menu {
+            Toggle("开启预算功能", isOn: Binding(
+                get: { store.recordPreferencesSnapshot.budgetEnabled ?? true },
+                set: { enabled in error = store.updateRecordPreferences { $0.budgetEnabled = enabled } }
+            ))
+            Divider()
             Button("设置总预算") { sheet = .amount(nil) }.disabled(!canWrite)
             Button("合计一级分类预算") { error = write { store.sumCategoryBudgets(cycle: cycle, for: date) } }
                 .disabled(!canWrite)

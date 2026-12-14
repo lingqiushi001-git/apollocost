@@ -1,11 +1,13 @@
 @_spi(RecordEditing) import ApolloCostCore
 import SwiftUI
+import UIKit
 
 struct BatchSelectableRow: View {
     @Binding var selection: Set<LedgerSearchEntryIdentity>?
     let row: TransactionRow
     let selectable: Set<LedgerSearchEntryIdentity>
     var showDate = false
+    var onLongPressEnterBatch: (() -> Void)? = nil
     let open: () -> Void
 
     private var identity: LedgerSearchEntryIdentity { .init(row.entry) }
@@ -13,7 +15,7 @@ struct BatchSelectableRow: View {
     private var isSelected: Bool { canSelect && selection?.contains(identity) == true }
 
     var body: some View {
-        Button {
+        let base = Button {
             if let selected = selection {
                 guard canSelect else { return }
                 selection = isSelected ? selected.subtracting([identity]) : selected.union([identity])
@@ -33,6 +35,19 @@ struct BatchSelectableRow: View {
         .buttonStyle(.plain)
         .disabled(selection != nil && !canSelect)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+        if selection == nil, canSelect, let onLongPressEnterBatch {
+            base
+                .onLongPressGesture(minimumDuration: 0.45) {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    onLongPressEnterBatch()
+                }
+                .accessibilityAction(named: "批量编辑") {
+                    onLongPressEnterBatch()
+                }
+        } else {
+            base
+        }
     }
 }
 

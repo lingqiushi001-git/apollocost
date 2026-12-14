@@ -36,12 +36,85 @@ final class AppLedgerController: ObservableObject {
         cleanupStaleRestoredCopies()
     }
 
-    func exportExcelWorkbook() throws -> URL {
+    func exportExcelWorkbook(bookID: UUID? = nil, interval: DateInterval? = nil, entryID: UUID? = nil) throws -> URL {
         let destination = try temporaryDirectory(named: "ApolloCostExports")
             .appendingPathComponent("ApolloCost-Excel-\(UUID().uuidString).xlsx")
-        let document = try withLedgerSnapshot { $0 }
+        let document = try withLedgerSnapshot { snapshot in
+            Self.scopedDocumentForExport(snapshot, bookID: bookID, interval: interval, entryID: entryID)
+        }
         try LedgerExcelExporter.write(document, to: destination)
         return destination
+    }
+
+    private static func scopedDocumentForExport(
+        _ snapshot: LedgerDocument,
+        bookID: UUID?,
+        interval: DateInterval?,
+        entryID: UUID?
+    ) -> LedgerDocument {
+        guard bookID != nil || interval != nil || entryID != nil else { return snapshot }
+
+        var filteredEntries: [LedgerEntry]
+        if let entryID {
+            let candidates = snapshot.entries.filter {
+                $0.id == entryID && (bookID == nil || $0.bookID == bookID)
+            }
+            if let target = candidates.first {
+                var relatedIDs: Set<UUID> = [target.id]
+                if let groupID = target.splitGroupID {
+                    for member in snapshot.entries where member.splitGroupID == groupID && member.bookID == target.bookID {
+                        relatedIDs.insert(member.id)
+                    }
+                }
+                if let sourceID = target.sourceExpenseID {
+                    relatedIDs.insert(sourceID)
+                }
+                relatedIDs.formUnion(target.claimSourceIDs)
+                if let adjReceiptID = target.reimbursementAdjustmentReceiptID {
+                    relatedIDs.insert(adjReceiptID)
+                }
+                for entry in snapshot.entries where entry.bookID == target.bookID {
+                    if let sourceID = entry.sourceExpenseID, relatedIDs.contains(sourceID) {
+                        relatedIDs.insert(entry.id)
+                    } else if !entry.claimSourceIDs.isEmpty && !entry.claimSourceIDs.isDisjoint(with: relatedIDs) {
+                        relatedIDs.insert(entry.id)
+                    } else if let adjID = entry.reimbursementAdjustmentReceiptID, relatedIDs.contains(adjID) {
+                        relatedIDs.insert(entry.id)
+                    }
+                }
+                filteredEntries = snapshot.entries.filter { $0.bookID == target.bookID && relatedIDs.contains($0.id) }
+            } else {
+                filteredEntries = []
+            }
+        } else {
+            filteredEntries = snapshot.entries.filter { entry in
+                if let bookID, entry.bookID != bookID { return false }
+                if let interval {
+                    let day = entry.accountingDate
+                    return day >= interval.start && day < interval.end
+                }
+                return true
+            }
+        }
+
+        var usedBookIDs = Set(filteredEntries.compactMap(\.bookID))
+        if let bookID { usedBookIDs.insert(bookID) }
+        var usedAccountIDs = Set<UUID>()
+        for entry in filteredEntries {
+            usedAccountIDs.formUnion(entry.referencedAccountIDs)
+        }
+
+        var scoped = snapshot
+        scoped.entries = filteredEntries
+        scoped.books = usedBookIDs.isEmpty ? snapshot.books : snapshot.books.filter { usedBookIDs.contains($0.id) }
+        if entryID != nil {
+            scoped.accounts = snapshot.accounts.filter { usedAccountIDs.contains($0.id) }
+        } else {
+            scoped.accounts = snapshot.accounts.filter { account in
+                usedAccountIDs.contains(account.id) || (bookID == nil || account.bookID == bookID)
+            }
+        }
+        return scoped
     }
 
     func exportBackupPackage() throws -> URL {

@@ -115,49 +115,108 @@ private struct TransactionComponentDetail: View {
 }
 
 /// Selection always refers to a leaf, including when its card is collapsed.
-struct PaymentRows: View {
+struct PaymentRows<SwipeContent: View>: View {
     @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.ledgerTheme) private var theme
     let rows: [TransactionRow]
     let entries: [LedgerEntry]
     @Binding var selection: Set<LedgerSearchEntryIdentity>?
     let selectable: Set<LedgerSearchEntryIdentity>
     var search = false
+    var onLongPressEnterBatch: ((LedgerSearchEntryIdentity) -> Void)? = nil
     let open: (TransactionRow) -> Void
+    @ViewBuilder let swipeActions: (LedgerEntry) -> SwipeContent
+    @State private var expandedSplitGroups: Set<UUID> = []
 
     var body: some View {
         let groups = LedgerSplitGroup.projections(matching: rows.map(\.entry), in: search ? entries : controller.store.overviewEntries)
         ForEach(rows) { row in
             if let id = row.entry.splitGroupID, let group = groups[id] {
                 if row.entry.id == group.members.first?.id {
-                    DisclosureGroup {
+                    let isExpanded = expandedSplitGroups.contains(id)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            if !expandedSplitGroups.insert(id).inserted {
+                                expandedSplitGroups.remove(id)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(row.entry.category + " · " + (search ? group.hitLabel : "组合付款 \(group.members.count) 户"))
+                                    .font(.subheadline.bold())
+                                Text(group.summary).font(.caption).monospacedDigit().foregroundStyle(theme.muted)
+                            }
+                            Spacer()
+                            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.muted)
+                        }
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(isExpanded ? "收起组合付款明细" : "展开组合付款明细")
+
+                    if isExpanded {
                         ForEach(group.members) { member in
                             VStack(alignment: .leading, spacing: 0) {
                                 leaf(.init(entry: member))
                                 Text(controller.store.splitLineDescription(member))
-                                    .font(.caption2).foregroundStyle(.secondary).padding(.bottom, 6)
+                                    .font(.caption2).foregroundStyle(.secondary).padding(.bottom, 6).padding(.leading, 48)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                if selection == nil {
+                                    swipeActions(member)
+                                }
                             }
                         }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(row.entry.category + " · " + (search ? group.hitLabel : "组合付款 \(group.members.count) 户"))
-                                .font(.subheadline.bold())
-                            Text(group.summary).font(.caption).monospacedDigit()
-                        }.padding(.vertical, 12)
                     }
-                    if !search { Divider() }
                 }
             } else {
                 leaf(row)
-                if !search && row.id != rows.last?.id { Divider().padding(.leading, 48) }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if selection == nil && row.side == .record {
+                            swipeActions(row.entry)
+                        }
+                    }
             }
         }
     }
 
     @ViewBuilder private func leaf(_ row: TransactionRow) -> some View {
-        BatchSelectableRow(selection: $selection, row: row, selectable: selectable, showDate: search) { open(row) }
+        let identity = LedgerSearchEntryIdentity(row.entry)
+        BatchSelectableRow(
+            selection: $selection,
+            row: row,
+            selectable: selectable,
+            showDate: search,
+            onLongPressEnterBatch: onLongPressEnterBatch.map { handler in { handler(identity) } }
+        ) { open(row) }
         if search, row.entry.bookID != controller.store.activeBookID,
            let name = controller.store.books.first(where: { $0.id == row.entry.bookID })?.name {
             Text(name).font(.caption2).foregroundStyle(.secondary).padding(.leading, 48)
         }
+    }
+}
+
+extension PaymentRows where SwipeContent == EmptyView {
+    init(
+        rows: [TransactionRow],
+        entries: [LedgerEntry],
+        selection: Binding<Set<LedgerSearchEntryIdentity>?>,
+        selectable: Set<LedgerSearchEntryIdentity>,
+        search: Bool = false,
+        onLongPressEnterBatch: ((LedgerSearchEntryIdentity) -> Void)? = nil,
+        open: @escaping (TransactionRow) -> Void
+    ) {
+        self.rows = rows
+        self.entries = entries
+        self._selection = selection
+        self.selectable = selectable
+        self.search = search
+        self.onLongPressEnterBatch = onLongPressEnterBatch
+        self.open = open
+        self.swipeActions = { _ in EmptyView() }
     }
 }

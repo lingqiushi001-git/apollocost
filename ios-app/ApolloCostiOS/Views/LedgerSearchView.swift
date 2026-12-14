@@ -715,6 +715,7 @@ struct LedgerBillDetail: View {
     @State private var deletion: DeletionConfirmation?
     @State private var error: String?
     @State private var preview: PreviewAttachment?
+    @State private var showShareHub = false
 
     private struct PreviewAttachment: Identifiable { let id: String }
     private struct DeletionConfirmation {
@@ -861,12 +862,20 @@ struct LedgerBillDetail: View {
             .navigationTitle("账单详情").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) {
-                    if let entry, controller.store.canEditInstallmentOwnerMetadata(for: entry) {
-                        Button("账单属性") { installmentEditor = entry }
-                    } else if let entry, entry.kind != .balanceAdjustment, entry.kind != .refund, allowsStandardChanges(entry) {
-                        Button(entry.isSplitGroupMember ? "编辑整组" : "编辑") {
-                            editor = LedgerRecordPresentation(draft: controller.store.makeDraft(kind: entry.kind, editing: entryID))
+                if let entry {
+                    ToolbarItem(placement: .primaryAction) {
+                        HStack(spacing: 12) {
+                            Button { showShareHub = true } label: {
+                                Image(systemName: "square.and.arrow.up")
+                            }
+                            .accessibilityLabel("分享或导出账单")
+                            if controller.store.canEditInstallmentOwnerMetadata(for: entry) {
+                                Button("账单属性") { installmentEditor = entry }
+                            } else if entry.kind != .balanceAdjustment, entry.kind != .refund, allowsStandardChanges(entry) {
+                                Button(entry.isSplitGroupMember ? "编辑整组" : "编辑") {
+                                    editor = LedgerRecordPresentation(draft: controller.store.makeDraft(kind: entry.kind, editing: entryID))
+                                }
+                            }
                         }
                     }
                 }
@@ -892,6 +901,11 @@ struct LedgerBillDetail: View {
         .fullScreenCover(item: $editor) { QuickRecordSheet(presentation: $0) }
         .sheet(item: $installmentEditor) { InstallmentBillMetadataSheet(entry: $0) }
         .sheet(item: $templateEntry) { SaveAsTemplateSheet(entry: $0) }
+        .sheet(isPresented: $showShareHub) {
+            if let entry {
+                LedgerShareHubView(entry: entry)
+            }
+        }
         .sheet(item: $preview) { item in
             NavigationStack {
                 LedgerPhotoPreview(storage: controller.store.imageStorage, selection: .existing(item.id))
