@@ -103,6 +103,7 @@ let package = Package(
                 "LedgerRecurringSyncMerge.swift",
                 "LedgerRefundConversion.swift",
                 "LedgerReimbursementAllocation.swift",
+                "LedgerReimbursementSyncMerge.swift",
                 "LedgerSplitGroup.swift",
                 "LedgerSplitGroupSyncMerge.swift",
                 "LedgerReimbursementDisplay.swift",
