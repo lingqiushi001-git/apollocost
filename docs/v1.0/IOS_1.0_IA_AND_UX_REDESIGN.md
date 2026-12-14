@@ -11,7 +11,7 @@ date: 2026-12-14
 
 > [!NOTE]
 > 本文档基于 **iPhone 18 Pro（iOS 27.2）** 原生客户端实屏逐页对照产生，用于沉淀 **iOS 1.0 高频路径体检与减法优化** 的正式拍板结论。
-> - **当前进度**：**第 1 站（L0 全局底栏 + L1 账本首页）已于 2026-12-14 完成代码落地与本地编译/回归门禁验收**；**第 2 站（3 秒速记抽屉 L2–L3）已于 2026-12-14 完成逐项拍板定案（待下一对话编码落地）**；第 3–5 站（资产、统计与「我的」页）待逐页评审，真机/模拟器 UI 与 VoiceOver 交互点检待执行。
+> - **当前进度**：**第 1 站（L0 全局底栏 + L1 账本首页）已于 2026-12-14 完成代码落地与本地编译/回归门禁验收**；**第 2 站（3 秒速记抽屉 L2–L3）已于 2026-12-15 完成代码落地与本地编译/回归门禁验收**；第 3–5 站（资产、统计与「我的」页）待逐页评审，真机/模拟器 UI 与 VoiceOver 交互点检待执行。
 > - **关联基线**：[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（17 项核心规则定案）、[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)、[DESIGN_SPEC.md](../../ios-prototype/DESIGN_SPEC.md)。
 
 ---
@@ -57,7 +57,7 @@ date: 2026-12-14
 | 站点 | 覆盖范围 | 关键议题预览 | 状态 |
 |---|---|---|---|
 | **第 1 站** | **全局底栏（L0）+ 账本首页（L1）** | 展示/配置分离、自定义底栏、日历、摘要卡、OCR/导入分流、分享升格、长按批量、左滑确认删除 | **已落地代码（2026-12-14；待真机交互与 VoiceOver 点检）** |
-| **第 2 站** | **3 秒速记抽屉（L2–L3）** | 运算符统一、金额区与外币换算减噪、转账一键互换、R06 组合付款录入体验、选项条与二级抽屉提速 | **已定案（2026-12-14；待代码落地）** |
+| **第 2 站** | **3 秒速记抽屉（L2–L3）** | 运算符统一、金额区与外币换算减噪、转账一键互换、R06 组合付款录入体验、选项条与二级抽屉提速 | **已落地代码（2026-12-15；待真机交互与 VoiceOver 点检）** |
 | **第 3 站** | **资产与账户详情（L1–L4）** | 净资产卡与分组信息密度、R04 账户明细汇率计算按钮、信用卡周期/分期/借贷入口收口 | 待逐页评审 |
 | **第 4 站** | **统计与专项闭环（L1–L4）** | 7 张统计卡默认布局、R11 单分类钻取净额+原价+已退展示、报销中心（含 R05/R06/R07）与退款流 | 待逐页评审 |
 | **第 5 站** | **「我的 / 设置」重构 + P02 商业化（L1–L3）** | 将 12 组 31 行重组为清晰工作台与个性化设置中心，承接全部配置项、商业化 Free/Pro 权益卡与定位/地图 Backlog | 待逐页评审 |
@@ -99,3 +99,17 @@ date: 2026-12-14
 | **4** | **R06 组合付款 1 跳直达 + 自动配平** | 1. 在选项条「账户」菜单底部直增「组合付款（多账户）…」（CNY 支出 1 跳直达）；<br>2. 进入前自动结算键盘待算算式带入总支出；<br>3. 顶部常驻实时配平状态条（总支出 / 已分 / 待分 / 已配平 / 超出）；<br>4. 每行提供「填余款」一键按钮，并支持总支出为空时自动按分摊合计回填；<br>5. 优惠框默认折叠为 `+ 优惠` 胶囊（严格遵守 R06 全组至多一行优惠）。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift)、[SpecialPaymentOptions.swift](../../ios-app/ApolloCostiOS/Views/SpecialPaymentOptions.swift) |
 | **5** | **选项条直切 + 半高抽屉提速** | • **待报销**：选项条点击直接原地开关（1 步完成）；<br>• **账单标记**：改为选项条轻量 `Menu`（直接勾选不计收支 / 不计预算）；<br>• **图片附件**：无图时点击芯片直接拉起系统 `PhotosPicker`（1 步选图），有图时显示角标并点开半高管理抽屉；<br>• **标签 / 优惠 / 手续费 / 全量选项**：改为 `.presentationDetents([.medium])` 半高抽屉（标签改为流式多选胶囊网格）。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift) |
 | **6（6A）** | **二级分类默认原地展开** | iOS 端默认使用原地展开二级胶囊条（点带子分类的一级图标直接在其下方展开二级分类胶囊，1 次点击少弹 1 层窗；若用户在「我的 → 个性化设置」显式切回「弹窗样式」则尊重设置，不影响 Mac 端旧默认）。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift)、[PersonalizationSettingsView.swift](../../ios-app/ApolloCostiOS/Views/PersonalizationSettingsView.swift) |
+
+### 6.1 第 2 站代码落地范围（Schema v45 保持不变）
+- **Core 层（`ApolloCostCore`）**：
+  - 扩展 [LedgerLocalPreferences.swift](../../prototype/Sources/LedgerLocalPreferences.swift)（新增可选字段 `iosInlineCategories: Bool? = nil`，保持原有 `inlineCategories = false` 以维持 Mac 默认与历史迁移兼容）；
+  - 扩展 [LedgerIOSPreferences.swift](../../prototype/Sources/LedgerIOSPreferences.swift)（新增 `LedgerIOSTransferPreview`、`LedgerIOSSplitBalanceSummary` 与 `LedgerIOSQuickRecordPolicy`：iOS 二级分类默认原地展开、顶栏外币胶囊按需显隐、跨币转账预览及组合付款配平/余款计算）；
+  - 新增单元测试 [IOSStation2QuickRecordTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation2QuickRecordTests.swift)（覆盖 6A 默认口径与 v3 备份回环、2B 外币显隐、R06 配平与余款自动回填、跨币转账预览与待算算式结算）。
+- **iOS 1.0 视图与设置层（`ApolloCostiOS`）**：
+  - [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift)：落实 1A 键盘上沿紧凑 `× ÷` 微条（受 `showsMultiply` 控制）、待算算式副行实时预演与主按钮动态 `=` 态；2B CNY 零噪音、顶栏币种胶囊按需显隐与点击外币换算行弹出半高汇率编辑抽屉（`QuickRecordRateSheet`）；3 双账户转账卡片 + 居中圆形 `⇅` 一键互换与跨币预览；4 选项条账户菜单直达组合付款（先结算待算算式）；5 待报销直切、账单标记轻量 `Menu`、无图点击直拉 `PhotosPicker`、`.medium` 半高抽屉与流式多选标签网格（`LedgerFlowLayout`）；6A 二级分类默认原地展开。
+  - [SpecialPaymentOptions.swift](../../ios-app/ApolloCostiOS/Views/SpecialPaymentOptions.swift)：升级 `SplitPaymentEditor`，新增顶部常驻实时配平状态条（总支出 / 已分 / 待分 / 已配平 / 超出 / 自动回填）、每行「填余款」按钮、总支出留空按分摊合计自动回填，以及默认折叠为 `+ 优惠` 胶囊的 R06 单行优惠入口。
+  - [CurrencySettingsView.swift](../../ios-app/ApolloCostiOS/Views/CurrencySettingsView.swift) 与 [PersonalizationSettingsView.swift](../../ios-app/ApolloCostiOS/Views/PersonalizationSettingsView.swift)：补充「货币与汇率」外币启用开关（写入 `enabledCurrencyCodes`）与「个性化设置 → 分类选择样式」对 `iosInlineCategories` 的读取/写回。
+
+### 6.2 本机验证实测与未做边界（2026-12-15）
+- **已通过本地门禁**：Core 单元测试 **156/156**（XCTest `13/13` + Swift Testing `143/143`，17 Suites）、`run-core-regression.sh` **5/5**、`verify-preference-migration.sh` **32/32**、`verify-complete-local-backup.sh` **57/57**、`run-local-store-smoke.sh` **7/7**、Mac `build.sh`（产出并签名 `ApolloCost.app`）、iOS 17 模拟器全源码 typecheck（`IOS_TYPECHECK_PASS`，0 错误、0 警告）。
+- **明确未做**：真机 / iOS 模拟器实际点击交互、`PhotosPicker` 实机选图与 VoiceOver 朗读点检；第 3–5 站逐页评审。

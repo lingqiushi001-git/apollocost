@@ -6,10 +6,15 @@ struct CurrencySettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
     @State private var editor: RateEditor?
+    @State private var error: String?
 
     private struct RateEditor: Identifiable {
         let id: String
         let value: String
+    }
+
+    private var enabledForeignCodes: Set<String> {
+        Set(LedgerIOSQuickRecordPolicy.enabledForeignCurrencies(in: controller.store.recordPreferencesSnapshot))
     }
 
     var body: some View {
@@ -18,27 +23,70 @@ struct CurrencySettingsView: View {
                 Section {
                     ForEach(LedgerCurrency.codes, id: \.self) { code in
                         let rate = controller.rate(code)
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("\(LedgerCurrency.name(code)) · \(code)").font(.subheadline.bold())
-                                Text(code == "CNY" ? "记账本位币" : controller.store.customRate(for: code) == nil ? "本账本离线参考" : "本地自定义汇率")
-                                    .font(.caption).foregroundStyle(theme.muted)
+                        HStack(spacing: 12) {
+                            Group {
+                                if code == "CNY" {
+                                    currencyInfoRow(code: code, rate: rate)
+                                } else {
+                                    Button {
+                                        editor = RateEditor(id: code, value: rate)
+                                    } label: {
+                                        currencyInfoRow(code: code, rate: rate)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
-                            Spacer()
-                            Text(rate.isEmpty ? "待设置" : rate).monospacedDigit()
-                            if code != "CNY" { Image(systemName: "chevron.right").font(.caption2) }
-                        }.contentShape(Rectangle()).accessibilityAddTraits(code == "CNY" ? [] : .isButton)
-                            .onTapGesture { if code != "CNY" { editor = RateEditor(id: code, value: rate) } }
+                            if code != "CNY" {
+                                Toggle("启用\(LedgerCurrency.name(code))记账", isOn: foreignBinding(for: code))
+                                    .labelsHidden()
+                            }
+                        }
                     }.listRowBackground(theme.card)
                 } header: {
                     Text("1 单位原币折合人民币")
                 } footer: {
-                    Text("自定义汇率优先用于新账单。已保存的账单保留成交汇率，外币账户按开户时的估值汇率折算。")
+                    Text("启用任意外币后，记账页顶栏将显示币种切换胶囊。点击汇率可自定义当前账本汇率，已保存账单保留成交汇率。")
                 }
             }.scrollContentBackground(.hidden).background(theme.background)
                 .navigationTitle("汇率管理").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+                .ledgerSettingsError($error)
         }.sheet(item: $editor) { item in EditRateView(code: item.id, initialValue: item.value) }
+    }
+
+    private func currencyInfoRow(code: String, rate: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(LedgerCurrency.name(code)) · \(code)").font(.subheadline.bold())
+                Text(code == "CNY" ? "记账本位币" : controller.store.customRate(for: code) == nil ? "本账本离线参考" : "本地自定义汇率")
+                    .font(.caption).foregroundStyle(theme.muted)
+            }
+            Spacer()
+            Text(rate.isEmpty ? "待设置" : rate).monospacedDigit().foregroundStyle(theme.text)
+            if code != "CNY" {
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(theme.muted)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func foreignBinding(for code: String) -> Binding<Bool> {
+        Binding(
+            get: { enabledForeignCodes.contains(code) },
+            set: { enabled in
+                var updated = enabledForeignCodes
+                if enabled {
+                    updated.insert(code)
+                } else {
+                    updated.remove(code)
+                }
+                let orderedForeign = LedgerRecordCurrencyOptions.foreignCodes.filter { updated.contains($0) }
+                let message = controller.store.updateRecordPreferences {
+                    $0.enabledCurrencyCodes = ["CNY"] + orderedForeign
+                }
+                if let message { error = message }
+            }
+        )
     }
 }
 

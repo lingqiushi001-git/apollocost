@@ -229,6 +229,7 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         public var showsHomeCalendarHeatmap: Bool? = nil
         public var homeSummaryPrimaryMetric: String? = nil
         public var showsHomePendingReimbursement: Bool? = nil
+        public var iosInlineCategories: Bool? = nil
 
         public init(
             automaticRemarks: Bool = true,

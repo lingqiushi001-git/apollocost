@@ -159,3 +159,216 @@ public enum LedgerHomeSummaryMetric: String, Codable, CaseIterable, Identifiable
         }
     }
 }
+
+public struct LedgerIOSTransferPreview: Equatable, Sendable {
+    public let rateText: String
+    public let summary: String
+    public let isMissingRate: Bool
+
+    public init(rateText: String, summary: String, isMissingRate: Bool) {
+        self.rateText = rateText
+        self.summary = summary
+        self.isMissingRate = isMissingRate
+    }
+}
+
+public struct LedgerIOSSplitBalanceSummary: Equatable, Sendable {
+    public enum Status: Equatable, Sendable {
+        case awaitingInput
+        case autoBackfill(Int64)
+        case balanced
+        case remaining(Int64)
+        case exceeded(Int64)
+    }
+
+    public let totalMinor: Int64?
+    public let allocatedMinor: Int64
+    public let status: Status
+
+    public init(totalMinor: Int64?, allocatedMinor: Int64, status: Status) {
+        self.totalMinor = totalMinor
+        self.allocatedMinor = allocatedMinor
+        self.status = status
+    }
+
+    public static func evaluate(totalText: String, lineAmountTexts: [String]) -> Self {
+        let trimmedTotal = totalText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let totalMinor: Int64? = trimmedTotal.isEmpty
+            ? nil
+            : Money.parseMinorUnits(trimmedTotal).flatMap { $0 > 0 ? $0 : nil }
+
+        var allocatedMinor: Int64 = 0
+        for text in lineAmountTexts {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, let value = Money.parseMinorUnits(trimmed), value > 0 else { continue }
+            let next = allocatedMinor.addingReportingOverflow(value)
+            allocatedMinor = next.overflow ? Int64.max : next.partialValue
+        }
+
+        let status: Status
+        if let totalMinor {
+            let (diff, overflow) = totalMinor.subtractingReportingOverflow(allocatedMinor)
+            if overflow {
+                status = .exceeded(Int64.max)
+            } else if diff == 0 {
+                status = .balanced
+            } else if diff > 0 {
+                status = .remaining(diff)
+            } else {
+                status = .exceeded(-diff)
+            }
+        } else {
+            status = allocatedMinor > 0 ? .autoBackfill(allocatedMinor) : .awaitingInput
+        }
+
+        return Self(totalMinor: totalMinor, allocatedMinor: allocatedMinor, status: status)
+    }
+
+    public static func remainderForLine(at index: Int, totalText: String, lineAmountTexts: [String]) -> Int64? {
+        guard index >= 0, index < lineAmountTexts.count else { return nil }
+        let trimmedTotal = totalText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTotal.isEmpty, let totalMinor = Money.parseMinorUnits(trimmedTotal), totalMinor > 0 else {
+            return nil
+        }
+
+        var otherSum: Int64 = 0
+        for (idx, text) in lineAmountTexts.enumerated() where idx != index {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, let value = Money.parseMinorUnits(trimmed), value > 0 else { continue }
+            let next = otherSum.addingReportingOverflow(value)
+            guard !next.overflow else { return nil }
+            otherSum = next.partialValue
+        }
+
+        let remainder = totalMinor - otherSum
+        return remainder > 0 ? remainder : nil
+    }
+}
+
+public enum LedgerIOSQuickRecordPolicy {
+    public static func usesInlineCategories(values: LedgerLocalPreferenceSnapshot.RecordValues) -> Bool {
+        values.iosInlineCategories ?? true
+    }
+
+    public static func enabledForeignCurrencies(in values: LedgerLocalPreferenceSnapshot.RecordValues) -> [String] {
+        guard let enabled = values.enabledCurrencyCodes else { return [] }
+        let foreignSet = Set(LedgerRecordCurrencyOptions.foreignCodes).intersection(enabled)
+        guard !foreignSet.isEmpty else { return [] }
+        var result: [String] = []
+        for code in (values.currencyListOrder ?? []) + LedgerRecordCurrencyOptions.foreignCodes {
+            if foreignSet.contains(code), !result.contains(code) {
+                result.append(code)
+            }
+        }
+        return result
+    }
+
+    public static func showsCurrencyCapsule(values: LedgerLocalPreferenceSnapshot.RecordValues, currentCode: String) -> Bool {
+        !enabledForeignCurrencies(in: values).isEmpty || currentCode != "CNY"
+    }
+
+    public static func selectableCurrencyCodes(values: LedgerLocalPreferenceSnapshot.RecordValues, currentCode: String) -> [String] {
+        var codes = ["CNY"] + enabledForeignCurrencies(in: values)
+        if currentCode != "CNY",
+           LedgerRecordCurrencyOptions.foreignCodes.contains(currentCode),
+           !codes.contains(currentCode) {
+            codes.append(currentCode)
+        }
+        return codes
+    }
+
+    public static func transferPreview(
+        fromCurrency: String,
+        toCurrency: String,
+        draftCurrencyCode: String?,
+        draftExchangeRate: String?,
+        inputMinor: Int64?,
+        cachedRate: (String) -> String,
+        moneyDisplay: LedgerMoneyDisplayOptions
+    ) -> LedgerIOSTransferPreview? {
+        guard fromCurrency != toCurrency else { return nil }
+
+        let trimmedDraftRate = draftExchangeRate?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .nilIfEmpty
+
+        if fromCurrency != "CNY" && toCurrency == "CNY" {
+            if (draftCurrencyCode ?? "CNY") == "CNY" {
+                let base = cachedRate(fromCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !base.isEmpty,
+                      LedgerCurrency.convert(0, rate: base) == 0,
+                      let sourceRate = LedgerCurrency.reciprocalRate(base) else {
+                    return LedgerIOSTransferPreview(
+                        rateText: "",
+                        summary: "未设置 \(fromCurrency) 参考汇率",
+                        isMissingRate: true
+                    )
+                }
+                let nativeSource = inputMinor.flatMap { LedgerCurrency.convert($0, rate: sourceRate) }
+                let amountText = nativeSource.map { moneyDisplay.currency($0, code: fromCurrency) } ?? "—"
+                return LedgerIOSTransferPreview(
+                    rateText: sourceRate,
+                    summary: "1 CNY = \(sourceRate) \(fromCurrency) · 预计扣款 \(amountText)",
+                    isMissingRate: false
+                )
+            } else {
+                let rate = trimmedDraftRate ?? cachedRate(fromCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !rate.isEmpty, LedgerCurrency.convert(0, rate: rate) == 0 else {
+                    return LedgerIOSTransferPreview(
+                        rateText: "",
+                        summary: "未设置 \(fromCurrency) 汇率 · 点此填写",
+                        isMissingRate: true
+                    )
+                }
+                let converted = inputMinor.flatMap { LedgerCurrency.convert($0, rate: rate) }
+                let amountText = converted.map { moneyDisplay.currency($0, code: "CNY") } ?? "—"
+                return LedgerIOSTransferPreview(
+                    rateText: rate,
+                    summary: "1 \(fromCurrency) = \(rate) CNY · 预计到账 \(amountText)",
+                    isMissingRate: false
+                )
+            }
+        }
+
+        if fromCurrency == "CNY" && toCurrency != "CNY" {
+            let base = cachedRate(toCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !base.isEmpty,
+                  LedgerCurrency.convert(0, rate: base) == 0,
+                  let destRate = LedgerCurrency.reciprocalRate(base) else {
+                return LedgerIOSTransferPreview(
+                    rateText: "",
+                    summary: "未设置 \(toCurrency) 参考汇率",
+                    isMissingRate: true
+                )
+            }
+            let converted = inputMinor.flatMap { LedgerCurrency.convert($0, rate: destRate) }
+            let amountText = converted.map { moneyDisplay.currency($0, code: toCurrency) } ?? "—"
+            return LedgerIOSTransferPreview(
+                rateText: base,
+                summary: "1 \(toCurrency) = \(base) CNY · 预计到账 \(amountText)",
+                isMissingRate: false
+            )
+        }
+
+        let sourceBase = trimmedDraftRate ?? cachedRate(fromCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
+        let destBase = cachedRate(toCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let cross = LedgerCurrency.crossRate(sourceBaseRate: sourceBase, destinationBaseRate: destBase) else {
+            return LedgerIOSTransferPreview(
+                rateText: "",
+                summary: "请补充 \(fromCurrency) / \(toCurrency) 汇率",
+                isMissingRate: true
+            )
+        }
+        let converted = inputMinor.flatMap { LedgerCurrency.convert($0, rate: cross) }
+        let amountText = converted.map { moneyDisplay.currency($0, code: toCurrency) } ?? "—"
+        return LedgerIOSTransferPreview(
+            rateText: cross,
+            summary: "1 \(fromCurrency) = \(cross) \(toCurrency) · 预计到账 \(amountText)",
+            isMissingRate: false
+        )
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}

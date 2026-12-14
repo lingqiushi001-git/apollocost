@@ -128,9 +128,12 @@ struct PersonalizationSettingsView: View {
             }
             Section(label("选择样式", "Selection style")) {
                 RecordTimeSettingsControls(settings: settings)
-                Picker(label("分类选择样式", "Category selection"), selection: settings.binding(\.inlineCategories)) {
-                    Text(label("弹窗样式", "Sheet")).tag(false)
+                Picker(label("分类选择样式", "Category selection"), selection: Binding(
+                    get: { LedgerIOSQuickRecordPolicy.usesInlineCategories(values: settings.values) },
+                    set: { value in settings.save { $0.iosInlineCategories = value; $0.inlineCategories = value } }
+                )) {
                     Text(label("原地展开", "Inline")).tag(true)
+                    Text(label("弹窗样式", "Sheet")).tag(false)
                 }
                 Toggle(label("隐藏一级分类", "Hide selectable parent categories"),
                        isOn: settings.binding(\.hidesParentCategoryChoice, default: false))

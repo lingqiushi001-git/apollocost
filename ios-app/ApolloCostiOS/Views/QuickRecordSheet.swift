@@ -42,6 +42,10 @@ struct QuickRecordSheet: View {
     @State private var queuedCategoryParent: UUID?
     @State private var openingPreferences: LedgerLocalPreferenceSnapshot.RecordValues?
     @State private var showAccountOrder = false
+    @State private var showRateEditor = false
+    @State private var showSplitPayment = false
+    @State private var directPickedPhotos: [PhotosPickerItem] = []
+    @State private var importingDirectPhotos = false
     @State private var openingBookID: UUID?
     @State private var manuallySelectedAccount = false
     @State private var showAccountReminder = false
@@ -92,6 +96,7 @@ struct QuickRecordSheet: View {
     }
     private var roots: [LedgerCategory] { categories.filter { $0.parentID == nil } }
     private var isCategorized: Bool { draft.kind == .expense || draft.kind == .income }
+    private var usesInlineCategories: Bool { LedgerIOSQuickRecordPolicy.usesInlineCategories(values: preferences) }
     private var isOrdinaryDraft: Bool {
         usesOrdinaryPreferences && !isTemplateFlow && draft.editingEntryID == nil && draft.sourceExpenseID == nil
     }
@@ -132,7 +137,7 @@ struct QuickRecordSheet: View {
                 }.padding(.horizontal, 14).padding(.vertical, 6)
             }
             .scrollDismissesKeyboard(.interactively)
-            if isCategorized && preferences.inlineCategories { subcategoryStrip.padding(.horizontal, 14) }
+            if isCategorized && usesInlineCategories { subcategoryStrip.padding(.horizontal, 14) }
             amountPanel.padding(.horizontal, 14).padding(.top, 5)
             VStack(spacing: 6) {
                 if accountChoices.isEmpty && assetsEnabled {
@@ -201,6 +206,42 @@ struct QuickRecordSheet: View {
             RecordOptions(draft: draft, files: files, original: attachments, bookID: recordBookID,
                           isTemplateEditor: isTemplateEditor, preferences: preferences, option: request.option,
                           selectAccount: selectAccountManually)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showRateEditor) {
+            QuickRecordRateSheet(draft: draft, code: code, referenceRate: controller.rate(code))
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showSplitPayment) {
+            NavigationStack {
+                SplitPaymentEditor(
+                    draft: draft,
+                    bookID: recordBookID,
+                    includesHiddenAccounts: preferences.allowsHiddenAccounts,
+                    initialCombination: true,
+                    showsCancelButton: true
+                )
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .task(id: directPickedPhotos) {
+            guard !directPickedPhotos.isEmpty else { return }
+            importingDirectPhotos = true
+            let result = await DraftPhotoImporter.importItems(
+                directPickedPhotos,
+                existing: attachments,
+                storage: controller.store.imageStorage,
+                files: files
+            )
+            draft.imageSelection = result.updated
+            if let message = result.error {
+                notice = message
+            }
+            importingDirectPhotos = false
+            directPickedPhotos = []
         }
         .sheet(isPresented: $showDate) {
             RecordDatePanels(date: $draft.date, preferences: preferences)
@@ -239,16 +280,20 @@ struct QuickRecordSheet: View {
                     }
                 }.pickerStyle(.segmented)
             } else { Text(draft.kind.title).font(.headline).frame(maxWidth: .infinity) }
-            Menu {
-                ForEach(LedgerCurrency.codes, id: \.self) { value in
-                    Button { selectCurrency(value) } label: {
-                        if value == code { Label(value, systemImage: "checkmark") } else { Text(value) }
+            if LedgerIOSQuickRecordPolicy.showsCurrencyCapsule(values: preferences, currentCode: code) {
+                Menu {
+                    ForEach(LedgerIOSQuickRecordPolicy.selectableCurrencyCodes(values: preferences, currentCode: code), id: \.self) { value in
+                        Button { selectCurrency(value) } label: {
+                            if value == code { Label(value, systemImage: "checkmark") } else { Text(value) }
+                        }
                     }
-                }
-            } label: {
-                HStack(spacing: 3) { Text(code).font(.caption.bold()); Image(systemName: "chevron.down").font(.caption2) }
-                    .padding(.horizontal, 10).frame(minHeight: 40).background(theme.soft, in: Capsule())
-            }.disabled(draft.isSplitPayment || isTemplateEditor || isExternalConfirmation).accessibilityLabel("记账币种 " + code)
+                } label: {
+                    HStack(spacing: 3) { Text(code).font(.caption.bold()); Image(systemName: "chevron.down").font(.caption2) }
+                        .padding(.horizontal, 10).frame(minHeight: 40).background(theme.soft, in: Capsule())
+                }.disabled(draft.isSplitPayment || isTemplateEditor || isExternalConfirmation).accessibilityLabel("记账币种 " + code)
+            } else {
+                Color.clear.frame(width: 40, height: 40).accessibilityHidden(true)
+            }
         }
     }
 
@@ -259,7 +304,7 @@ struct QuickRecordSheet: View {
                     let selected = expandedParent == category.id || draft.selectedCategoryID == category.id
                     let hasChildren = !children(of: category.id).isEmpty
                     Button {
-                        if !preferences.inlineCategories && hasChildren {
+                        if !usesInlineCategories && hasChildren {
                             categoryChoice = .init(parent: category.id)
                         } else {
                             expandedParent = category.id
@@ -295,7 +340,9 @@ struct QuickRecordSheet: View {
     }
 
     @ViewBuilder private var subcategoryStrip: some View {
-        if let expandedParent, let parent = roots.first(where: { $0.id == expandedParent }) {
+        if let expandedParent,
+           let parent = roots.first(where: { $0.id == expandedParent }),
+           !children(of: parent.id).isEmpty {
             ScrollView(.horizontal) {
                 HStack {
                     ForEach(categoryChoices(parent: parent)) { category in
@@ -338,71 +385,211 @@ struct QuickRecordSheet: View {
     private var amountPanel: some View {
         let amount = QuickRecordCommit.previewMinor(draft)
         let numberFonts = LedgerNumberFontOptions(selectedID: store.recordPreferencesSnapshot.recordNumberFontID)
-        return VStack(alignment: .leading, spacing: 8) {
+        let effectiveRate = (draft.exchangeRate?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? controller.rate(code).trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(LedgerCurrency.symbol(code)).ledgerHero(24, currency: true).foregroundStyle(theme.muted)
                 Text(draft.replicaAmountDisplay.isEmpty ? "0.00" : draft.replicaAmountDisplay)
                     .ledgerHero(34).lineLimit(1).minimumScaleFactor(0.5).accessibilityIdentifier("record.amount")
                 Spacer()
-                HStack(spacing: 4) {
-                    ForEach([AmountOperation.multiply, .divide], id: \.rawValue) { op in
-                        Button(op.rawValue) { operation(op) }.frame(width: 36, height: 36).background(theme.soft, in: Circle())
-                    }
-                    if draft.pendingAmountOperation != nil {
-                        Button("=") { draft.validationMessage = draft.finishAmountCalculation() }.frame(width: 36, height: 36).background(theme.soft, in: Circle())
-                    }
-                }.font(.headline).buttonStyle(.plain).foregroundStyle(theme.accentText)
             }
-            if LedgerCurrency.codes.contains(where: { $0 != "CNY" && controller.rate($0).isEmpty }) {
-                Text("未设置的参考汇率可在「我的」中补充。").font(.caption2).foregroundStyle(theme.muted)
+            if draft.pendingAmountOperation != nil {
+                if let amount {
+                    Text("= " + preferences.moneyDisplay.currency(amount, code: code))
+                        .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.accentText)
+                        .accessibilityIdentifier("record.amount.preview")
+                } else if !draft.amountText.isEmpty {
+                    Text("= —").font(.caption).monospacedDigit().foregroundStyle(theme.muted)
+                }
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { conversions(amount: amount) }
-                VStack(alignment: .leading, spacing: 3) { conversions(amount: amount) }
+            if code != "CNY" {
+                Button { showRateEditor = true } label: {
+                    HStack(spacing: 5) {
+                        if !effectiveRate.isEmpty && LedgerCurrency.convert(0, rate: effectiveRate) == 0 {
+                            let converted = amount.flatMap { LedgerCurrency.convert($0, rate: effectiveRate) }.map { preferences.moneyDisplay.amount($0) } ?? "—"
+                            Text("≈ \(converted) · 1 \(code) = \(effectiveRate) CNY")
+                        } else {
+                            Text("未设置 \(code) 汇率 · 点此填写")
+                        }
+                        Image(systemName: "pencil").font(.caption2)
+                    }
+                    .font(.caption).monospacedDigit().foregroundStyle(theme.accentText)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("编辑\(code)入账汇率")
             }
         }.ledgerCard().environment(\.ledgerNumberFonts, numberFonts)
     }
 
-    @ViewBuilder private func conversions(amount: Int64?) -> some View {
-        ForEach(LedgerCurrency.codes.filter { $0 != code }, id: \.self) { target in
-            Text(target + " " + conversion(target, amount: amount))
-                .font(.caption2).monospacedDigit().foregroundStyle(theme.muted)
-        }
-    }
-    private func conversion(_ target: String, amount: Int64?) -> String {
-        let origin = code == "CNY" ? "1" : draft.exchangeRate ?? controller.rate(code)
-        let rate = target == "CNY" ? origin : LedgerCurrency.crossRate(sourceBaseRate: origin, destinationBaseRate: controller.rate(target))
-        guard let amount, let rate,
-              let converted = LedgerCurrency.convert(amount, rate: rate) else { return "—" }
-        return preferences.moneyDisplay.currency(converted, code: target)
-    }
-
     private var transferFields: some View {
-        VStack(spacing: 12) {
-            HStack { Text("转出账户"); Spacer(); accountMenu(selection: draft.fromAccountID, external: true, excluding: draft.toAccountID, set: selectSource) }
-            Divider()
-            HStack { Text("转入账户"); Spacer(); accountMenu(selection: draft.toAccountID, external: true, excluding: draft.fromAccountID) { draft.toAccountID = $0 } }
-            if draft.hasSameTransferAccount { Text("转出与转入账户须不同。").foregroundStyle(.red) }
-        }.font(.subheadline).ledgerCard()
-    }
+        let fromAccount = draft.fromAccountID.flatMap { id in store.accounts.first(where: { $0.id == id }) }
+        let toAccount = draft.toAccountID.flatMap { id in store.accounts.first(where: { $0.id == id }) }
+        let transferPreview: LedgerIOSTransferPreview? = {
+            guard let fromAccount, let toAccount, fromAccount.currencyCode != toAccount.currencyCode else { return nil }
+            return LedgerIOSQuickRecordPolicy.transferPreview(
+                fromCurrency: fromAccount.currencyCode,
+                toCurrency: toAccount.currencyCode,
+                draftCurrencyCode: draft.currencyCode,
+                draftExchangeRate: draft.exchangeRate,
+                inputMinor: QuickRecordCommit.previewMinor(draft),
+                cachedRate: controller.rate,
+                moneyDisplay: preferences.moneyDisplay
+            )
+        }()
 
-    private func accountMenu(selection: UUID?, external: Bool, excluding: UUID? = nil, set: @escaping (UUID?) -> Void) -> some View {
-        Menu {
-            Button(external ? "外部账户" : "不选账户") { if selection != nil { set(nil) } }
-            ForEach(ledgerRecordAccountChoices(store: store, bookID: recordBookID, selectedID: selection,
-                                              includesHidden: preferences.allowsHiddenAccounts)
-                .filter { $0.id != excluding && (!isTemplateEditor || $0.currencyCode == "CNY") }) { account in
-                Button(account.name + " · " + account.currencyCode) {
-                    if selection != account.id { set(account.id) }
+        return VStack(alignment: .leading, spacing: 10) {
+            ZStack {
+                VStack(spacing: 12) {
+                    transferAccountCard(
+                        role: "转出",
+                        account: fromAccount,
+                        selection: draft.fromAccountID,
+                        excluding: draft.toAccountID,
+                        set: selectSource
+                    )
+                    transferAccountCard(
+                        role: "转入",
+                        account: toAccount,
+                        selection: draft.toAccountID,
+                        excluding: draft.fromAccountID
+                    ) { draft.toAccountID = $0 }
+                }
+                Button(action: swapTransferAccounts) {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(theme.accentText)
+                        .frame(width: 38, height: 38)
+                        .background(theme.card, in: Circle())
+                        .overlay(Circle().strokeBorder(theme.hairline, lineWidth: 1))
+                        .shadow(color: .black.opacity(theme.dark ? 0.25 : 0.08), radius: 4, y: 2)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(draft.fromAccountID == nil && draft.toAccountID == nil)
+                .accessibilityLabel("互换转出与转入账户")
+            }
+            if let transferPreview {
+                if code != "CNY" {
+                    Button { showRateEditor = true } label: {
+                        transferPreviewRow(transferPreview, editable: true)
+                    }.buttonStyle(.plain)
+                } else {
+                    transferPreviewRow(transferPreview, editable: false)
                 }
             }
-            Divider()
-            Button("调整记账账户顺序", systemImage: "arrow.up.arrow.down") { showAccountOrder = true }
-                .disabled(!controller.canWrite(bookID: openingBookID))
+            if draft.hasSameTransferAccount {
+                Text("转出与转入账户须不同。").font(.footnote).foregroundStyle(theme.expense)
+            }
+        }
+    }
+
+    private func transferAccountCard(
+        role: String,
+        account: LedgerAccount?,
+        selection: UUID?,
+        excluding: UUID?,
+        set: @escaping (UUID?) -> Void
+    ) -> some View {
+        Menu {
+            accountMenuItems(selection: selection, external: true, excluding: excluding, showsSplitPayment: false, set: set)
+        } label: {
+            HStack(spacing: 10) {
+                Text(role)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(theme.muted)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(theme.soft, in: Capsule())
+                Text(account?.name ?? "外部账户")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(theme.text)
+                    .lineLimit(1)
+                Spacer()
+                if let account {
+                    Text(account.currencyCode)
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.muted)
+                }
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2)
+                    .foregroundStyle(theme.muted)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+            .background(theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(theme.hairline, lineWidth: 0.7))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(role)账户 \(account?.name ?? "外部账户")")
+    }
+
+    private func transferPreviewRow(_ preview: LedgerIOSTransferPreview, editable: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.left.arrow.right.circle")
+            Text(preview.summary)
+            Spacer()
+            if editable { Image(systemName: "pencil").font(.caption2) }
+        }
+        .font(.caption)
+        .monospacedDigit()
+        .foregroundStyle(preview.isMissingRate ? theme.expense : theme.accentText)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(theme.soft.opacity(0.65), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+
+    private func swapTransferAccounts() {
+        let oldFrom = draft.fromAccountID
+        let oldTo = draft.toAccountID
+        guard oldFrom != oldTo else { return }
+        draft.toAccountID = oldFrom
+        selectSource(oldTo)
+        draft.validationMessage = nil
+    }
+
+    private func accountMenu(
+        selection: UUID?,
+        external: Bool,
+        excluding: UUID? = nil,
+        showsSplitPayment: Bool = false,
+        set: @escaping (UUID?) -> Void
+    ) -> some View {
+        Menu {
+            accountMenuItems(selection: selection, external: external, excluding: excluding, showsSplitPayment: showsSplitPayment, set: set)
         } label: {
             Label(selection.map { store.accountName($0) } ?? (external ? "外部账户" : "选择账户"), systemImage: "wallet.bifold")
                 .font(.caption.bold()).lineLimit(1)
         }
+    }
+
+    @ViewBuilder
+    private func accountMenuItems(
+        selection: UUID?,
+        external: Bool,
+        excluding: UUID?,
+        showsSplitPayment: Bool,
+        set: @escaping (UUID?) -> Void
+    ) -> some View {
+        Button(external ? "外部账户" : "不选账户") { if selection != nil { set(nil) } }
+        ForEach(ledgerRecordAccountChoices(store: store, bookID: recordBookID, selectedID: selection,
+                                          includesHidden: preferences.allowsHiddenAccounts)
+            .filter { $0.id != excluding && (!isTemplateEditor || $0.currencyCode == "CNY") }) { account in
+            Button(account.name + " · " + account.currencyCode) {
+                if selection != account.id { set(account.id) }
+            }
+        }
+        if showsSplitPayment {
+            Divider()
+            Button { openSplitPayment() } label: {
+                Label("组合付款（多账户）…", systemImage: "rectangle.split.2x1")
+            }
+        }
+        Divider()
+        Button("调整记账账户顺序", systemImage: "arrow.up.arrow.down") { showAccountOrder = true }
+            .disabled(!controller.canWrite(bookID: openingBookID))
     }
     private var metadataRow: some View {
         HStack(spacing: 8) {
@@ -434,27 +621,7 @@ struct QuickRecordSheet: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
                     ForEach(ordered.filter { available($0) }) { option in
-                        if option == .account && !draft.isSplitPayment {
-                            accountMenu(selection: draft.accountID, external: false, set: selectAccountManually)
-                                .padding(.horizontal, 9)
-                                .frame(minHeight: 44)
-                                .background(theme.card, in: Capsule())
-                        } else {
-                            Button { optionsRequest = .init(option: option) } label: {
-                                let title = option == .account ? "组合付款 · \(draft.splitLines.count) 户" : option.title(locale: locale)
-                                if compact && [.discount, .image, .tag, .marks].contains(option) {
-                                    optionGlyph(option)
-                                        .frame(minWidth: 44, minHeight: 44)
-                                        .background(optionSelected(option) ? theme.soft : theme.card, in: Circle())
-                                        .accessibilityLabel(title)
-                                } else {
-                                    Label { Text(title) } icon: { optionGlyph(option) }
-                                        .padding(.horizontal, 9).frame(minHeight: 44)
-                                        .background(optionSelected(option) ? theme.soft : theme.card, in: Capsule())
-                                }
-                            }
-                            .accessibilityAddTraits(optionSelected(option) ? .isSelected : [])
-                        }
+                        optionChip(option, compact: compact)
                     }
                 }.buttonStyle(.plain).font(.caption.weight(.semibold))
             }.scrollIndicators(.hidden)
@@ -463,6 +630,137 @@ struct QuickRecordSheet: View {
             }.accessibilityLabel(english ? "More transaction options" : "更多账单选项")
         }
         .accessibilityIdentifier(compact ? "record.options.compact" : "record.options.standard")
+    }
+
+    @ViewBuilder
+    private func optionChip(_ option: LedgerRecordOption, compact: Bool) -> some View {
+        let selected = optionSelected(option)
+        switch option {
+        case .account:
+            if !draft.isSplitPayment {
+                accountMenu(
+                    selection: draft.accountID,
+                    external: false,
+                    showsSplitPayment: draft.kind == .expense && code == "CNY",
+                    set: selectAccountManually
+                )
+                .padding(.horizontal, 9)
+                .frame(minHeight: 44)
+                .background(selected ? theme.soft : theme.card, in: Capsule())
+            } else {
+                Button { openSplitPayment() } label: {
+                    Label {
+                        Text("组合付款 · \(draft.splitLines.count) 户")
+                    } icon: {
+                        optionGlyph(.account)
+                    }
+                    .padding(.horizontal, 9).frame(minHeight: 44)
+                    .foregroundStyle(theme.accentText)
+                    .background(theme.soft, in: Capsule())
+                }
+                .accessibilityAddTraits(.isSelected)
+            }
+
+        case .reimbursement:
+            Button { draft.isReimbursable.toggle() } label: {
+                Label {
+                    Text(option.title(locale: locale))
+                } icon: {
+                    optionGlyph(.reimbursement)
+                }
+                .padding(.horizontal, 9).frame(minHeight: 44)
+                .foregroundStyle(draft.isReimbursable ? theme.accentText : theme.text)
+                .background(draft.isReimbursable ? theme.soft : theme.card, in: Capsule())
+            }
+            .accessibilityValue(draft.isReimbursable ? "已开启" : "未开启")
+            .accessibilityAddTraits(draft.isReimbursable ? .isSelected : [])
+
+        case .marks:
+            Menu {
+                Toggle("不计入收支", isOn: $draft.excludeFromIncomeExpense)
+                if draft.kind != .income {
+                    Toggle("不计入预算", isOn: $draft.excludeFromBudget)
+                }
+            } label: {
+                optionChipLabel(option, compact: compact, selected: selected, badge: nil)
+            }
+            .accessibilityLabel(option.title(locale: locale))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+
+        case .image:
+            if attachments.isEmpty && preferences.billImagesEnabled != false {
+                PhotosPicker(
+                    selection: $directPickedPhotos,
+                    maxSelectionCount: LedgerImageStorage.maximumAttachmentCount,
+                    selectionBehavior: .ordered,
+                    matching: .images
+                ) {
+                    if importingDirectPhotos {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .background(theme.card, in: Circle())
+                    } else {
+                        optionChipLabel(option, compact: compact, selected: false, badge: nil)
+                    }
+                }
+                .accessibilityLabel(option.title(locale: locale))
+            } else {
+                Button { optionsRequest = .init(option: .image) } label: {
+                    optionChipLabel(option, compact: compact, selected: selected, badge: attachments.isEmpty ? nil : "\(attachments.count)")
+                }
+                .accessibilityLabel(option.title(locale: locale))
+                .accessibilityValue(attachments.isEmpty ? "" : "\(attachments.count) 张")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+
+        case .tag, .fee, .discount:
+            Button { optionsRequest = .init(option: option) } label: {
+                optionChipLabel(option, compact: compact, selected: selected, badge: nil)
+            }
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+    }
+
+    @ViewBuilder
+    private func optionChipLabel(_ option: LedgerRecordOption, compact: Bool, selected: Bool, badge: String?) -> some View {
+        let title = option.title(locale: locale)
+        if compact && [.discount, .image, .tag, .marks].contains(option) {
+            ZStack(alignment: .topTrailing) {
+                optionGlyph(option)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .foregroundStyle(selected ? theme.accentText : theme.text)
+                    .background(selected ? theme.soft : theme.card, in: Circle())
+                if let badge {
+                    Text(badge)
+                        .font(.system(size: 10, weight: .bold))
+                        .monospacedDigit()
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .foregroundStyle(theme.accentForeground)
+                        .background(theme.accent, in: Capsule())
+                        .offset(x: 2, y: -2)
+                }
+            }
+            .accessibilityLabel(title)
+        } else {
+            Label {
+                Text(badge.map { "\(title) · \($0)" } ?? title)
+            } icon: {
+                optionGlyph(option)
+            }
+            .padding(.horizontal, 9).frame(minHeight: 44)
+            .foregroundStyle(selected ? theme.accentText : theme.text)
+            .background(selected ? theme.soft : theme.card, in: Capsule())
+        }
+    }
+
+    private func openSplitPayment() {
+        if draft.pendingAmountOperation != nil, let error = draft.finishAmountCalculation() {
+            draft.validationMessage = error
+            return
+        }
+        showSplitPayment = true
     }
 
     @ViewBuilder private func optionGlyph(_ option: LedgerRecordOption) -> some View {
@@ -491,37 +789,77 @@ struct QuickRecordSheet: View {
 
     private var keypad: some View {
         let complete = isExternalConfirmation ? "确认保存" : isTemplateFlow ? "保存" : "完成"
+        let primaryKey = draft.replicaShowsEquals ? "=" : complete
         let again = templateSourceBookID != nil ? "保存再记" : "再记"
-        let keys = ["7","8","9","⌫", "4","5","6","+", "1","2","3","−", ".","0",again,complete]
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 5) {
-            ForEach(keys, id: \.self) { key in
-                Button { press(key) } label: {
-                    Group {
-                        if key == "⌫" {
-                            Image(systemName: "delete.left").font(.title3)
-                        } else if key == complete || key == again {
-                            Text(key).font(key == again && templateSourceBookID != nil ? .subheadline.bold() : .headline)
-                        } else {
-                            Text(key).ledgerHero(22)
+        let keys = ["7","8","9","⌫", "4","5","6","+", "1","2","3","−", ".","0",again,primaryKey]
+        let blocksSave = draft.hasSameTransferAccount || importingDirectPhotos || (isTemplateFlow && !controller.canWrite(bookID: recordBookID))
+        return VStack(spacing: 5) {
+            if preferences.showsMultiply {
+                HStack(spacing: 6) {
+                    ForEach([AmountOperation.multiply, .divide], id: \.rawValue) { op in
+                        let active = draft.pendingAmountOperation == op
+                        Button { operation(op) } label: {
+                            Text(op.rawValue)
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                                .foregroundStyle(active ? theme.accentText : theme.text)
+                                .background(active ? theme.soft : theme.card, in: RoundedRectangle(cornerRadius: 9))
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(op == .multiply ? "乘" : "除")
+                        .accessibilityAddTraits(active ? .isSelected : [])
                     }
-                    .lineLimit(1).minimumScaleFactor(0.75)
-                    .frame(maxWidth: .infinity, minHeight: keyHeight)
-                    .foregroundStyle(key == complete ? theme.accentForeground : theme.text)
-                    .background(key == complete ? theme.accent : theme.card, in: RoundedRectangle(cornerRadius: 11))
-                }.buttonStyle(.plain).accessibilityLabel(key == "⌫" ? "退格" : key)
-                    .disabled(key == again && draft.editingEntryID != nil)
-                    .opacity(key == again && (isTemplateEditor || isExternalConfirmation) ? 0 : 1)
-                    .disabled((draft.hasSameTransferAccount && (key == again || key == complete)) ||
-                              (key == again && (isTemplateEditor || isExternalConfirmation)) ||
-                              (isTemplateFlow && (key == again || key == complete) && !controller.canWrite(bookID: recordBookID)))
-                    .accessibilityHidden(key == again && (isTemplateEditor || isExternalConfirmation))
+                }
             }
-        }.environment(\.ledgerNumberFonts, LedgerNumberFontOptions(selectedID: store.recordPreferencesSnapshot.recordNumberFontID))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 5) {
+                ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
+                    let isPrimary = key == primaryKey
+                    let isEquals = key == "="
+                    let isActiveOp = (key == "+" && draft.pendingAmountOperation == .add)
+                        || (key == "−" && draft.pendingAmountOperation == .subtract)
+                    let hidesAgain = key == again && (isTemplateEditor || isExternalConfirmation)
+                    let disabled = (key == again && (draft.editingEntryID != nil || hidesAgain || blocksSave))
+                        || (isPrimary && !isEquals && blocksSave)
+                    Button { press(key) } label: {
+                        Group {
+                            if key == "⌫" {
+                                Image(systemName: "delete.left").font(.title3)
+                            } else if isPrimary || key == again {
+                                Text(key).font(key == again && templateSourceBookID != nil ? .subheadline.bold() : .headline)
+                            } else {
+                                Text(key).ledgerHero(22)
+                            }
+                        }
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity, minHeight: keyHeight)
+                        .foregroundStyle(isPrimary ? theme.accentForeground : (isActiveOp ? theme.accentText : theme.text))
+                        .background(isPrimary ? theme.accent : (isActiveOp ? theme.soft : theme.card), in: RoundedRectangle(cornerRadius: 11))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(keypadAccessibilityLabel(key))
+                    .opacity(hidesAgain ? 0 : 1)
+                    .disabled(disabled)
+                    .accessibilityHidden(hidesAgain)
+                }
+            }
+        }
+        .environment(\.ledgerNumberFonts, LedgerNumberFontOptions(selectedID: store.recordPreferencesSnapshot.recordNumberFontID))
     }
+
+    private func keypadAccessibilityLabel(_ key: String) -> String {
+        switch key {
+        case "⌫": "退格"
+        case "+": "加"
+        case "−": "减"
+        case "=": "等于，计算结果"
+        default: key
+        }
+    }
+
     private func press(_ key: String) {
         notice = nil
         switch key {
+        case "=": draft.validationMessage = draft.finishAmountCalculation()
         case "完成", "保存", "确认保存": save(again: false)
         case "再记", "保存再记": save(again: true)
         case "⌫": draft.replicaDeleteAmountKey()
@@ -611,8 +949,16 @@ struct QuickRecordSheet: View {
         fillMissingRate()
     }
     private func selectSource(_ id: UUID?) {
-        store.selectTransferSourceAccount(id, draft: draft)
-        fillMissingRate()
+        if id == nil {
+            draft.fromAccountID = nil
+            if code != "CNY" {
+                draft.currencyCode = "CNY"
+                draft.exchangeRate = nil
+            }
+        } else {
+            store.selectTransferSourceAccount(id, draft: draft)
+            fillMissingRate()
+        }
     }
     private func selectCurrency(_ value: String) {
         QuickRecordCommit.selectCurrency(value, for: draft, rate: controller.rate)
@@ -675,6 +1021,159 @@ struct QuickRecordSheet: View {
             dismiss()
             onStandardSave?()
         }
+    }
+}
+
+private struct QuickRecordRateSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.ledgerTheme) private var theme
+    @ObservedObject var draft: EntryDraft
+    let code: String
+    let referenceRate: String
+    @State private var rateText: String
+    @State private var error: String?
+
+    init(draft: EntryDraft, code: String, referenceRate: String) {
+        self.draft = draft
+        self.code = code
+        self.referenceRate = referenceRate
+        let current = draft.exchangeRate?.trimmingCharacters(in: .whitespacesAndNewlines)
+        _rateText = State(initialValue: (current?.isEmpty == false ? current! : referenceRate))
+    }
+
+    private var previewLine: String {
+        let trimmed = rateText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let minor = QuickRecordCommit.previewMinor(draft),
+              let converted = LedgerCurrency.convert(minor, rate: trimmed) else {
+            return "1 \(code) = \(trimmed.isEmpty ? "—" : trimmed) CNY"
+        }
+        return "\(LedgerCurrency.display(minor, code: code)) × \(trimmed) ≈ \(Money.display(converted))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            LedgerForm {
+                Section("1 \(code) 折合人民币 (CNY)") {
+                    HStack {
+                        Text("1 \(code) =")
+                        TextField("输入汇率", text: $rateText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                        Text("CNY")
+                    }
+                    Text(previewLine)
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(theme.muted)
+                    if !referenceRate.isEmpty && rateText != referenceRate {
+                        Button("恢复本账本参考汇率 (\(referenceRate))") {
+                            rateText = referenceRate
+                            error = nil
+                        }
+                    }
+                }
+                if let error {
+                    Text(error).font(.footnote).foregroundStyle(theme.expense)
+                }
+            }
+            .navigationTitle("编辑 \(code) 汇率")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("应用") { apply() }
+                }
+            }
+        }
+    }
+
+    private func apply() {
+        let trimmed = rateText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard LedgerCurrency.isValidCustomRate(trimmed, for: code) else {
+            error = "请输入大于 0 的有效汇率（最多 10 位小数）。"
+            return
+        }
+        draft.exchangeRate = trimmed
+        draft.validationMessage = nil
+        dismiss()
+    }
+}
+
+private enum DraftPhotoImporter {
+    static func importItems(
+        _ items: [PhotosPickerItem],
+        existing: [LedgerImageSelection],
+        storage: LedgerImageStorage,
+        files: DraftImageFiles
+    ) async -> (updated: [LedgerImageSelection], error: String?) {
+        var selected = existing
+        var imported: [URL] = []
+        do {
+            for item in items.prefix(LedgerImageStorage.maximumAttachmentCount - selected.count) {
+                guard let photo = try await item.loadTransferable(type: SelectedPhotoFile.self) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                imported.append(photo.url)
+                try Task.checkCancellation()
+                _ = try await Task.detached(priority: .utility) { try storage.decoded(photo.url, quality: .low) }.value
+                selected.append(.file(photo.url))
+            }
+            try Task.checkCancellation()
+            for url in imported { files.retain(url) }
+            return (selected, nil)
+        } catch {
+            for url in imported { try? FileManager.default.removeItem(at: url) }
+            return (existing, "图片未添加：" + error.localizedDescription)
+        }
+    }
+}
+
+private struct LedgerFlowLayout: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(maxWidth: proposal.width ?? .infinity, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let arrangement = arrange(maxWidth: bounds.width, subviews: subviews)
+        for (index, subview) in subviews.enumerated() where index < arrangement.origins.count {
+            let origin = arrangement.origins[index]
+            let size = subview.sizeThatFits(.unspecified)
+            let clampedWidth = bounds.width.isFinite ? min(size.width, bounds.width) : size.width
+            subview.place(
+                at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
+                proposal: ProposedViewSize(width: clampedWidth, height: size.height)
+            )
+        }
+    }
+
+    private func arrange(maxWidth: CGFloat, subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
+        var origins: [CGPoint] = []
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
+        var lineHeight: CGFloat = 0
+        var widest: CGFloat = 0
+
+        for subview in subviews {
+            let rawSize = subview.sizeThatFits(.unspecified)
+            let width = maxWidth.isFinite ? min(rawSize.width, maxWidth) : rawSize.width
+            if currentX > 0 && currentX + width > maxWidth {
+                currentX = 0
+                currentY += lineHeight + lineSpacing
+                lineHeight = 0
+            }
+            origins.append(CGPoint(x: currentX, y: currentY))
+            currentX += width + spacing
+            lineHeight = max(lineHeight, rawSize.height)
+            widest = max(widest, currentX - spacing)
+        }
+        return (CGSize(width: maxWidth.isFinite ? maxWidth : widest, height: currentY + lineHeight), origins)
     }
 }
 
@@ -741,6 +1240,7 @@ private struct RecordOptions: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @Environment(\.ledgerTheme) private var theme
     @ObservedObject var draft: EntryDraft
     let files: DraftImageFiles
     let original: [LedgerImageSelection]
@@ -803,7 +1303,11 @@ private struct RecordOptions: View {
                 }
                 if draft.kind == .expense && currency == "CNY" {
                     NavigationLink {
-                        SplitPaymentEditor(draft: draft)
+                        SplitPaymentEditor(
+                            draft: draft,
+                            bookID: bookID,
+                            includesHiddenAccounts: preferences.allowsHiddenAccounts
+                        )
                     } label: {
                         LabeledContent("付款方式", value: draft.isSplitPayment ? "组合付款" : "单账户")
                     }
@@ -869,12 +1373,42 @@ private struct RecordOptions: View {
 
     private var tagFields: some View {
         Section {
-            if tags.isEmpty { Text("当前账本暂无可选标签") }
-            ForEach(tags) { tag in
-                Toggle(tag.name, isOn: Binding(
-                    get: { draft.tagIDs.contains(tag.id) },
-                    set: { if $0 { draft.tagIDs.insert(tag.id) } else { draft.tagIDs.remove(tag.id) } }
-                ))
+            if tags.isEmpty {
+                Text("当前账本暂无可选标签").foregroundStyle(theme.muted)
+            } else {
+                LedgerFlowLayout(spacing: 8, lineSpacing: 8) {
+                    ForEach(tags) { tag in
+                        let selected = draft.tagIDs.contains(tag.id)
+                        Button {
+                            if selected {
+                                draft.tagIDs.remove(tag.id)
+                            } else {
+                                draft.tagIDs.insert(tag.id)
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                if selected {
+                                    Image(systemName: "checkmark").font(.caption2.bold())
+                                }
+                                Text(tag.name).lineLimit(1)
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .foregroundStyle(selected ? theme.accentForeground : theme.text)
+                            .background(
+                                selected ? theme.accent : theme.soft.opacity(0.65),
+                                in: Capsule()
+                            )
+                            .overlay {
+                                Capsule().strokeBorder(selected ? .clear : theme.hairline, lineWidth: 0.7)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 4)
             }
         }
     }
@@ -914,27 +1448,14 @@ struct LedgerImageFields: View {
         .task(id: picked) {
             guard !picked.isEmpty else { return }
             loading = true
-            error = nil
-            var selected = attachments
-            var imported: [URL] = []
-            do {
-                for item in picked.prefix(LedgerImageStorage.maximumAttachmentCount - selected.count) {
-                    guard let photo = try await item.loadTransferable(type: SelectedPhotoFile.self) else {
-                        throw CocoaError(.fileReadCorruptFile)
-                    }
-                    imported.append(photo.url)
-                    try Task.checkCancellation()
-                    let storage = controller.store.imageStorage
-                    _ = try await Task.detached(priority: .utility) { try storage.decoded(photo.url, quality: .low) }.value
-                    selected.append(.file(photo.url))
-                }
-                try Task.checkCancellation()
-                for url in imported { files.retain(url) }
-                attachments = selected
-            } catch {
-                for url in imported { try? FileManager.default.removeItem(at: url) }
-                self.error = "图片未添加：" + error.localizedDescription
-            }
+            let result = await DraftPhotoImporter.importItems(
+                picked,
+                existing: attachments,
+                storage: controller.store.imageStorage,
+                files: files
+            )
+            attachments = result.updated
+            error = result.error
             loading = false
             picked = []
         }
