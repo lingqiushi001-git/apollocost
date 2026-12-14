@@ -4,7 +4,7 @@ domain: product/apollocost
 source_bot: antigravity
 type: index
 status: 待验收
-date: 2026-12-13
+date: 2026-12-14
 ---
 
 # ApolloCost v1.0 文档与验收总览
@@ -17,7 +17,7 @@ date: 2026-12-13
 
 | 模块 / 目录 | 定位与职责 | 核心入口 |
 | :--- | :--- | :--- |
-| **`ApolloCostCore`**（[prototype/Package.swift](../../prototype/Package.swift)） | 跨平台共享核心 Swift Package（macOS 14+ / iOS 17+），统一承载账本模型、Schema v44 兼容编解码、持久化锁、报销/分期/周期引擎、统计快照、搜索、Excel 导出、v3 备份与外链协调器。 | [LedgerStore.swift](../../prototype/Sources/LedgerStore.swift) |
+| **`ApolloCostCore`**（[prototype/Package.swift](../../prototype/Package.swift)） | 跨平台共享核心 Swift Package（macOS 14+ / iOS 17+），统一承载账本模型、Schema v45 兼容编解码、持久化锁、报销/分期/周期引擎、统计快照、搜索、Excel 导出、v3 备份、外链协调器及 R13/R06/R05 离线同步冲突合并演练模块。 | [LedgerStore.swift](../../prototype/Sources/LedgerStore.swift) |
 | **`ApolloCostiOS`**（[ios-app/ApolloCostiOS.xcodeproj](../../ios-app/ApolloCostiOS.xcodeproj)） | 原生 iOS 1.0 客户端（iOS 17+ / Theme A 清瓷液态玻璃），仅承担 SwiftUI 视图呈现、会话状态管理与系统能力桥接，不向视图层泄漏核算逻辑。 | [ApolloCostiOSApp.swift](../../ios-app/ApolloCostiOS/App/ApolloCostiOSApp.swift)、[AppLedgerController.swift](../../ios-app/ApolloCostiOS/State/AppLedgerController.swift) |
 
 ---
@@ -32,7 +32,7 @@ date: 2026-12-13
 | **Phase 3A** | 消费分期引擎、周期记账后台执行与 Phase 3B Core API 共享准备 | **已完成** | [PHASE3A_VERIFICATION.md](../../ios-app/PHASE3A_VERIFICATION.md) |
 | **Phase 3B** | 存钱计划、记账模板、记账小票、7 张统计卡、12 汇总检索与共享批量编辑 | **已完成** | [PHASE3B_VERIFICATION.md](../../ios-app/PHASE3B_VERIFICATION.md) |
 | **Phase 4** | 全量设置项对齐（4 主题/8 数字字体/23 衍生图标/个性化导航）、3-Sheet Excel、v3 备份恢复与 `apollocost://` 短链 | **已完成** | [PHASE4_VERIFICATION.md](../../ios-app/PHASE4_VERIFICATION.md) |
-| **Phase 5** | CloudKit 私有同步（`CKSyncEngine`）、密码 / Face ID / Touch ID、加密备份与 iCloud 设备锁 | **未开始（需付费 Apple 开发者账号）** | — |
+| **Phase 5** | CloudKit 私有同步（`CKSyncEngine`）、密码 / Face ID / Touch ID、加密备份与 iCloud 设备锁 | **未开始（需付费 Apple 开发者账号；Wave 3A 纯 Core 合成账本同步前置演练已完成）** | [WAVE3A_VERIFICATION.md](./WAVE3A_VERIFICATION.md) |
 | **Phase 6** | AI 对话助手 / 智能分析（当前仅保留底部右侧 `✦` 占位入口） | **明确延后** | — |
 
 > 注：Phase 3 验收按交付切片拆分为 `PHASE3A_VERIFICATION.md` 与 `PHASE3B_VERIFICATION.md`，无独立的 `PHASE3_VERIFICATION.md`。
@@ -45,6 +45,7 @@ date: 2026-12-13
 - **iOS 1.0 信息架构与交互重塑定案**：[IOS_1.0_IA_AND_UX_REDESIGN.md](./IOS_1.0_IA_AND_UX_REDESIGN.md)（L0 全局底栏与 L1 账本首页已于 2026-12-13 定案）
 - **核心业务规则、数据模型与商业化详设** [APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md](./APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md) 汇总组合付款迁移、短款报销分摊、导入去重、周期补记与会员分层方案，并列出 17 项规则的实施波次与验收条件。
 - **Wave 2 锁定设计与分片执行计划**：[WAVE2_EXECUTION_PLAN.md](./WAVE2_EXECUTION_PLAN.md)（Slice 1–5：Schema v45 / R05 / R06 / R12 / R13 / R03-R11 聚合复核与回归门禁已全部独立实证验收固化）
+- **Wave 3A 同步前置演练实证验收记录**：[WAVE3A_VERIFICATION.md](./WAVE3A_VERIFICATION.md)（Slice 1–3：R13/R06/R05 合成账本多端离线合并与冲突隔离，Core `146/146`，本地提交 `e0c03de` / `01e8efb` / `385fb46`；不含真实 CloudKit/iCloud 与 P02）
 - **远期大版本规划与 Backlog 沉淀**：[APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md](./APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md)（共同记账/共享账本、投资记账与双向资金联动及待办收口）
 - **功能清单与分期规划**：[APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md](./APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md)
 - **阶段总结与交接**：
@@ -57,7 +58,8 @@ date: 2026-12-13
 
 ## 四、常规双端验证入口
 
-- **Core 单元测试**：`swift test --package-path prototype` / `xcodebuild test -scheme ApolloCostCore`
+- **Core 单元测试**：`swift test --package-path prototype` / `xcodebuild test -scheme ApolloCostCore`（含 Wave 3A 合成账本演练 [Wave3R13SyncMergeTests.swift](../../prototype/Tests/ApolloCostCoreTests/Wave3R13SyncMergeTests.swift)、[Wave3R06SyncMergeTests.swift](../../prototype/Tests/ApolloCostCoreTests/Wave3R06SyncMergeTests.swift)、[Wave3R05SyncMergeTests.swift](../../prototype/Tests/ApolloCostCoreTests/Wave3R05SyncMergeTests.swift)）
+- **核心回归套组**：[run-core-regression.sh](../../prototype/scripts/run-core-regression.sh)
 - **本地存储与控制器冒烟**：[run-local-store-smoke.sh](../../ios-app/Verification/run-local-store-smoke.sh)
 - **核心专项回归脚本**：`prototype/scripts/` 下 `verify-*.sh`（含 `verify-grouped-claim-edit.sh`、`verify-batch-boundaries.sh` 等）
 
