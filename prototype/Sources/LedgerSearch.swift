@@ -477,7 +477,7 @@ public enum LedgerSearchEngine {
                     guard add(net, to: entry.excludeFromIncomeExpense ? \.excludedExpense : \.expense) else { return nil }
                 }
                 if entry.isReimbursable {
-                    guard add(entry.reimbursementAmountMinor, to: \.reimbursed), add(max(0, net - entry.reimbursementAmountMinor), to: \.pendingReimbursement) else { return nil }
+                    guard add(entry.reimbursementAmountMinor, to: \.reimbursed), add(LedgerReimbursementDisplayOptions.remaining(entry, entries: document.entries), to: \.pendingReimbursement) else { return nil }
                 }
                 if entry.excludeFromIncomeExpense { continue }
             case .income:
@@ -503,8 +503,12 @@ public enum LedgerSearchEngine {
 
 
 extension LedgerSplitGroup {
-    public static func projections(matching rows: [LedgerEntry], in entries: [LedgerEntry]) -> [UUID: Self] {
-        let groups = Dictionary(grouping: rows.filter(\.isSplitGroupMember), by: { $0.splitGroupID! })
+    public static func projections(matching rows: [LedgerEntry], in entries: [LedgerEntry],
+                                   category: LedgerStatisticsCategory? = nil) -> [UUID: Self] {
+        let selected = rows.filter { row in
+            row.isSplitGroupMember && (category == nil || category?.contributions[LedgerSearchEntryIdentity(row)] != nil)
+        }
+        let groups = Dictionary(grouping: selected, by: { $0.splitGroupID! })
         guard !groups.isEmpty else { return [:] }
         var counts: [UUID: Int] = [:]
         var refunds: [UUID: [LedgerEntry]] = [:]
@@ -515,12 +519,18 @@ extension LedgerSplitGroup {
         var result: [UUID: Self] = [:]
         for (id, members) in groups {
             let ordered = members.sorted { ($0.splitLineIndex ?? 0) < ($1.splitLineIndex ?? 0) }
-            let returned = ordered.reduce(Decimal(0)) { total, row in
-                total + (refunds[row.id] ?? []).reduce(Decimal(0)) { $0 + Decimal(max(0, $1.amountMinor)) }
+            var returned = Decimal(0), net: Int64 = 0, expense: Int64 = 0
+            for row in ordered {
+                let contribution = category?.contributions[LedgerSearchEntryIdentity(row)]
+                let linked = (refunds[row.id] ?? []).filter { $0.bookID == row.bookID && !$0.excludeFromIncomeExpense }
+                returned += contribution.map { Decimal($0.refunded) } ?? linked.reduce(Decimal(0)) { $0 + Decimal($1.amountMinor) }
+                let value = contribution?.amount ?? LedgerReimbursementDisplayOptions.eligible(row, entries: linked)
+                net += value
+                if !row.isReimbursable && !row.excludeFromIncomeExpense { expense += value }
             }
             result[id] = Self(id: id, members: ordered, accountCount: counts[id] ?? members.count,
                               paid: members.reduce(0) { $0 + $1.expensePaidMinor },
-                              net: members.reduce(0) { $0 + LedgerReimbursementDisplayOptions.eligible($1, entries: refunds[$1.id] ?? []) },
+                              net: net, expense: expense,
                               refunded: Money.boundedMinor(returned))
         }
         return result

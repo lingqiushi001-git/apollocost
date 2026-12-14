@@ -7,10 +7,12 @@ public struct LedgerSplitGroup: Identifiable {
     public let accountCount: Int
     public let paid: Int64
     public let net: Int64
+    public let expense: Int64
     public let refunded: Int64
     public var refundIncome: Int64 { max(0, refunded - (paid - net)) }
     public var summary: String {
         "净额 \(Money.display(net)) · 实付 \(Money.display(paid)) · 已退 \(Money.display(refunded))" +
+        (net == expense ? "" : " · 计入支出 " + Money.display(expense)) +
         (refundIncome > 0 ? " · 超退收入 " + Money.display(refundIncome) : "")
     }
     public var hitLabel: String { "组合付款 · 命中 \(members.count)/\(accountCount) 户" }

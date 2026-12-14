@@ -43,6 +43,7 @@ struct CategoryStatsDetailView: View {
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.calendar) private var calendar
+    @Environment(\.ledgerMoneyDisplay) private var money
 
     let route: CategoryStatisticsRoute
     @State private var data: Data?
@@ -88,10 +89,7 @@ struct CategoryStatsDetailView: View {
                         } else {
                             LazyVStack(spacing: 0) {
                                 let rows = sortedBills(data)
-                                ForEach(rows) { row in
-                                    recordRow(row, document: data.document, showsDate: true)
-                                    if row.id != rows.last?.id { Divider() }
-                                }
+                                categoryRows(rows, document: data.document, showsDate: true)
                             }.ledgerCard()
                         }
                     } else {
@@ -174,7 +172,7 @@ struct CategoryStatsDetailView: View {
         let showsHidden = store.showsHiddenAccountsAndBills
         func snapshot(_ period: DateInterval) -> LedgerStatisticsSnapshot? {
             LedgerStatisticsEngine.snapshot(document: document, scope: route.scope, period: period,
-                                            groupsParents: route.groupsParents, showsHidden: showsHidden)
+                                            groupsParents: route.groupsParents, showsHidden: showsHidden, calendar: calendar)
         }
         func category(_ snapshot: LedgerStatisticsSnapshot) -> LedgerStatisticsCategory? {
             (route.income ? snapshot.incomeCategories : snapshot.expenseCategories)
@@ -199,7 +197,7 @@ struct CategoryStatsDetailView: View {
 
         let entries = categoryTotal?.entries(in: document, sort: .newest, asOf: now, showsHidden: showsHidden) ?? []
         let rows = entries.map { statisticsTransaction($0, side: side, document: document) }
-        let groups = Dictionary(grouping: rows) { calendar.startOfDay(for: $0.entry.accountingDate) }
+        let groups = Dictionary(grouping: rows) { calendar.startOfDay(for: $0.entry.accountingDate(in: calendar)) }
         let days = groups.keys.sorted(by: >).map { Day(id: $0, rows: groups[$0, default: []]) }
         data = Data(document: document, category: categoryTotal, snapshot: total, points: points,
                     average: average, rows: rows, days: days)
@@ -268,18 +266,9 @@ struct CategoryStatsDetailView: View {
         let expanded = Binding(get: { !foldedDays.contains(day.id) }, set: {
             if $0 { foldedDays.remove(day.id) } else { foldedDays.insert(day.id) }
         })
-        let amount = calendar.dateInterval(of: .day, for: day.id).flatMap {
-            LedgerStatisticsEngine.snapshot(document: document, scope: route.scope, period: $0,
-                groupsParents: route.groupsParents, showsHidden: store.showsHiddenAccountsAndBills)
-        }.map { snapshot in
-            let categories = route.income ? snapshot.incomeCategories : snapshot.expenseCategories
-            return categories.first { $0.id == route.key }?.amount ?? 0
-        }
+        let amount = day.rows.reduce(Int64(0)) { $0 + ($1.contribution(in: data?.category)?.amount ?? 0) }
         return DisclosureGroup(isExpanded: expanded) {
-            ForEach(day.rows) { row in
-                Divider()
-                recordRow(row, document: document)
-            }
+            categoryRows(day.rows, document: document)
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(day.id, format: .dateTime.year().month().day().weekday()).font(.subheadline.bold())
@@ -290,6 +279,26 @@ struct CategoryStatsDetailView: View {
         .ledgerCard()
     }
 
+    @ViewBuilder private func categoryRows(_ rows: [TransactionRow], document: LedgerDocument, showsDate: Bool = false) -> some View {
+        let groups = LedgerSplitGroup.projections(matching: rows.map(\.entry), in: document.entries, category: data?.category)
+        ForEach(rows) { row in
+            if let id = row.entry.splitGroupID, let payment = groups[id] {
+                if row.entry.id == payment.members.first?.id {
+                    DisclosureGroup {
+                        ForEach(payment.members) { member in
+                            recordRow(.init(entry: member), document: document, showsDate: showsDate)
+                        }
+                    } label: {
+                        Text("组合付款 · \(payment.members.count) 笔 · " + money.amount(payment.net, directionRequested: "-"))
+                            .font(.subheadline.bold()).padding(.vertical, 8)
+                    }
+                }
+            } else {
+                recordRow(row, document: document, showsDate: showsDate)
+            }
+        }
+    }
+
     private func recordRow(_ row: TransactionRow, document: LedgerDocument, showsDate: Bool = false) -> some View {
         let category = document.categories.first { $0.id == row.entry.categoryID }
         let parent = category?.parentID.flatMap { id in document.categories.first { $0.id == id } }
@@ -297,8 +306,10 @@ struct CategoryStatsDetailView: View {
         let account = document.accounts.first { $0.id == row.accountID }?.name
         let book = document.books.first { $0.id == row.entry.bookID }?.name
         let value = row.contribution(in: data?.category)
-        let subtitle = [value?.subtitle(), book, account].compactMap { $0 }.joined(separator: " · ")
-        let amount = value.map { LedgerMoneyDisplayOptions().amount($0.amount, directionRequested: route.income ? "+" : "-") } ?? "—"
+        let context = [row.entry.note, book, account, showsDate ? row.entry.accountingDate.formatted(date: .abbreviated, time: .omitted) : nil]
+        let display = value?.display(title: title, income: route.income, money: money, context: context.compactMap { $0 })
+        let subtitle = [display?.subtitle, book, account].compactMap { $0 }.joined(separator: " · ")
+        let amount = display?.amount ?? "—"
 
         return Button {
             requested = row
@@ -318,8 +329,9 @@ struct CategoryStatsDetailView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(amount + "，" + subtitle)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(display?.accessibilityLabel ?? title)
+        .accessibilityValue(display?.accessibilityValue ?? amount)
         .accessibilityHint("查看账单详情")
     }
 

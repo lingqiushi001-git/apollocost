@@ -14,7 +14,8 @@ enum QuickRecordCommit {
         draft.exchangeRate = code == "CNY" ? nil : rate(code)
     }
 
-    static func save(_ draft: EntryDraft, in store: LedgerStore, again: Bool) -> String? {
+    static func save(_ draft: EntryDraft, in store: LedgerStore, again: Bool,
+                     confirming preview: LedgerStore.ExpenseEditPreview? = nil) -> String? {
         if draft.pendingAmountOperation != nil, let error = draft.finishAmountCalculation() { return error }
         guard let minor = Money.parseMinorUnits(draft.amountText), minor > 0 || (minor == 0 && draft.allowsOrdinaryZero) else {
             if draft.allowsOrdinaryZero { return "请输入有效金额，最多输入两位小数。" }
@@ -25,6 +26,6 @@ enum QuickRecordCommit {
         }
         if draft.feeText.isEmpty { draft.feeText = "0" }
         if draft.discountText.isEmpty { draft.discountText = "0" }
-        return again ? store.saveAndPrepareNext(draft) : store.save(draft)
+        return again ? store.saveAndPrepareNext(draft, confirming: preview) : store.save(draft, confirming: preview)
     }
 }

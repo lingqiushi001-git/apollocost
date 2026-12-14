@@ -2332,6 +2332,11 @@ struct OverviewEntryDetail: View {
         return entry.isReimbursementReceipt && entry.currencyCode == "CNY" && entry.originalAmountMinor == nil
     }
     private func openAmount(_ entry: LedgerEntry) {
+        if entry.kind == .expense, !entry.isSplitGroupMember,
+           store.entries.contains(where: { $0.sourceExpenseID == entry.id || $0.isClaimIncome(for: entry.id) }) {
+            state.showsEditor = true
+            return
+        }
         if entry.isReimbursementReceipt {
             guard let selection = store.captureReimbursementSelection(expenseIDs: entry.claimSourceIDs, completed: true) else {
                 state.detailError = "请核对报销状态，或先撤销后续收款。"
@@ -2958,17 +2963,17 @@ struct OverviewEntryDetail: View {
         if entry.discountMinor > 0 {
             related.append("优惠 " + moneyDisplay.entryDiscount(entry))
             let paid = entry.originalDiscountMinor.flatMap { discount in entry.originalAmountMinor.map { moneyDisplay.currency($0 - discount, code: entry.currencyCode) } } ?? moneyDisplay.amount(entry.expensePaidMinor)
-            related.append("实际支出 " + paid)
+            related.append("实付 " + paid)
         }
-        let receipts = store.entries.filter { $0.isClaimIncome(for: entry.id) && $0.claimSourceIDs.count == 1 }
+        let receipts = store.entries.filter { $0.isClaimIncome(for: entry.id) }
             .reduce(Decimal(0)) { $0 + Decimal($1.claimAmount(for: entry.id)) }
         let refunded = store.exactRefundedMinor(for: entry.id)
         if refunded > 0 {
             related.append("退款 " + moneyDisplay.aggregateAmount(refunded))
-            if entry.currencyCode == "CNY", entry.originalAmountMinor == nil, receipts == 0 {
-                let paid = Decimal(entry.expensePaidMinor)
-                related.append((refunded > paid ? "实际收入 " : "实际支出 ") + moneyDisplay.aggregateAmount(abs(refunded - paid)))
-            }
+            related.append("净额 " + moneyDisplay.amount(store.remainingRefundMinor(for: entry.id)))
+            let excess = LedgerRefundIncome.portions(for: entry, in: store.entries, includesExcluded: true)
+                .reduce(Decimal(0)) { $0 + Decimal($1.amount) }
+            if excess > 0 { related.append("超退收入 " + moneyDisplay.aggregateAmount(excess)) }
         }
         if receipts > 0 { related.append("报销入账 " + moneyDisplay.aggregateAmount(receipts)) }
         let relatedText = related.isEmpty ? "" : "(" + related.joined(separator: ", ") + ")"
@@ -3595,6 +3600,10 @@ private struct ReplicaRefundEditor: View {
             ScrollView {
                 VStack(spacing: 7.5) {
                     if let source {
+                        if let impact = store.refundImpact(for: source, amountText: draft.amountText, currencyCode: "CNY",
+                                                           accountID: draft.accountID, date: draft.date) {
+                            Text(impact).font(.caption).foregroundStyle(.orange)
+                        }
                         if source.isReimbursable { ReplicaClaimSummary(store: store, expense: source) }
                         else { HStack(spacing: 8) {
                             let category = store.categories.first { $0.id == source.categoryID }
@@ -5001,6 +5010,8 @@ private struct EmptyStateView: View {
     @Published var showsAdvanced = false
     @Published var showsPreferences = false
     @Published var showsAccountReminder = false
+    @Published var editPreview: LedgerStore.ExpenseEditPreview?
+    @Published var repeatAfterPreview = false
     @Published var userSelectedAccount = false
     @Published var showsDate = false
     @Published var pendingDate = Date()
@@ -5245,6 +5256,11 @@ struct EntryEditorView: View {
                 existingEditor
             }
         }
+        .alert("核对改价影响", isPresented: Binding(get: { transferPanelState.editPreview != nil }, set: { if !$0 { transferPanelState.editPreview = nil } }),
+               presenting: transferPanelState.editPreview) { preview in
+            Button("确认保存") { performRecordSave(again: transferPanelState.repeatAfterPreview, confirming: preview) }
+            Button("取消", role: .cancel) {}
+        } message: { Text($0.text) }
         .onChange(of: store.activeBookID) { newBookID in
             if isExternalEntry, draft.externalURLBookID != newBookID {
                 draft.validationMessage = "当前账本已切换。请关闭此链接草稿后重新打开，不能写入其他账本。"
@@ -5368,7 +5384,7 @@ struct EntryEditorView: View {
                                  ?? "请填写有效的分摊金额；各账户分摊合计必须等于总金额。")
                                 .font(.caption)
                                 .foregroundStyle(splitTotal == Money.parseMinorUnits(draft.amountText) ? Color.secondary : Color.orange)
-                            Text("至少选择两个不同账户，分摊合计须等于总金额；保存后仍是一笔支出。")
+                            Text("至少选择两个不同账户，分摊合计须等于总金额；保存后每户一笔，关联为一组。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
@@ -5424,7 +5440,7 @@ struct EntryEditorView: View {
                                 .foregroundStyle(.secondary)
                         }
                         accountPicker("退款到账账户", selection: binding(\.accountID))
-                        Text("可超过原支出金额；超出部分计作收入，并归入原支出月份。")
+                        Text("可超过原支出金额；超出部分计作收入，并归入退款月份。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -6150,7 +6166,7 @@ struct EntryEditorView: View {
             transferPanelState.showsAccountReminder = true
         } else { performRecordSave(again: isExternalEntry ? false : again) }
     }
-    private func performRecordSave(again: Bool) {
+    private func performRecordSave(again: Bool, confirming preview: LedgerStore.ExpenseEditPreview? = nil) {
         guard !isTemplateEditor else { showTemplateNamePrompt(); return }
         if let message = entryCommitUnavailableMessage {
             draft.validationMessage = message
@@ -6161,10 +6177,15 @@ struct EntryEditorView: View {
             draft.amountText = "0"
         }
         if again && !isExternalEntry {
+            if preview == nil, let impact = store.expenseEditPreview(draft) {
+                transferPanelState.repeatAfterPreview = true
+                transferPanelState.editPreview = impact
+                return
+            }
             let priorBookID = store.activeBookID
             let wasEditing = draft.editingEntryID != nil
             draft.validationMessage = store.saveAndPrepareNext(draft, defaultAccountID: defaultAccountID,
-                                                               allowsHiddenAccounts: preferences.values.allowsHiddenAccounts)
+                                                               allowsHiddenAccounts: preferences.values.allowsHiddenAccounts, confirming: preview)
             if draft.validationMessage == nil {
                 continueDetailDraft(afterSaveFrom: priorBookID)
                 if let sourceBookID = copiedSourceBookID ?? templateSourceBookID { draft.targetBookID = sourceBookID }
@@ -6179,7 +6200,7 @@ struct EntryEditorView: View {
                 applyRecordCurrencyAfterSuccessfulRepeat()
             }
         }
-        else { save() }
+        else { save(confirming: preview) }
     }
 
     private func continueDetailDraft(afterSaveFrom priorBookID: UUID?) {
@@ -6628,7 +6649,7 @@ struct EntryEditorView: View {
         dismiss()
     }
 
-    private func save() {
+    private func save(confirming preview: LedgerStore.ExpenseEditPreview? = nil) {
         guard !isTemplateEditor else { showTemplateNamePrompt(); return }
         if let message = entryCommitUnavailableMessage {
             draft.validationMessage = message
@@ -6638,8 +6659,13 @@ struct EntryEditorView: View {
             draft.validationMessage = "当前账本已切换。请关闭此链接草稿后重新打开，不能写入其他账本。"
             return
         }
+        if preview == nil, let impact = store.expenseEditPreview(draft) {
+            transferPanelState.repeatAfterPreview = false
+            transferPanelState.editPreview = impact
+            return
+        }
         let priorBookID = store.activeBookID
-        if let message = store.save(draft) {
+        if let message = store.save(draft, confirming: preview) {
             draft.validationMessage = message
         } else {
             if let entryID = draft.editingEntryID, let destinationBookID = store.activeBookID,

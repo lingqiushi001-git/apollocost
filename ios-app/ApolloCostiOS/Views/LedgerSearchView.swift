@@ -673,7 +673,7 @@ struct LedgerBillRow: View {
     }
 
     private func amounts(alignment: HorizontalAlignment) -> some View {
-        let sign = entry.kind == .expense ? "−" : [.income, .refund].contains(entry.kind) ? "+" : ""
+        let sign = entry.isReimbursable || entry.isReimbursementReceipt ? "" : entry.kind == .expense ? "−" : [.income, .refund].contains(entry.kind) ? "+" : ""
         let adjustment = expenseAfterRefunds
         let amount = adjustment.map(Money.display) ?? LedgerCurrency.displayEntryAmount(entry)
         let code = entry.crossCurrencyRefund.flatMap { $0.roundedTargetMinor == 0 ? $0.sourceCurrency : nil } ?? entry.currencyCode
@@ -696,14 +696,10 @@ struct LedgerBillRow: View {
     }
 
     private var expenseAfterRefunds: Int64? {
-        guard entry.kind == .expense, !entry.isReimbursable else { return nil }
-        let local = entry.bookID == store.activeBookID
-        let entries = local ? store.entries : store.searchDocument.entries
-        guard entry.discountMinor > 0 || entries.contains(where: {
-            $0.bookID == entry.bookID && $0.kind == .refund && $0.sourceExpenseID == entry.id
-        }) else { return nil }
-        if local { return store.remainingRefundMinor(for: entry.id) }
-        return LedgerReimbursementDisplayOptions.remaining(entry, entries: entries)
+        let entries = entry.bookID == store.activeBookID && !showDate ? store.overviewEntries : store.searchDocument.entries
+        guard let cash = LedgerCategoryContribution.expense(entry, in: entries),
+              cash.refunded > 0 || cash.discount > 0 else { return nil }
+        return cash.amount
     }
 }
 

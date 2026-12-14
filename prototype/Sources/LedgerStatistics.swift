@@ -57,6 +57,29 @@ public struct LedgerCategoryContribution {
     public let refunded: Int64
     public let discount: Int64
 
+    /// Cash after discounts and refunds, independent of claim principal.
+    public static func expense(_ entry: LedgerEntry, in entries: [LedgerEntry]) -> Self? {
+        guard entry.kind == .expense else { return nil }
+        let linked = LedgerRefundIncome.linkedRefunds(for: entry, in: entries)
+        let refunded = Money.boundedMinor(linked.reduce(Decimal(0)) { $0 + Decimal($1.amountMinor) })
+        let net = LedgerReimbursementDisplayOptions.eligible(entry, entries: linked)
+        return Self(amount: net, original: entry.amountMinor, refunded: refunded, discount: entry.discountMinor)
+    }
+
+    public struct Display {
+        public let amount: String
+        public let subtitle: String?
+        public let accessibilityLabel: String
+        public var accessibilityValue: String { [amount, subtitle].compactMap { $0 }.joined(separator: "，") }
+    }
+
+    public func display(title: String, income: Bool, money: LedgerMoneyDisplayOptions = .init(),
+                        context: [String] = []) -> Display {
+        let label = ([title] + context).filter { !$0.isEmpty }.joined(separator: "，")
+        return Display(amount: money.amount(amount, directionRequested: income ? "+" : "-"),
+                       subtitle: subtitle(money), accessibilityLabel: label)
+    }
+
     public func subtitle(_ display: LedgerMoneyDisplayOptions = .init()) -> String? {
         guard refunded > 0 || discount > 0 else { return nil }
         var parts = ["原 " + display.amount(original)]
@@ -135,11 +158,19 @@ public struct LedgerStatisticsSnapshot {
 public enum LedgerStatisticsEngine {
     // Applied refunds reduce their original expense; derived excess income follows
     // the actual refund date, as verified by the isolated cross-month source case.
-    public static func snapshot(document: LedgerDocument, scope: LedgerSearchFilter, period: DateInterval, groupsParents: Bool, showsHidden: Bool = false) -> LedgerStatisticsSnapshot? {
+    public static func snapshot(document: LedgerDocument, scope: LedgerSearchFilter, period: DateInterval, groupsParents: Bool, showsHidden: Bool = false, calendar: Calendar = .current) -> LedgerStatisticsSnapshot? {
         guard period.start < period.end else { return nil }
         var filter = scope; filter.time = .all; filter.start = nil; filter.end = nil
-        let base = LedgerSearchEngine.filter(document, using: filter, asOf: period.start, showsHidden: showsHidden)
-        let items = base.filter { $0.accountingDate >= period.start && $0.accountingDate < period.end }
+        let base = LedgerSearchEngine.filter(document, using: filter, asOf: period.start, calendar: calendar, showsHidden: showsHidden)
+        let items = base.filter {
+            let date = $0.accountingDate(in: calendar)
+            return date >= period.start && date < period.end
+        }
+        // A source filter selects expenses, not the destination accounts of their refunds.
+        let hidden = Set(document.accounts.filter(\.isHidden).map(\.id))
+        let visible = showsHidden || hidden.isEmpty ? document.entries : document.entries.filter {
+            LedgerSearchEngine.accountIDs($0).isDisjoint(with: hidden)
+        }
         let accountTypes = Dictionary(document.accounts.map { ($0.id, $0.displayType) }, uniquingKeysWith: { first, _ in first })
         var result = LedgerStatisticsSnapshot()
         var expenseGroups: [String: LedgerStatisticsCategory] = [:], incomeGroups: [String: LedgerStatisticsCategory] = [:]
@@ -152,7 +183,7 @@ public enum LedgerStatisticsEngine {
             if overflow { valid = false } else { result[keyPath: key] = sum }
         }
         func group(_ amount: Int64, entry: LedgerEntry, derived: String? = nil, title: String? = nil, income: Bool, refunded: Int64 = 0) {
-            guard amount > 0 else { return }
+            guard amount > 0 || entry.isSplitGroupMember else { return }
             var category = document.categories.first { $0.id == entry.categoryID }
             if groupsParents, let parent = category?.parentID { category = document.categories.first { $0.id == parent } ?? category }
             let key = derived ?? category?.id.uuidString ?? ((entry.bookID?.uuidString ?? "") + ":" + entry.category)
@@ -189,19 +220,20 @@ public enum LedgerStatisticsEngine {
             case .expense:
                 let (rawPaid, overflow) = entry.amountMinor.subtractingReportingOverflow(entry.discountMinor)
                 guard !overflow else { return nil }
-                let paid = max(0, rawPaid)
+                let paid = entry.foreignExpensePaidMinor ?? max(0, rawPaid)
                 var refunded: Int64 = 0
-                for refund in LedgerRefundIncome.linkedRefunds(for: entry, in: base) {
+                for refund in LedgerRefundIncome.linkedRefunds(for: entry, in: visible) {
                     let (sum, overflow) = refunded.addingReportingOverflow(refund.amountMinor)
                     guard !overflow else { return nil }; refunded = sum
                 }
-                let applied = LedgerRefundIncome.preciseAppliedBaseMinor(for: entry, in: base) ?? min(paid, refunded)
+                let applied = LedgerRefundIncome.preciseAppliedBaseMinor(for: entry, in: visible) ?? min(paid, refunded)
                 let net = paid - min(paid, applied)
                 if entry.isReimbursable {
                     if entry.reimbursementAmountMinor > 0 { track("reimbursed", entry) }
-                    if [.pending, .partial].contains(entry.reimbursementStatus) && net > entry.reimbursementAmountMinor { track("pending", entry) }
+                    let pending = LedgerReimbursementDisplayOptions.remaining(entry, entries: document.entries)
+                    if pending > 0 { track("pending", entry) }
                     add(entry.reimbursementAmountMinor, \.reimbursed)
-                    add([ReimbursementStatus.closed, .completed, .refunded].contains(entry.reimbursementStatus) ? 0 : max(0, net - entry.reimbursementAmountMinor), \.pending)
+                    add(pending, \.pending)
                     continue
                 }
                 track("expense", entry)
@@ -219,7 +251,7 @@ public enum LedgerStatisticsEngine {
                 group(entry.feeMinor, entry: entry, derived: "transfer-fee", title: "转账手续费", income: false)
                 group(entry.discountMinor, entry: entry, derived: "transfer-discount", title: "转账优惠", income: true)
             case .refund:
-                if let portion = LedgerRefundIncome.portion(forRefund: entry, in: document.entries) {
+                if let portion = LedgerRefundIncome.portion(forRefund: entry, in: visible) {
                     track("refundIncome", entry);track("income", entry)
                     add(portion.amount, \.refundIncome);add(portion.amount, \.income)
                     group(portion.amount, entry: entry, derived: "refund-excess", title: "退款收入", income: true)
@@ -229,7 +261,7 @@ public enum LedgerStatisticsEngine {
         }
         guard valid else { return nil }
         let order: (LedgerStatisticsCategory, LedgerStatisticsCategory) -> Bool = { $0.amount == $1.amount ? $0.name < $1.name : $0.amount > $1.amount }
-        result.expenseCategories = expenseGroups.values.sorted(by: order); result.incomeCategories = incomeGroups.values.sorted(by: order)
+        result.expenseCategories = expenseGroups.values.filter { $0.amount > 0 }.sorted(by: order); result.incomeCategories = incomeGroups.values.sorted(by: order)
         return result
     }
 }

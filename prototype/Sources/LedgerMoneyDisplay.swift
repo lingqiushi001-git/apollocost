@@ -80,8 +80,13 @@ public struct LedgerMoneyDisplayOptions: Equatable, Sendable {
 
     /// Controls only an explicit, pre-existing transaction direction prefix.
     public func direction(_ requested: String, amount: String) -> String {
+        guard amount.contains(where: { "123456789".contains($0) }) else {
+            if amount.contains("0"), let sign = amount.first, ["-", "−", "+"].contains(sign) {
+                return String(amount.dropFirst())
+            }
+            return amount
+        }
         guard showsDirectionSigns, ["+", "-", "−"].contains(requested),
-              amount.contains(where: { "123456789".contains($0) }),
               !amount.hasPrefix("-"), !amount.hasPrefix("−") else { return amount }
         return requested + amount
     }

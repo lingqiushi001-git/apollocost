@@ -1447,11 +1447,12 @@ public enum LedgerRefundIncome {
     /// rate after accumulating refunds in its original currency.
     public static func preciseAppliedBaseMinor(for expense: LedgerEntry, in entries: [LedgerEntry],
                                         matching: (LedgerEntry) -> Bool = { !$0.excludeFromIncomeExpense }) -> Int64? {
-        guard expense.kind == .expense, expense.currencyCode != "CNY", expense.discountMinor == 0,
-              expense.originalDiscountMinor == nil, let original = expense.originalAmountMinor, original > 0,
+        guard expense.kind == .expense, expense.currencyCode != "CNY",
+              let original = expense.originalAmountMinor, original > 0,
+              expense.foreignExpensePaidMinor != nil || (expense.discountMinor == 0 && expense.originalDiscountMinor == nil),
               let rateText = expense.exchangeRate, LedgerCurrency.convert(original, rate: rateText) == expense.amountMinor,
               var rate = Decimal(string: rateText, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
-        var remaining = Decimal(original)
+        var remaining = Decimal(original - (expense.originalDiscountMinor ?? 0))
         for refund in linkedRefunds(for: expense, in: entries, matching: matching) {
             let value: Decimal
             if let cross = refund.crossCurrencyRefund {
@@ -1474,8 +1475,8 @@ public enum LedgerRefundIncome {
         let status = NSDecimalMultiply(&converted, &remainingInput, &rate, .plain)
         guard status == .noError || status == .lossOfPrecision else { return nil }
         NSDecimalRound(&rounded, &converted, 0, .plain)
-        guard rounded >= 0, rounded <= Decimal(expense.amountMinor) else { return nil }
-        return expense.amountMinor - NSDecimalNumber(decimal: rounded).int64Value
+        guard rounded >= 0, rounded <= Decimal(expense.expensePaidMinor) else { return nil }
+        return expense.expensePaidMinor - NSDecimalNumber(decimal: rounded).int64Value
     }
 
     public static func portion(forRefund refund: LedgerEntry, in entries: [LedgerEntry],
@@ -1490,7 +1491,7 @@ public enum LedgerRefundIncome {
             .filter { $0.refund.date >= start && $0.refund.date < end }
     }
     public static func portions(for expense: LedgerEntry, in entries: [LedgerEntry], includesExcluded: Bool = false) -> [LedgerRefundIncomePortion] {
-        guard expense.kind == .expense, !expense.isReimbursable, !expense.excludeFromIncomeExpense else { return [] }
+        guard expense.kind == .expense, !expense.excludeFromIncomeExpense else { return [] }
         let (paid, overflow) = expense.amountMinor.subtractingReportingOverflow(expense.discountMinor)
         guard !overflow else { return [] }
         var remainder = max(0, paid)
@@ -1520,9 +1521,10 @@ public enum LedgerRefundIncome {
     // can create or erase a cent after multiple refunds.
     private static func foreignCurrencyPortions(for expense: LedgerEntry, refunds: [LedgerEntry],
                                                 includesExcluded: Bool) -> [LedgerRefundIncomePortion]? {
-        guard expense.currencyCode != "CNY", expense.discountMinor == 0,
+        guard expense.currencyCode != "CNY",
+              expense.foreignExpensePaidMinor != nil || (expense.discountMinor == 0 && expense.originalDiscountMinor == nil),
               let original = expense.originalAmountMinor, original > 0 else { return nil }
-        var remainder = Decimal(original)
+        var remainder = Decimal(original - (expense.originalDiscountMinor ?? 0))
         var result: [LedgerRefundIncomePortion] = []
         for refund in refunds {
             let targetAmount: Decimal

@@ -3,14 +3,14 @@ title: ApolloCost 1.0 Wave 2 锁定设计与分片执行计划（R05/R06/R12/R13
 domain: product/apollocost
 source_bot: antigravity
 type: execution_plan
-status: 进行中（Slice 1–2 已验收固化，待续跑 Slice 3–5）
-date: 2026-12-13
+status: 已完成（Slice 1–5 全部独立实证验收通过，待用户终审）
+date: 2026-12-14
 ---
 
 # ApolloCost 1.0 Wave 2 锁定设计与分片执行计划（R05/R06/R12/R13）
 
 > [!NOTE]
-> **执行状态声明（2026-12-13）**：本方案已根据用户对 [核心业务规则详设附录 C](./APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md#附录-c--六项新增取舍拍板定案wave-2-已锁定) 第 1–5 项的拍板正式锁定。**Slice 1（Schema v45 + R05）** 与 **Slice 2（R06 同级组合付款极简模型）** 已完成并经独立实证验收通过、随阶段 commit 固化；因 Codex Astra 6.3 触及额度上限（预计 2026-12-14 02:45 恢复），暂停于 Slice 3 之前。新对话可直接按本计划第五章接续指南，从 **Slice 3（R12）→ Slice 4（R13）→ Slice 5（终审）** 派单执行并逐片验收。
+> **执行状态声明（2026-12-14）**：本方案已根据用户对 [核心业务规则详设附录 C](./APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md#附录-c--六项新增取舍拍板定案wave-2-已锁定) 第 1–5 项的拍板正式锁定并完成全部 5 个切片的实施与独立实证验收。**Slice 1–2（Schema v45 + R05 + R06）**固化于 `5976638`，**Slice 3（R12）**固化于 `8c6fae4`，**Slice 4（R13）**固化于 `d7d8016`，**Slice 5（R03/R11 聚合复核 + 全量回归门禁）**已在本端全绿放行并随终审提交固化。
 
 ---
 
@@ -60,7 +60,7 @@ date: 2026-12-13
   - 测试：`prototype/Tests/ApolloCostCoreTests/Phase2TransactionsAndBudgetTests.swift` 及相关组测试
 - **验收门槛**：通过 **G 矩阵（适配极简子账目模型）**——余额逐户一致，0 父单零双计；组合卡片折叠前后统计/预算/小票总额恒等；子账目可独立多次退款与单笔/批量报销；整组共享字段同步修改、整组跨本全过或全拒；删至剩 1 笔自动解组并保留其 ID，删锚点先移交共享附件。
 
-### Slice 3 · R12 多源导入重复确认与确定性副本 ID（⏳ 待执行）
+### Slice 3 · R12 多源导入重复确认与确定性副本 ID（✅ 已验收固化）
 - **目标**：打通严格路径与复核路径同源解析，实现完整候选集展示「重复 · 仅导 N−K」与「不重复 · 全量导 N」弹窗、确定性 UUIDv8 副本派生、导入历史映射及精确按批撤销。
 - **核心改动文件**：
   - Core：`prototype/Sources/LedgerCSVImport.swift`、`prototype/Sources/LedgerWechatFile.swift`、`prototype/Sources/FinanceModels.swift`、`prototype/Sources/LedgerStore.swift`
@@ -68,7 +68,7 @@ date: 2026-12-13
   - 测试：`prototype/Tests/ApolloCostCoreTests/ImportReviewTests.swift`、`prototype/scripts/verify-csv-import.sh`、`prototype/scripts/verify-wechat-file.sh`
 - **验收门槛**：通过详设第三章 **D 矩阵（D1–D7）**——LF/CRLF/CR 混合及 BOM 兼容一致；100 条重复 1 条分别选导 99 / 100 / 取消全部准确；全重时仍可选全量导入，选“重复”则提示无新记录且不建空批次；副本 ID 冲突递增且可复算；删除新批次不伤旧账且支持批内退款对批外原单的回算撤销。
 
-### Slice 4 · R13 前台静默自动补记与暂停恢复（⏳ 待执行）
+### Slice 4 · R13 前台静默自动补记与暂停恢复（✅ 已验收固化）
 - **目标**：升级周期图与入账日期校验，实现多授权账本后台静默补齐、单轮 100/30 限额、执行时参考汇率冻结、确定性 `scheduledDayKey` + UUIDv8 防重、5a 静默仅异常提示、5b 恢复二选一。
 - **核心改动文件**：
   - Core：`prototype/Sources/LedgerRecurring.swift`、`prototype/Sources/LedgerRecurringLedger.swift`、`prototype/Sources/LedgerStore+Recurring.swift`、`prototype/Sources/LedgerPersistence.swift`
@@ -76,7 +76,7 @@ date: 2026-12-13
   - 测试：`prototype/Tests/ApolloCostCoreTests/Phase3PlansTests.swift`、`prototype/scripts/verify-recurring-domain.sh`、`prototype/scripts/verify-recurring-store.sh`
 - **验收门槛**：通过详设第四章 **C 矩阵（C1–C7，含 5a/5b 定案断言）**——跨月漏期归回原 `scheduledAt`、创建与执行时间为 `floor(now)`；多授权未归档账本均可补记且不切本；单轮 100/30 限额防卡死可续跑；成功完成时首页无横幅/弹窗，失败或触限出轻提示条；暂停恢复「从下一个未来到期日起续排」通过 `skippedPeriods` 审计且重开/重放均通过 `validateGraph`。
 
-### Slice 5 · R03/R11 聚合复核 + 全量双端回归门禁（⏳ 待执行）
+### Slice 5 · R03/R11 聚合复核 + 全量双端回归门禁（✅ 已验收固化）
 - **目标**：复核 R03（超额退款、原额改低、零值去负号）与 R11（统计分类钻取净额主显）在 R06 关联子单与 R05 多次部分报销场景下的一致性，完成全仓构建与自动化回归放行。
 - **核心验证命令**：
   - `swift test --package-path prototype`
@@ -103,16 +103,20 @@ date: 2026-12-13
 |---|---|---|---|
 | **Slice 1 · Schema v45 + R05** | **✅ 已验收固化** | `prototype/Sources/LedgerReimbursementAllocation.swift`、`FinanceModels.swift`（`wave2RulesSchemaVersion = 45`）、`LedgerLocalPreferences.swift`、`LedgerStore.swift`、`Wave2R05AllocationTests.swift` 及双端设置/报销 UI | A 矩阵（11 项新单测）+ `verify-grouped-claim-edit.sh`（200 项）等通过 |
 | **Slice 2 · R06 极简关联子单** | **✅ 已验收固化** | `prototype/Sources/LedgerSplitGroup.swift`、`LedgerModels.swift`（新增 `splitGroupID` / `splitLineIndex`、彻底移除 `LedgerEntry.splitLines` 且旧非空 JSON 报错拒读）、`Wave2R06SplitGroupTests.swift`、全量 Core/iOS/Mac/夹具/脚本收口 | G 矩阵（7 项新单测）+ 5 套核心回归 + iOS/Mac 编译通过 |
-| **Slice 3 · R12 导入确认与副本 ID** | **⏳ 待执行** | 见第三章 Slice 3（`LedgerCSVImport.swift`、`LedgerWechatFile.swift`、`FinanceModels.swift`、`LedgerStore.swift`、双端弹窗、`ImportReviewTests.swift`） | D 矩阵（D1–D7）+ `verify-csv-import.sh` / `verify-wechat-file.sh` |
-| **Slice 4 · R13 静默补记与恢复** | **⏳ 待执行** | 见第三章 Slice 4（`LedgerRecurring.swift`、`LedgerRecurringLedger.swift`、`LedgerStore+Recurring.swift`、双端 UI 5a=B / 5b=B、`Phase3PlansTests.swift`） | C 矩阵（C1–C7）+ `verify-recurring-domain.sh` / `verify-recurring-store.sh` |
-| **Slice 5 · R03/R11 + 全量门禁** | **⏳ 待执行** | 见第三章 Slice 5（超退/改低/分类钻取净额在 R06+R05 下的聚合复核 + 全仓构建与脚本全绿） | 全量 `swift test` + `run-core-regression.sh` + 全部专项脚本 + 双端编译 |
+| **Slice 3 · R12 导入确认与副本 ID** | **✅ 已验收固化**（`8c6fae4`） | `prototype/Sources/LedgerImportDecision.swift`、`LedgerCSVImport.swift`、`LedgerWechatFile.swift`、`FinanceModels.swift`、`LedgerModels.swift`、`LedgerStore.swift`、`ReplicaCSVImport.swift`、`ImportCenterView.swift`、`Wave2R12ImportTests.swift` | D 矩阵（D1–D7）+ 8 套导入/会话脚本 + 完整备份验证通过 |
+| **Slice 4 · R13 静默补记与恢复** | **✅ 已验收固化**（`d7d8016`） | `prototype/Sources/LedgerRecurring.swift`、`LedgerRecurringLedger.swift`、`LedgerStore+Recurring.swift`、`PlanDueBanners.swift`、`RecurringView.swift`、`ReplicaRecurring.swift`、`Wave2R13RecurringTests.swift` 及 `same-day-cross-currency-snapshot.json` | C 矩阵（C1–C7，含 5a=B / 5b=B）+ 5 套周期专项脚本 + 核心回归 5/5 通过 |
+| **Slice 5 · R03/R11 + 全量门禁** | **✅ 已验收固化** | `LedgerMoneyDisplay.swift`、`LedgerStatistics.swift`、`LedgerReceipt.swift`、`LedgerReimbursementAllocation.swift`、`LedgerSearch.swift`、`LedgerStore.swift`、双端分类钻取/退款/编辑视图、`Wave2R03R11AggregationTests.swift` | R03×R05×R06 与 R11×(R05/R06/R12/R13) 10 项测试函数（13 组用例）+ 全量双端回归门禁全绿 |
 
-### 5.2 Slice 1–2 叠加态已实证验收记录（2026-12-13）
+### 5.2 Slice 1–5 叠加态全量实证验收记录（2026-12-14）
 
-- **Core 单元测试**：`84/84` 全部通过（XCTest `13/13` + Swift Testing `71/71`，9 Suites，含 R05 + R06 全部新增用例）。
-- **核心回归套件**：`zsh prototype/scripts/run-core-regression.sh` 全部 **5 套通过**（同日开户跨币、265 项跨币转账、64 项信用卡多币种、146 项账户分组、首页退报开关隔离）。
-- **R05 / R06 专项与冒烟**：`verify-grouped-claim-edit.sh`（200 项）、`verify-batch-boundaries.sh`（40 项）、`verify-book-move.sh`（184 项）、`verify-refund-book-move.sh`（72 项）、`ios-app/Verification/run-local-store-smoke.sh`（7 组）全部通过。
-- **双端编译验证**：`zsh prototype/scripts/build.sh` 成功产出并签名 `prototype/.build/ApolloCost.app`；iOS 17 模拟器 `ApolloCostCore` 编译及 `ApolloCostiOS` 全源码类型检查通过（`IOS_TYPECHECK_PASS`）；`git diff --check prototype/ ios-app/` 零异常。
+- **Core 单元测试**：`121/121` 全部通过（XCTest `13/13` + Swift Testing `108/108`，12 Suites，完整覆盖 R05 A1–A6、R06 G1–G6、R12 D1–D7、R13 C1–C7 及 R03/R11 聚合复核）。
+- **核心回归与 iOS 冒烟**：`zsh prototype/scripts/run-core-regression.sh` 全部 **5 套通过**（同日开户跨币 18 项、跨币转账 265 项、信用卡多币种 64 项、账户分组 146 项、首页退报开关隔离）；`zsh ios-app/Verification/run-local-store-smoke.sh` 全部 **7 组通过**。
+- **Wave 2 全量关联专项脚本（21 套全部通过）**：
+  - 报销/批改/跨本/统计/备份/偏好：`verify-grouped-claim-edit.sh`（200 项）、`verify-batch-boundaries.sh`（40 项）、`verify-book-move.sh`（184 项）、`verify-refund-book-move.sh`（72 项）、`verify-claims.sh`（120 项）、`verify-statistics.sh`（65 项）、`verify-complete-local-backup.sh`（57 项）、`verify-preference-migration.sh`（32 项）。
+  - 多源导入与会话：`verify-csv-import.sh`（436 项）、`verify-wechat-file.sh`（5 组编码夹具与拒绝检查）、`verify-wechat-preview-identity-20261129.sh`、`verify-wechat-refund-boundary-20261129.sh`、`verify-wechat-refund-import-20261129.sh`、`verify-xlsx-import.sh`（60 项）、`verify-import-write-failure-d75.sh`、`verify-screenshot-session.sh`（19 项）。
+  - 周期计划与补记：`verify-recurring-domain.sh`（122 项）、`verify-recurring-store.sh`（10 组专项）、`verify-recurring-metadata-GN-domain.sh`（27 项）、`verify-recurring-rules-GA.sh`（62 项）、`verify-recurring-rules-store-GA.sh`（62 项）。
+- **双端编译验证**：`zsh prototype/scripts/build.sh` 成功产出并签名 `prototype/.build/ApolloCost.app`；iOS 17 模拟器（`arm64-apple-ios17.0-simulator`）`ApolloCostCore` 编译及 `ApolloCostiOS` 全源码类型检查通过（`IOS_TYPECHECK_PASS`）；`git diff --check prototype/ ios-app/` 零异常；Excel 导出维持 25/8/4 列约定不变。
+- **历史/外部依赖脚本披露（非 Wave 2 阻塞项）**：仓库另有 7 个历史/外部夹具依赖脚本未纳入自动全绿放行（`verify-installment-interest-GD.sh` 原草稿缺失、用现行分期源码替代跑通 73 项；`verify-installment-precision-GE.sh` 与 `verify-installment-preview-GE.sh` 原草稿缺失且含已淘汰的拒三位小数旧断言；`verify-screenshot-recognition.sh` 缺少冻结 PNG 夹具；`verify-screenshot-recognition-order-orientation.sh` 受沙箱 Vision 执行与自动审批拒绝限制；`verify-overview-latency.sh` 含已停用的旧 `splitLines` 字段；`verify-stage1-fixture.sh` 缺少第一阶段冻结样本）。此外，双端实际 UI 点击展开/折叠与 VoiceOver 朗读仍需真机或模拟器交互点检。
 
 ### 5.3 新对话沙箱验证命令备忘（避坑）
 

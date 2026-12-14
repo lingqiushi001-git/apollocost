@@ -250,7 +250,7 @@ struct StatsView: View {
         let showsHidden = store.showsHiddenAccountsAndBills
         func snapshot(_ interval: DateInterval, groupsParents: Bool = true) -> LedgerStatisticsSnapshot? {
             LedgerStatisticsEngine.snapshot(document: document, scope: filter, period: interval,
-                                            groupsParents: groupsParents, showsHidden: showsHidden)
+                                            groupsParents: groupsParents, showsHidden: showsHidden, calendar: calendar)
         }
         let totals = snapshot(current)
         let comparisonPeriod = cycle.isRange ? nil : comparison.period(before: current, cycle: cycle,
@@ -278,7 +278,7 @@ struct StatsView: View {
         let owners = AssetPreferences.ownerOptions(store: store, enabled: ownerEnabled)
         func observation(at cutoff: Date, projected: Bool) -> AssetObservation {
             AssetObservation(id: previousDay(cutoff), projected: projected,
-                             totals: store.assetDisplayTotals(options: owners, asOf: cutoff, statisticsScope: scope))
+                             totals: store.assetDisplayTotals(options: owners, asOf: cutoff, statisticsScope: scope, calendar: calendar))
         }
 
         assets = LedgerStatisticsPeriod.buckets(in: period, cycle: cycle, calendar: calendar).flatMap { bucket -> [AssetObservation] in

@@ -39,19 +39,19 @@ public struct LedgerReceiptSummary {
 extension LedgerStore {
     // Only reads the active book. Refund attribution and transfer derivatives stay
     // in the existing accounting methods; no receipt action posts a new entry.
-    public func receiptSummary(for date: Date, display: ReceiptDisplay = .all, categoryID: UUID? = nil) -> LedgerReceiptSummary {
-        guard let day = Calendar.current.dateInterval(of: .day, for: date) else { return LedgerReceiptSummary(lines: []) }
-        let visible = overviewEntries.filter { !$0.excludeFromIncomeExpense && $0.accountingDate >= day.start && $0.accountingDate < day.end }
+    public func receiptSummary(for date: Date, display: ReceiptDisplay = .all, categoryID: UUID? = nil, calendar: Calendar = .current) -> LedgerReceiptSummary {
+        guard let day = calendar.dateInterval(of: .day, for: date) else { return LedgerReceiptSummary(lines: []) }
+        let visible = overviewEntries.filter { !$0.excludeFromIncomeExpense && $0.accountingDate(in: calendar) >= day.start && $0.accountingDate(in: calendar) < day.end }
         var selectedCategories = Set(categoryID.map { [$0] } ?? [])
         if let categoryID { selectedCategories.formUnion(categories.filter { $0.parentID == categoryID }.map(\.id)) }
         func line(_ summary: CategoryExpenseSummary, kind: EntryKind) -> LedgerReceiptLine? {
             if categoryID != nil && !(summary.categoryID.map(selectedCategories.contains) ?? false) { return nil }
             let sourceIDs: Set<UUID>
             if ["transfer-fee", "transfer-discount", "refund-excess"].contains(summary.id) {
-                sourceIDs = Set(sourcesForDerivedCategory(summary.id, from: day.start, to: day.end).map(\.id))
+                sourceIDs = Set(sourcesForDerivedCategory(summary.id, from: day.start, to: day.end, calendar: calendar).map(\.id))
             } else {
                 sourceIDs = Set(visible.filter { entry in
-                    guard entry.kind == kind else { return false }
+                    guard entry.kind == kind, !entry.isReimbursable, !entry.isReimbursementReceipt else { return false }
                     if let id = summary.categoryID { return entry.categoryID == id }
                     return summary.id == "name:" + entry.category
                 }.map(\.id))
@@ -59,8 +59,8 @@ extension LedgerStore {
             return LedgerReceiptLine(id: kind.rawValue + ":" + summary.id, name: summary.name, kind: kind, amountMinor: summary.exactAmount, sourceIDs: sourceIDs)
         }
         var result: [LedgerReceiptLine] = []
-        if display != .income { result += expenseByCategory(from: day.start, to: day.end, includesTransferFees: true).compactMap { line($0, kind: .expense) } }
-        if display != .expense { result += incomeByCategory(from: day.start, to: day.end).compactMap { line($0, kind: .income) } }
+        if display != .income { result += expenseByCategory(from: day.start, to: day.end, includesTransferFees: true, calendar: calendar).compactMap { line($0, kind: .expense) } }
+        if display != .expense { result += incomeByCategory(from: day.start, to: day.end, calendar: calendar).compactMap { line($0, kind: .income) } }
         return LedgerReceiptSummary(lines: result)
     }
 }

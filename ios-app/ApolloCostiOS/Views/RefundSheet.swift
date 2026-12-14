@@ -50,7 +50,12 @@ struct RelatedTransactionSections: View {
             }
             if store.canRecordRefund(for: entry) {
                 Section("退款") {
-                    LabeledContent("尚未退回", value: Money.display(store.remainingRefundMinor(for: entry.id)))
+                    LabeledContent("实付", value: Money.display(entry.expensePaidMinor))
+                    LabeledContent("已退", value: Money.display(store.refundedMinor(for: entry.id)))
+                    LabeledContent("退款后净额", value: Money.display(store.remainingRefundMinor(for: entry.id)))
+                    let excess = LedgerRefundIncome.portions(for: entry, in: store.entries, includesExcluded: true)
+                        .reduce(Decimal(0)) { $0 + Decimal($1.amount) }
+                    if excess > 0 { LabeledContent("超退收入", value: LedgerMoneyDisplayOptions().aggregateAmount(excess)) }
                     Button(refunds.isEmpty ? "登记退款" : "再次退款") { refundSource = entry }
                     ForEach(refunds) { refund in
                         Button { selectedRow = .init(entry: refund) } label: {
@@ -137,6 +142,10 @@ struct RefundSheet: View {
                     AccountChoice(title: "到账账户", accounts: controller.store.selectableAccounts(in: source.bookID), selection: $accountID)
                     DatePicker("退款日期", selection: $date, in: Calendar.current.startOfDay(for: source.date)...)
                     TextField("备注", text: $note)
+                    if let impact = controller.store.refundImpact(for: source, amountText: amount, currencyCode: code,
+                                                                  accountID: accountID, date: date) {
+                        Text(impact).font(.footnote).foregroundStyle(theme.accentText)
+                    }
                 }
                 if let error { Text(error).foregroundStyle(theme.expense) }
             }.navigationTitle("登记退款").navigationBarTitleDisplayMode(.inline)

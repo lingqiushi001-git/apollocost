@@ -46,6 +46,7 @@ struct QuickRecordSheet: View {
     @State private var manuallySelectedAccount = false
     @State private var showAccountReminder = false
     @State private var pendingSaveAgain = false
+    @State private var editPreview: LedgerStore.ExpenseEditPreview?
     @State private var usesOrdinaryPreferences: Bool
     @State private var notice: String?
     @State private var didCompleteSave = false
@@ -214,6 +215,11 @@ struct QuickRecordSheet: View {
                     }
             }
         }
+        .alert("核对改价影响", isPresented: Binding(get: { editPreview != nil }, set: { if !$0 { editPreview = nil } }),
+               presenting: editPreview) { preview in
+            Button("确认保存") { save(again: pendingSaveAgain, confirmedAccount: true, confirming: preview) }
+            Button("取消", role: .cancel) {}
+        } message: { Text($0.text) }
         .confirmationDialog("尚未选择账户", isPresented: $showAccountReminder, titleVisibility: .visible) {
             Button("继续保存") { save(again: pendingSaveAgain, confirmedAccount: true) }
             Button("返回选择", role: .cancel) {}
@@ -614,7 +620,7 @@ struct QuickRecordSheet: View {
     private func fillMissingRate() {
         if code != "CNY", draft.exchangeRate?.isEmpty != false { draft.exchangeRate = controller.rate(code) }
     }
-    private func save(again: Bool, confirmedAccount: Bool = false) {
+    private func save(again: Bool, confirmedAccount: Bool = false, confirming preview: LedgerStore.ExpenseEditPreview? = nil) {
         guard !didCompleteSave, !isExternalConfirmation || !again else { return }
         guard controller.canWrite(bookID: openingBookID) else { draft.validationMessage = "账本已切换或只读，请重新打开记账。"; return }
         if isTemplateEditor {
@@ -643,10 +649,15 @@ struct QuickRecordSheet: View {
             showAccountReminder = true
             return
         }
+        if preview == nil, let impact = store.expenseEditPreview(draft) {
+            pendingSaveAgain = again
+            editPreview = impact
+            return
+        }
         let savedKind = draft.kind
         let remember = isOrdinaryDraft && [.expense, .income, .transfer].contains(savedKind)
             && store.recordPreferencesSnapshot.remembersLastRecordKind == true
-        let error = QuickRecordCommit.save(draft, in: store, again: again)
+        let error = QuickRecordCommit.save(draft, in: store, again: again, confirming: preview)
         draft.validationMessage = error
         guard error == nil else { return }
         let preferencesError = remember ? store.updateRecordPreferences { $0.lastRecordKind = savedKind.rawValue } : nil

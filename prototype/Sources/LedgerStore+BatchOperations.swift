@@ -533,43 +533,98 @@ extension LedgerStore {
         return "\(accountName(row.accountID)) · 原额 \(Money.display(row.amountMinor)) · 优惠 \(Money.display(row.discountMinor)) · \(status)"
     }
 
-    /// Reuse the settlement calculation on a copy. Receipts keep their actual
-    /// amounts, including when several payments share one batch receipt.
+    public struct ExpenseEditPreview: Equatable {
+        public let text: String
+        fileprivate let rows: [LedgerEntry]
+        fileprivate let proposed: [LedgerEntry]
+    }
+
+    /// Bind the confirmation to both the price and the current receipt graph.
+    public func expenseEditPreview(_ draft: EntryDraft) -> ExpenseEditPreview? {
+        guard let original = draft.editedEntrySnapshot, original.kind == .expense, draft.kind == .expense,
+              entries.contains(original) else { return nil }
+        if original.isSplitGroupMember {
+            return splitEditPreview(draft.splitLines)
+        }
+        guard !draft.isSplitPayment, let gross = draft.previewAmountMinor(),
+              let discount = Money.parseMinorUnits(draft.discountText.isEmpty ? "0" : draft.discountText) else { return nil }
+        var row = original
+        if original.currencyCode != "CNY" {
+            guard let rate = original.exchangeRate, rate == draft.exchangeRate,
+                  let converted = LedgerCurrency.convert(gross, rate: rate) else { return nil }
+            row.amountMinor = converted
+            row.originalAmountMinor = gross
+        } else {
+            row.amountMinor = gross
+        }
+        guard discount <= row.amountMinor else { return nil }
+        row.discountMinor = discount
+        return editPreview([row])
+    }
+
     public func splitPaymentImpact(_ lines: [EntrySplitDraft]) -> String? {
+        splitEditPreview(lines)?.text
+    }
+
+    private func splitEditPreview(_ lines: [EntrySplitDraft]) -> ExpenseEditPreview? {
         guard EntrySplitDraft.discountAllocation(in: lines) != nil else { return nil }
+        let proposed: [LedgerEntry] = lines.compactMap { line in
+            guard var row = entries.first(where: { $0.id == line.id && $0.isSplitGroupMember }),
+                  let gross = Money.parseMinorUnits(line.amountText),
+                  let discount = Money.parseMinorUnits(line.discountText.isEmpty ? "0" : line.discountText) else { return nil }
+            row.amountMinor = gross
+            row.discountMinor = discount
+            row.accountID = line.accountID
+            return row
+        }
+        return editPreview(proposed)
+    }
+
+    private func editPreview(_ proposed: [LedgerEntry]) -> ExpenseEditPreview? {
         var trial = entries
         var changed = Set<UUID>()
+        for row in proposed {
+            guard let index = trial.firstIndex(where: { $0.id == row.id }),
+                  trial[index].expensePaidMinor != row.expensePaidMinor else { continue }
+            changed.insert(row.id)
+            trial[index] = row
+        }
+        guard let text = settlementImpact(changed, trial: trial) else { return nil }
+        return ExpenseEditPreview(text: text, rows: entries, proposed: proposed)
+    }
+
+    func settlementImpact(_ changed: Set<UUID>, trial input: [LedgerEntry]) -> String? {
+        guard !changed.isEmpty else { return nil }
+        var trial = input, available = categories
         var changes = [String]()
-        for line in lines {
-            guard let index = trial.firstIndex(where: { $0.id == line.id && $0.isSplitGroupMember }),
-                  let gross = Money.parseMinorUnits(line.amountText),
-                  let discount = Money.parseMinorUnits(line.discountText.isEmpty ? "0" : line.discountText) else { continue }
-            let paid = gross - discount
-            let previous = trial[index].expensePaidMinor
-            guard paid != previous else { continue }
-            changed.insert(line.id)
-            trial[index].amountMinor = gross
-            trial[index].discountMinor = discount
-            let refund = refundedMinor(for: line.id)
-            let before = max(0, refund - previous), after = max(0, refund - paid)
+        for old in entries where changed.contains(old.id) {
+            guard let row = trial.first(where: { $0.id == old.id }) else { return nil }
+            let before = LedgerRefundIncome.portions(for: old, in: entries).reduce(Decimal(0)) { $0 + Decimal($1.amount) }
+            let after = LedgerRefundIncome.portions(for: row, in: trial).reduce(Decimal(0)) { $0 + Decimal($1.amount) }
+            let name = accountName(row.accountID)
             if before != after {
-                changes.append(accountName(line.accountID) + " 超退收入 " + Money.display(before) + " → " + Money.display(after))
+                let money = LedgerMoneyDisplayOptions()
+                changes.append(name + " 超退收入 " + money.aggregateAmount(before) + " → " + money.aggregateAmount(after))
+            }
+            if row.isReimbursable {
+                Self.refreshReimbursement(for: row.id, in: &trial, touchUpdatedAt: false)
+                guard let updated = trial.first(where: { $0.id == row.id }) else { return nil }
+                func principal(_ source: LedgerEntry, in rows: [LedgerEntry]) -> String {
+                    let pending = LedgerReimbursementDisplayOptions.remaining(source, entries: rows)
+                    return "已核销 " + Money.display(source.reimbursementAmountMinor) + " · 待报 " + Money.display(pending)
+                }
+                changes.append(name + " " + principal(old, in: entries) + " → " + principal(updated, in: trial))
             }
         }
-        guard !changed.isEmpty else { return nil }
-        let receipts = entries.filter { !$0.claimSourceIDs.isDisjoint(with: changed) }
-        if !receipts.isEmpty {
-            var available = categories
-            guard Self.refreshReplicaReimbursementAdjustments(for: changed, entries: &trial, categories: &available) else {
-                return "无法核算报销差额，请检查金额。"
-            }
-            func impact(_ rows: [LedgerEntry], _ id: UUID) -> String {
-                guard let row = rows.first(where: { $0.reimbursementAdjustmentReceiptID == id }) else { return "无差额" }
-                return (row.kind == .income ? "收入 " : "自付 ") + Money.display(row.amountMinor)
-            }
-            for receipt in receipts {
-                let before = impact(entries, receipt.id), after = impact(trial, receipt.id)
-                if before != after { changes.append("报销差额 " + before + " → " + after) }
+        guard Self.refreshReplicaReimbursementAdjustments(for: changed, entries: &trial, categories: &available) else { return nil }
+        func impact(_ rows: [LedgerEntry], _ id: UUID) -> String {
+            guard let row = rows.first(where: { $0.reimbursementAdjustmentReceiptID == id }) else { return "无差额" }
+            return (row.kind == .income ? "收入 " : "自付 ") + Money.display(row.amountMinor)
+        }
+        for receipt in entries where !receipt.claimSourceIDs.isDisjoint(with: changed) {
+            let before = impact(entries, receipt.id), after = impact(trial, receipt.id)
+            if before != after {
+                changes.append("报销实收 " + Money.display(receipt.amountMinor) + " · 差额 " + before + " → " + after)
             }
         }
         return changes.isEmpty ? nil : changes.joined(separator: "\n")

@@ -22,7 +22,7 @@ struct TransactionLine: View {
                     if showDate { Text(row.entry.accountingDate, format: .dateTime.year().month().day()).font(.caption2) }
                 }
                 Spacer()
-                Text((row.side == .fee ? "−" : "+") + row.displayAmount)
+                Text(LedgerMoneyDisplayOptions().direction(row.side == .fee ? "−" : "+", amount: row.displayAmount))
                     .monospacedDigit().font(.subheadline.bold()).foregroundStyle(color)
             }.frame(minHeight: 60).contentShape(Rectangle()).accessibilityElement(children: .combine)
         }
@@ -125,7 +125,7 @@ struct PaymentRows: View {
     let open: (TransactionRow) -> Void
 
     var body: some View {
-        let groups = LedgerSplitGroup.projections(matching: rows.map(\.entry), in: entries)
+        let groups = LedgerSplitGroup.projections(matching: rows.map(\.entry), in: search ? entries : controller.store.overviewEntries)
         ForEach(rows) { row in
             if let id = row.entry.splitGroupID, let group = groups[id] {
                 if row.entry.id == group.members.first?.id {

@@ -751,8 +751,14 @@ public enum LedgerScreenshotRowStatus {
                     .union(entry.reimbursementAdjustmentReceiptID.map { [$0] } ?? [])
                 if ids.contains(entry.id) {
                     guard references.subtracting(ids) == Set(entry.sourceExpenseID.map { [$0] } ?? []).intersection(outside) else { return "导入账单关联了批次之外的流水，请先处理关联。" }
-                } else if !references.isDisjoint(with: ids) || !references.isDisjoint(with: outside) {
+                } else if !references.isDisjoint(with: ids) {
                     return "其他流水关联了导入账单，请先处理关联。"
+                } else if !references.isDisjoint(with: outside) {
+                    // A sibling refund survives undo. Only the outside expense's offset changes.
+                    guard entry.kind == .refund, entry.bookID == bookID,
+                          entry.sourceExpenseID.map(outside.contains) == true else {
+                        return "其他流水关联了导入账单，请先处理关联。"
+                    }
                 }
             }
             guard !(document.importHistory ?? []).contains(where: { $0.batchID != expected.batchID && !Set($0.entryIDs).isDisjoint(with: ids) }) else {
@@ -1002,9 +1008,9 @@ public enum LedgerScreenshotRowStatus {
         return assetDisplayBalance(account, document: document, asOf: cutoff)
     }
 
-    private func assetDisplayBalance(_ account: LedgerAccount, document: LedgerDocument, asOf cutoff: Date?) -> Int64? {
+    private func assetDisplayBalance(_ account: LedgerAccount, document: LedgerDocument, asOf cutoff: Date?, calendar: Calendar = .current) -> Int64? {
         let accountID = account.id
-        let actual = assetDisplayActualBalance(account, in: document, asOf: cutoff)
+        let actual = assetDisplayActualBalance(account, in: document, asOf: cutoff, calendar: calendar)
         let plans = document.installmentPlans ?? []
         guard plans.contains(where: {
             $0.creditAccountID == accountID && LedgerInstallmentDomain.hasNonDefaultDebtSettings($0)
@@ -1056,7 +1062,7 @@ public enum LedgerScreenshotRowStatus {
     /// state remains explicit in assetDisplayAccounts. Hidden loan totals keep
     /// the earlier GX unavailable policy in their own consumer.
     public func assetDisplayTotals(options: LedgerAssetOwnerOptions,
-                            asOf cutoff: Date? = nil, statisticsScope: LedgerSearchFilter? = nil) -> (net: Int64, assets: Int64, liabilities: Int64)? {
+                            asOf cutoff: Date? = nil, statisticsScope: LedgerSearchFilter? = nil, calendar: Calendar = .current) -> (net: Int64, assets: Int64, liabilities: Int64)? {
         guard var document = assetDisplayDocument() else { return nil }
         var members = assetDisplayAccounts(options: options, includesArchived: true,
                                           showsHidden: true).filter { $0.includesInAssets != false }
@@ -1071,7 +1077,7 @@ public enum LedgerScreenshotRowStatus {
         }
         var net: Int64 = 0, assets: Int64 = 0, liabilities: Int64 = 0
         for account in members {
-            guard let native = assetDisplayBalance(account, document: document, asOf: cutoff),
+            guard let native = assetDisplayBalance(account, document: document, asOf: cutoff, calendar: calendar),
                   let value = LedgerAccountValuation.baseMinor(native, account: account) else { return nil }
             let sum = net.addingReportingOverflow(value)
             guard !sum.overflow else { return nil }; net = sum.partialValue
@@ -1091,17 +1097,18 @@ public enum LedgerScreenshotRowStatus {
     /// recorded at the snapshot are included in that balance. New postings
     /// recorded afterwards must still count even when their selected day was
     /// stored at midnight. Other days retain their existing business date.
-    func accountPostingDate(_ entry: LedgerEntry, for account: LedgerAccount) -> Date? {
-        if Calendar.current.isDate(entry.accountingDate, inSameDayAs: account.openingBalanceDate) {
+    func accountPostingDate(_ entry: LedgerEntry, for account: LedgerAccount, calendar: Calendar = .current) -> Date? {
+        let posting = entry.accountingDate(in: calendar)
+        if calendar.isDate(posting, inSameDayAs: account.openingBalanceDate) {
             return entry.createdAt >= account.openingBalanceDate ? entry.createdAt : nil
         }
-        return entry.accountingDate >= account.openingBalanceDate ? entry.accountingDate : nil
+        return posting >= account.openingBalanceDate ? posting : nil
     }
 
-    func accountOrderedEntries(_ entries: [LedgerEntry], for account: LedgerAccount) -> [LedgerEntry] {
+    func accountOrderedEntries(_ entries: [LedgerEntry], for account: LedgerAccount, calendar: Calendar = .current) -> [LedgerEntry] {
         let keyed = entries.enumerated().map { item in
             (offset: item.offset, entry: item.element,
-             date: accountPostingDate(item.element, for: account) ?? item.element.date)
+             date: accountPostingDate(item.element, for: account, calendar: calendar) ?? item.element.date)
         }
         return keyed.sorted {
             if $0.date != $1.date { return $0.date < $1.date }
@@ -1134,13 +1141,13 @@ public enum LedgerScreenshotRowStatus {
     }
 
     func assetDisplayActualBalance(_ account: LedgerAccount, in document: LedgerDocument,
-                                            asOf cutoff: Date?) -> Int64 {
+                                   asOf cutoff: Date?, calendar: Calendar = .current) -> Int64 {
         if let cutoff, account.openingBalanceDate >= cutoff { return 0 }
         let eligible = assetDisplayEntries(for: account, in: document).filter { entry in
-            guard let posting = accountPostingDate(entry, for: account) else { return false }
+            guard let posting = accountPostingDate(entry, for: account, calendar: calendar) else { return false }
             return cutoff == nil || posting < cutoff!
         }
-        let ordered = accountOrderedEntries(eligible, for: account)
+        let ordered = accountOrderedEntries(eligible, for: account, calendar: calendar)
         return ordered.reduce(account.nativeOpeningBalanceMinor) { balance, entry in
             return accountBalance(after: entry, accountID: account.id, previous: balance, accountContext: account)
         }
@@ -1780,11 +1787,11 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    public func expenseByCategory(from start: Date, to end: Date, includesTransferFees: Bool = false) -> [CategoryExpenseSummary] {
+    public func expenseByCategory(from start: Date, to end: Date, includesTransferFees: Bool = false, calendar: Calendar = .current) -> [CategoryExpenseSummary] {
         guard start < end else { return [] }
         let visible = overviewEntries
         var groups: [String: CategoryExpenseSummary] = [:]
-        for entry in visible where entry.kind == .expense && !entry.isReimbursable && !entry.excludeFromIncomeExpense && entry.accountingDate >= start && entry.accountingDate < end {
+        for entry in visible where entry.kind == .expense && !entry.isReimbursable && !entry.excludeFromIncomeExpense && entry.accountingDate(in: calendar) >= start && entry.accountingDate(in: calendar) < end {
             let key = entry.categoryID.map { "id:" + $0.uuidString } ?? "name:" + entry.category
             let paid = entry.expensePaidMinor
             let refunded = countedRefundMinor(for: entry.id, in: visible)
@@ -1796,18 +1803,18 @@ public enum LedgerScreenshotRowStatus {
             groups[key]!.exactAmount += Decimal(amount)
         }
         if includesTransferFees {
-            let fees = visible.filter { $0.kind == .transfer && !$0.excludeFromIncomeExpense && $0.accountingDate >= start && $0.accountingDate < end }
+            let fees = visible.filter { $0.kind == .transfer && !$0.excludeFromIncomeExpense && $0.accountingDate(in: calendar) >= start && $0.accountingDate(in: calendar) < end }
                 .reduce(Decimal(0)) { $0 + Decimal($1.feeMinor) }
             if fees > 0 { groups["transfer-fee"] = CategoryExpenseSummary(id: "transfer-fee", categoryID: nil, name: "转账手续费", exactAmount: fees) }
         }
         return groups.values.sorted { $0.amount == $1.amount ? $0.name < $1.name : $0.amount > $1.amount }
     }
 
-    public func incomeByCategory(from start: Date, to end: Date) -> [CategoryExpenseSummary] {
+    public func incomeByCategory(from start: Date, to end: Date, calendar: Calendar = .current) -> [CategoryExpenseSummary] {
         guard start < end else { return [] }
         let visible = overviewEntries
         var groups: [String: CategoryExpenseSummary] = [:]
-        for entry in visible where entry.kind == .income && entry.sourceExpenseID == nil && !entry.excludeFromIncomeExpense && entry.accountingDate >= start && entry.accountingDate < end {
+        for entry in visible where entry.kind == .income && entry.sourceExpenseID == nil && !entry.excludeFromIncomeExpense && entry.accountingDate(in: calendar) >= start && entry.accountingDate(in: calendar) < end {
             let key = entry.categoryID.map { "id:" + $0.uuidString } ?? "name:" + entry.category
             let category = categories.first { $0.id == entry.categoryID }
             let name = category.map { categoryDisplayName(for: $0) } ?? (entry.category.isEmpty ? "未分类" : entry.category)
@@ -1817,27 +1824,27 @@ public enum LedgerScreenshotRowStatus {
         let excess = LedgerRefundIncome.portions(in: visible, from: start, to: end)
             .reduce(Decimal(0)) { $0 + Decimal($1.amount) }
         if excess > 0 { groups["refund-excess"] = CategoryExpenseSummary(id: "refund-excess", categoryID: nil, name: "退款收入", exactAmount: excess) }
-        let transferDiscount = visible.filter { $0.kind == .transfer && !$0.excludeFromIncomeExpense && $0.accountingDate >= start && $0.accountingDate < end }
+        let transferDiscount = visible.filter { $0.kind == .transfer && !$0.excludeFromIncomeExpense && $0.accountingDate(in: calendar) >= start && $0.accountingDate(in: calendar) < end }
             .reduce(Decimal(0)) { $0 + Decimal($1.discountMinor) }
         if transferDiscount > 0 { groups["transfer-discount"] = CategoryExpenseSummary(id: "transfer-discount", categoryID: nil, name: "转账优惠", exactAmount: transferDiscount) }
         return groups.values.sorted { $0.amount == $1.amount ? $0.name < $1.name : $0.amount > $1.amount }
     }
 
-    public func expenseByParentCategory(from start: Date, to end: Date, includesTransferFees: Bool = false) -> [CategoryExpenseSummary] {
-        groupByParentCategory(expenseByCategory(from: start, to: end, includesTransferFees: includesTransferFees))
+    public func expenseByParentCategory(from start: Date, to end: Date, includesTransferFees: Bool = false, calendar: Calendar = .current) -> [CategoryExpenseSummary] {
+        groupByParentCategory(expenseByCategory(from: start, to: end, includesTransferFees: includesTransferFees, calendar: calendar))
     }
 
-    public func incomeByParentCategory(from start: Date, to end: Date) -> [CategoryExpenseSummary] {
-        groupByParentCategory(incomeByCategory(from: start, to: end))
+    public func incomeByParentCategory(from start: Date, to end: Date, calendar: Calendar = .current) -> [CategoryExpenseSummary] {
+        groupByParentCategory(incomeByCategory(from: start, to: end, calendar: calendar))
     }
 
-    public func sourcesForDerivedCategory(_ summaryID: String, from start: Date, to end: Date) -> [CategorySourceSummary] {
+    public func sourcesForDerivedCategory(_ summaryID: String, from start: Date, to end: Date, calendar: Calendar = .current) -> [CategorySourceSummary] {
         guard start < end else { return [] }
         let visible = overviewEntries
         if summaryID == "refund-excess" {
             return LedgerRefundIncome.portions(in: visible, from: start, to: end).map { CategorySourceSummary(entry: $0.refund, amount: $0.amount) }.sorted { $0.entry.accountingDate > $1.entry.accountingDate }
         }
-        return visible.filter { !$0.excludeFromIncomeExpense && $0.accountingDate >= start && $0.accountingDate < end }.compactMap { entry in
+        return visible.filter { !$0.excludeFromIncomeExpense && $0.accountingDate(in: calendar) >= start && $0.accountingDate(in: calendar) < end }.compactMap { entry in
             let amount: Int64
             switch summaryID {
             case "transfer-fee": guard entry.kind == .transfer else { return nil }; amount = entry.feeMinor
@@ -1957,7 +1964,7 @@ public enum LedgerScreenshotRowStatus {
         Self.refreshReimbursement(for: expenseID, in: &entries, preserveClosed: preserveClosed, touchUpdatedAt: touchUpdatedAt)
     }
 
-    private static func refreshReimbursement(for expenseID: UUID, in entries: inout [LedgerEntry],
+    static func refreshReimbursement(for expenseID: UUID, in entries: inout [LedgerEntry],
                                              preserveClosed: Bool = true, touchUpdatedAt: Bool = true) {
         guard let index = entries.firstIndex(where: { $0.id == expenseID && $0.kind == .expense }),
               entries[index].isReimbursable else { return }
@@ -1994,6 +2001,12 @@ public enum LedgerScreenshotRowStatus {
             ?? LedgerCategory(bookID: bookID, name: name, kind: kind,
                               sortOrder: categories.filter { $0.kind == kind }.count,
                               isReimbursementSystemCategory: true)
+    }
+
+    // Sort a difference after its anchor without pushing it into tomorrow's receipt or budget.
+    private static func adjustmentDate(after anchor: Date) -> Date {
+        let next = anchor.addingTimeInterval(1)
+        return Calendar.current.isDate(anchor, inSameDayAs: next) ? next : anchor
     }
 
     // A settled claim keeps its cash receipt when a later refund changes the net
@@ -2040,7 +2053,7 @@ public enum LedgerScreenshotRowStatus {
             var adjustment = existing ?? LedgerEntry(date: receipt.date, kind: kind, amountMinor: 0, category: category.name, note: "", bookID: receiptBookID)
             adjustment.kind = kind
             adjustment.amountMinor = abs(delta)
-            adjustment.date = (underpaid && single ? source.date : receipt.date).addingTimeInterval(1)
+            adjustment.date = adjustmentDate(after: underpaid && single ? source.date : receipt.date)
             adjustment.accountID = underpaid && single ? source.accountID : receipt.accountID
             let postingSource = underpaid && single ? source : receipt
             adjustment.retainAccountPostings(Set(postingSource.retainedAccountPostingIDs ?? []))
@@ -2078,7 +2091,7 @@ public enum LedgerScreenshotRowStatus {
             }
             inputs.append(.init(id: source.id, second: second, eligible: eligible))
         }
-        return ReimbursementAllocation(inputs, amount: amount, policy: policy)
+        return ReimbursementAllocation(inputs, amount: amount, policy: policy, editing: receipt != nil)
     }
 
     func validatedGroupedClaim(_ receipt: LedgerEntry, in document: LedgerDocument, forBookMove: Bool) -> (sources: [LedgerEntry], difference: LedgerEntry?)? {
@@ -2377,7 +2390,7 @@ public enum LedgerScreenshotRowStatus {
         var adjustmentID: UUID?
         if !keep && amount != remainingMinor {
             let underpaid = amount < remainingMinor
-            var adjustment = LedgerEntry(date: (underpaid ? sourceExpense.date : date).addingTimeInterval(1), kind: underpaid ? .expense : .income, amountMinor: underpaid ? remainingMinor - amount : amount - remainingMinor, accountID: underpaid ? sourceExpense.accountID : accountID, category: underpaid ? sourceExpense.category : incomeCategory.name, note: suppliedNote.flatMap { $0.isEmpty ? nil : $0 } ?? sourceExpense.note, bookID: activeBookID, categoryID: underpaid ? sourceExpense.categoryID : incomeCategory.id, createdAt: now, updatedAt: now)
+            var adjustment = LedgerEntry(date: Self.adjustmentDate(after: underpaid ? sourceExpense.date : date), kind: underpaid ? .expense : .income, amountMinor: underpaid ? remainingMinor - amount : amount - remainingMinor, accountID: underpaid ? sourceExpense.accountID : accountID, category: underpaid ? sourceExpense.category : incomeCategory.name, note: suppliedNote.flatMap { $0.isEmpty ? nil : $0 } ?? sourceExpense.note, bookID: activeBookID, categoryID: underpaid ? sourceExpense.categoryID : incomeCategory.id, createdAt: now, updatedAt: now)
             adjustment.reimbursementAdjustmentReceiptID = income.id
             adjustmentID = adjustment.id
             rows.append(adjustment)
@@ -2449,7 +2462,16 @@ public enum LedgerScreenshotRowStatus {
             guard receipt.claimSourceIDs == selection.expenseIDs, selection.rows.contains(receipt) else { return nil }
             policy = receipt.reimbursementAllocationSnapshot?.policy ?? .init()
             if amount == receipt.amountMinor, let original = receipt.reimbursementAllocationSnapshot {
-                lines = original.lines
+                // Repricing changes principal, never the frozen cash split.
+                let prior = entries.filter { original.priorReceiptIDs.contains($0.id) }
+                lines = original.lines.compactMap { line in
+                    guard let source = sources.first(where: { $0.id == line.sourceID }) else { return nil }
+                    var left = LedgerReimbursementDisplayOptions.eligible(source, entries: entries)
+                    for other in prior { left -= min(left, other.claimAmount(for: source.id)) }
+                    return .init(sourceID: source.id, sourceSecond: line.sourceSecond, eligibleMinor: left,
+                                 receivedMinor: line.receivedMinor, principalMinor: min(left, line.receivedMinor),
+                                 overageMinor: max(0, line.receivedMinor - left))
+                }
             } else {
                 guard let plan = allocationPlan(sources: sources, amount: amount, policy: policy, editing: receipt) else { return nil }
                 lines = plan.lines
@@ -2487,8 +2509,10 @@ public enum LedgerScreenshotRowStatus {
     public func captureReimbursementSelection(expenseIDs: Set<UUID>, completed: Bool) -> ReimbursementSelection? {
         guard storageUsable, activeBook?.isArchived == false, let bookID = activeBookID, !expenseIDs.isEmpty else { return nil }
         let sources = entries.filter { expenseIDs.contains($0.id) && $0.bookID == bookID && $0.kind == .expense && $0.isReimbursable }
+        let linked = Set(entries.flatMap(\.claimSourceIDs))
         guard sources.allSatisfy({ !$0.isInstallmentOwned && !$0.isRecurringOwned }), sources.count == expenseIDs.count, sources.allSatisfy({
-            completed ? ($0.isSettledReimbursement || $0.reimbursementStatus == .partial) : [.pending, .partial].contains($0.reimbursementStatus)
+            completed ? ($0.isSettledReimbursement || $0.reimbursementStatus == .partial ||
+                ($0.reimbursementStatus == .refunded && linked.contains($0.id))) : [.pending, .partial].contains($0.reimbursementStatus)
         }) else { return nil }
         guard Set(sources.map(\.id)) == expenseIDs else { return nil }
         let batches = completed ? Set(sources.compactMap(\.reimbursementBatchID)) : []
@@ -2568,7 +2592,7 @@ public enum LedgerScreenshotRowStatus {
         if amount != total {
             let underpaid = amount < total
             let adjustmentCategory = underpaid ? reimbursementSystemCategory(kind: .expense, bookID: activeBookID) : category
-            var adjustment = LedgerEntry(date: date.addingTimeInterval(1), kind: underpaid ? .expense : .income, amountMinor: underpaid ? total - amount : amount - total, accountID: accountID, category: adjustmentCategory.name, note: "", bookID: activeBookID, categoryID: adjustmentCategory.id, createdAt: now, updatedAt: now)
+            var adjustment = LedgerEntry(date: Self.adjustmentDate(after: date), kind: underpaid ? .expense : .income, amountMinor: underpaid ? total - amount : amount - total, accountID: accountID, category: adjustmentCategory.name, note: "", bookID: activeBookID, categoryID: adjustmentCategory.id, createdAt: now, updatedAt: now)
             adjustment.reimbursementAdjustmentReceiptID = receipt.id
             adjustmentID = adjustment.id
             rows.append(adjustment)
@@ -2651,6 +2675,43 @@ public enum LedgerScreenshotRowStatus {
             !planOwnedEntryIDs(in: storedDocument).contains(source.id)
     }
 
+    private struct RefundError: LocalizedError {
+        let errorDescription: String?
+        init(_ message: String) { errorDescription = message }
+    }
+
+    private func prepareRefund(_ source: LedgerEntry, amountText: String, currencyCode: String,
+                               account: LedgerAccount, date: Date, note: String) throws -> LedgerEntry {
+        guard let input = Money.parseMinorUnits(amountText), input > 0 else { throw RefundError("请输入大于零的退款金额，最多两位小数。") }
+        let rate = currencyCode == source.currencyCode && currencyCode != "CNY"
+            ? source.exchangeRate : cachedCurrencyRate(currencyCode)
+        guard let rate, let base = LedgerCurrency.convert(input, rate: rate), base > 0 else {
+            throw RefundError("退款汇率无效或折合人民币不足一分。")
+        }
+        let recordedAt = Date()
+        var refund = LedgerEntry(date: date, kind: .refund, amountMinor: base, accountID: account.id,
+            sourceExpenseID: source.id, category: source.category, note: note, bookID: source.bookID,
+            categoryID: source.categoryID, currencyCode: currencyCode, exchangeRate: currencyCode == "CNY" ? nil : rate,
+            originalAmountMinor: currencyCode == "CNY" ? nil : input, createdAt: recordedAt, updatedAt: recordedAt)
+        refund.tagIDs = source.tagIDs
+        if let error = refund.captureRefundCurrency(for: source, account: account, accountRate: { cachedCurrencyRate($0) }) {
+            throw RefundError(error)
+        }
+        if account.currencyCode != "CNY", LedgerAccountValuation.nativeOrdinaryAmount(refund, account: account) == nil {
+            throw RefundError("所选到账账户无法记录此退款币种。")
+        }
+        return refund
+    }
+
+    public func refundImpact(for source: LedgerEntry, amountText: String, currencyCode: String,
+                             accountID: UUID?, date: Date) -> String? {
+        guard source.bookID == activeBookID, entries.contains(source),
+              let account = accounts.first(where: { $0.id == accountID }),
+              let refund = try? prepareRefund(source, amountText: amountText, currencyCode: currencyCode,
+                                             account: account, date: date, note: "") else { return nil }
+        return settlementImpact([source.id], trial: entries + [refund])
+    }
+
     /// Store the independent payment, expense and destination currencies before calculating offsets.
     public func recordRefund(confirming source: LedgerEntry, amountText: String, currencyCode: String,
                              accountID: UUID, date: Date, note: String) -> String? {
@@ -2668,24 +2729,10 @@ public enum LedgerScreenshotRowStatus {
               LedgerCurrency.codes.contains(currencyCode), book.currencyCode == "CNY" else {
             return "请选择可用的币种和退款到账账户。"
         }
-        guard let input = Money.parseMinorUnits(amountText), input > 0 else { return "请输入大于零的退款金额，最多两位小数。" }
-        let rate = currencyCode == source.currencyCode && currencyCode != "CNY"
-            ? source.exchangeRate : cachedCurrencyRate(currencyCode)
-        guard let rate, let base = LedgerCurrency.convert(input, rate: rate), base > 0 else {
-            return "退款汇率无效或折合人民币不足一分。"
-        }
-        let recordedAt = Date()
-        var refund = LedgerEntry(date: date, kind: .refund, amountMinor: base, accountID: accountID,
-            sourceExpenseID: source.id, category: source.category, note: note, bookID: book.id,
-            categoryID: source.categoryID, currencyCode: currencyCode, exchangeRate: currencyCode == "CNY" ? nil : rate,
-            originalAmountMinor: currencyCode == "CNY" ? nil : input, createdAt: recordedAt, updatedAt: recordedAt)
-        refund.tagIDs = source.tagIDs
-        if let error = refund.captureRefundCurrency(for: source, account: account, accountRate: { cachedCurrencyRate($0) }) {
-            return error
-        }
-        if account.currencyCode != "CNY", LedgerAccountValuation.nativeOrdinaryAmount(refund, account: account) == nil {
-            return "所选到账账户无法记录此退款币种。"
-        }
+        let refund: LedgerEntry
+        do {
+            refund = try prepareRefund(source, amountText: amountText, currencyCode: currencyCode, account: account, date: date, note: note)
+        } catch { return error.localizedDescription }
         var document = storedDocument
         var rows = entries + [refund]
         var categories = self.categories
@@ -3822,9 +3869,10 @@ public enum LedgerScreenshotRowStatus {
         } catch { return "移动账单失败：\(error.localizedDescription)" }
     }
 
-    public func saveAndPrepareNext(_ draft: EntryDraft, defaultAccountID: UUID? = nil, allowsHiddenAccounts: Bool? = nil) -> String? {
+    public func saveAndPrepareNext(_ draft: EntryDraft, defaultAccountID: UUID? = nil, allowsHiddenAccounts: Bool? = nil,
+                                   confirming preview: ExpenseEditPreview? = nil) -> String? {
         let editingID = draft.editingEntryID
-        if let message = save(draft) { return message }
+        if let message = save(draft, confirming: preview) { return message }
         let choices = selectableAccounts(includesHidden: allowsHiddenAccounts)
         let retained = [.expense, .income].contains(draft.kind) && choices.contains { $0.id == draft.accountID } ? draft.accountID : nil
         let preferred = defaultAccountID.flatMap { id in choices.contains(where: { $0.id == id }) ? id : nil } ?? retained
@@ -4387,10 +4435,11 @@ public enum LedgerScreenshotRowStatus {
         }
     }
 
-    public func save(_ draft: EntryDraft) -> String? {
+    public func save(_ draft: EntryDraft, confirming preview: ExpenseEditPreview? = nil) -> String? {
         do { try validateExternalDraftScope(draft) }
         catch { return error.localizedDescription }
         let editingID = draft.editingEntryID
+        if let preview, preview != expenseEditPreview(draft) { return "原账单或关联凭证已变化，请重新核对改价预览。" }
         if let editingID {
             guard let snapshot = draft.editedEntrySnapshot, snapshot.id == editingID else {
                 return "找不到要编辑的原账单，请重新打开。"
@@ -4415,7 +4464,7 @@ public enum LedgerScreenshotRowStatus {
         } else {
             guard storageUsable else { return "本地数据未能读取。请先备份并检查数据文件，再继续使用。" }
             guard let book = activeBook else { return "请先选择账本。" }
-            result = saveRecord(draft, in: storedDocument, book: book)
+            result = saveRecord(draft, in: storedDocument, book: book, confirming: preview)
         }
         if result == nil, let editingID,
            let saved = entries.first(where: { $0.id == editingID && $0.bookID == activeBookID }) {
@@ -4432,7 +4481,7 @@ public enum LedgerScreenshotRowStatus {
     }
 
     func saveRecord(_ draft: EntryDraft, in document: LedgerDocument,
-                            book: LedgerBook, backupLabel: String? = nil) -> String? {
+                            book: LedgerBook, backupLabel: String? = nil, confirming preview: ExpenseEditPreview? = nil) -> String? {
         let activeBookID = book.id
         var entries = document.entries.filter { $0.bookID == activeBookID }
         var categories = document.categories.filter { $0.bookID == activeBookID }
@@ -4567,8 +4616,21 @@ public enum LedgerScreenshotRowStatus {
                 return "含退款、报销、费用、优惠、组合付款或外币的账单暂不能切换类型。"
             }
         }
-        if let existing, !editingGroup, existing.kind == .expense, existing.reimbursementAmountMinor > 0 {
-            return "这笔支出已有报销入账。请先删除关联报销收入，再修改原支出。"
+        if let existing, !editingGroup, existing.kind == .expense {
+            let related = entries.filter { $0.isClaimIncome(for: existing.id) }
+            if !related.isEmpty || existing.reimbursementAmountMinor > 0 {
+                guard !related.isEmpty, !draft.isSplitPayment, draft.isReimbursable,
+                      existing.accountID == draft.accountID, existing.date == draft.date,
+                      existing.currencyCode == effectiveCurrency, existing.exchangeRate == draft.exchangeRate,
+                      related.allSatisfy({ $0.reimbursementAllocationSnapshot?.matches($0) == true }),
+                      let preview, preview == expenseEditPreview(draft) else {
+                    return "已有报销凭证，请保留原账户、日期和币种并确认改价预览。"
+                }
+            }
+            if entries.contains(where: { $0.kind == .refund && $0.sourceExpenseID == existing.id &&
+                Calendar.current.startOfDay(for: $0.date) < Calendar.current.startOfDay(for: draft.date) }) {
+                return "原支出日期不能晚于退款日。"
+            }
         }
         if let existing, existing.kind == .income, existing.sourceExpenseID != nil {
             return "报销收入请通过报销记录撤销或重新登记。"
@@ -4594,10 +4656,6 @@ public enum LedgerScreenshotRowStatus {
             }
         } else if discount > 0 {
             return "优惠仅适用于支出或转账。"
-        }
-        if let existing, !editingGroup, existing.kind == .expense,
-           existing.reimbursementAmountMinor > max(0, amount - discount) {
-            return "实付金额不能低于已登记的报销金额。"
         }
         let categoryName = draft.category.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedCategory = categoryName.isEmpty ? draft.kind.defaultCategory : categoryName

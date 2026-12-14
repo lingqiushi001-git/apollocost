@@ -936,7 +936,7 @@ private var assetChart: some View {
     }
     private func dayEntries(on date: Date) -> some View {
         let groups = visibleDayGroups(on: date)
-        let payments = LedgerSplitGroup.projections(matching: groups.filter(\.showsRecord).map(\.entry), in: store.entries)
+        let payments = LedgerSplitGroup.projections(matching: groups.filter(\.showsRecord).map(\.entry), in: store.overviewEntries)
         return VStack(alignment: .leading, spacing: 0) {
             if !groups.isEmpty {
                 let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: date))!
@@ -1058,19 +1058,11 @@ private var assetChart: some View {
         let direction = entry.isReimbursementReceipt ? "" : discount || entry.kind == .income || entry.kind == .refund ? "+" : entry.kind == .expense && !entry.isReimbursable ? "-" : ""
         let displayedAmount = moneyDisplay.direction(direction, amount: amount)
         let ordinaryExpense = !discount && entry.kind == .expense && !entry.isReimbursable
-        let settledExpense = !discount && entry.kind == .expense && entry.reimbursementSettled == true
-            && visibleEntries.contains { $0.isSingleSourceReimbursementReceipt && $0.isClaimIncome(for: entry.id) }
-        let refunds = (ordinaryExpense || settledExpense) && entry.currencyCode == "CNY" && entry.originalAmountMinor == nil
-            ? LedgerRefundIncome.linkedRefunds(for: entry, in: visibleEntries) : []
-        let refundedMinor = Money.boundedMinor(refunds.reduce(Decimal(0)) { $0 + Decimal(max(0, $1.amountMinor)) })
-        let showsPaidAmount = refundedMinor > 0 || (ordinaryExpense && entry.discountMinor > 0)
-        let paidAmount: String
-        if refundedMinor > 0 {
-            let paidMinor = entry.expensePaidMinor
-            paidAmount = moneyDisplay.amount(paidMinor - min(paidMinor, refundedMinor), directionRequested: ordinaryExpense ? "-" : "")
-        } else {
-            paidAmount = showsPaidAmount ? moneyDisplay.entryPaid(entry, directionRequested: "-") : displayedAmount
-        }
+        let cash = LedgerCategoryContribution.expense(entry, in: visibleEntries)
+        let refundedMinor = cash?.refunded ?? 0
+        let showsPaidAmount = refundedMinor > 0 || (cash != nil && entry.discountMinor > 0)
+        let paidAmount = showsPaidAmount
+            ? moneyDisplay.amount(cash?.amount ?? 0, directionRequested: ordinaryExpense ? "-" : "") : displayedAmount
         let amountLabel = Text(paidAmount)
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(appearance.billAmountColor(tint))

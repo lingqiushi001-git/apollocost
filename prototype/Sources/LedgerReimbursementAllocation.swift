@@ -48,12 +48,12 @@ public struct LedgerReimbursementAllocationSnapshot: Codable, Equatable, Sendabl
                   current.remainderPolicy == .closeRemainder,
                   lines.allSatisfy({ allocations[$0.sourceID.uuidString] == $0.receivedMinor }) else { return false }
         }
-        return (history + [current]).allSatisfy { revision in
+        return (history + [current]).enumerated().allSatisfy { index, revision in
             guard revision.algorithmRevision == 1, revision.policy == policy,
                   revision.remainderPolicy == current.remainderPolicy,
                   revision.receivedMinor > 0, Set(revision.lines.map(\.sourceID)) == sources else { return false }
             let inputs = revision.lines.map { ReimbursementAllocation.Input(id: $0.sourceID, second: $0.sourceSecond, eligible: $0.eligibleMinor) }
-            return ReimbursementAllocation(inputs, amount: revision.receivedMinor, policy: policy)?.lines == revision.lines
+            return ReimbursementAllocation(inputs, amount: revision.receivedMinor, policy: policy, editing: index > 0)?.lines == revision.lines
         }
     }
 }
@@ -74,13 +74,14 @@ struct ReimbursementAllocation {
     let lines: [LedgerReimbursementAllocationSnapshot.Line]
     var cash: [String: Int64] { Dictionary(uniqueKeysWithValues: lines.map { ($0.sourceID.uuidString, $0.receivedMinor) }) }
 
-    init?(_ inputs: [Input], amount: Int64, policy: BatchReimbursementAllocationPolicy) {
-        guard amount >= 0, Set(inputs.map(\.id)).count == inputs.count else { return nil }
+    init?(_ inputs: [Input], amount: Int64, policy: BatchReimbursementAllocationPolicy, editing: Bool = false) {
+        guard amount >= 0, (!inputs.isEmpty || amount == 0), Set(inputs.map(\.id)).count == inputs.count else { return nil }
         let rows = inputs.sorted(by: Input.chronological)
         var total: Int64 = 0
         for row in rows {
             let next = total.addingReportingOverflow(row.eligible)
-            guard row.eligible > 0, !next.overflow else { return nil }
+            // A refund can exhaust an existing receipt source. Retain its zero cash key on revision.
+            guard row.eligible > 0 || (editing && row.eligible == 0), !next.overflow else { return nil }
             total = next.partialValue
         }
         var shares = Array(repeating: Int64(0), count: rows.count)

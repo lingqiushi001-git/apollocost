@@ -27,7 +27,7 @@ import Foundation
   check(targetCats[0].symbolName==child.symbolName && targetCats[0].colorHex==child.colorHex,"standalone target retains selected child icon and color")
   check(moved.entries.filter{$0.id==first.id||$0.id==second.id}.allSatisfy{$0.categoryID==targetCats[0].id && $0.bookID==target.id},"two selected bills reuse one target classification identity")
   check(moved.categories.first{$0.id==child.id}==child && moved.categories.first{$0.id==parent.id}==parent && moved.categories.first{$0.id==peer.id}==peer,"all source classification objects exact")
-  check(moved.entries.first{$0.id==sentinel.id}==sentinel && store.balanceMinor(for:account)==starting,"unselected source bill and account total unchanged")
+  check(moved.entries.first{$0.id==sentinel.id}==sentinel && store.balanceMinor(for:account,in:source)==starting && store.balanceMinor(for:account,in:target.id)==nil,"unselected source bill and account total unchanged")
   check(store.entries.allSatisfy{$0.amountMinor==200 && $0.accountID==account && $0.date==date},"nominal amounts endpoints dates unchanged")
   let reload=LedgerStore(fileURL:path);reload.selectBook(target.id)
   check(reload.categories.contains{$0.id==targetCats[0].id && $0.parentID==nil} && reload.entries.count==2,"flattened category and both records survive loader")

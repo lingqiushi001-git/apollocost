@@ -475,7 +475,7 @@ struct ReplicaSearchView: View {
                         Text(rowTitle).font(.system(size: 13, weight: .bold)).lineLimit(remarkTitle != nil ? 1 : nil); Spacer()
                         if !isRefundIncome, let value = ordinaryRefundSummary(entry) {
                             Text(moneyDisplay.amount(entry.amountMinor)).font(.system(size: 10)).strikethrough().foregroundStyle(secondary)
-                            Text(moneyDisplay.amount(value.expense + value.excludedExpense, directionRequested: entry.isReimbursable ? "" : "-")).font(.system(size: 13, weight: .medium)).foregroundStyle(amountColor)
+                            Text(moneyDisplay.amount(value.amount, directionRequested: entry.isReimbursable ? "" : "-")).font(.system(size: 13, weight: .medium)).foregroundStyle(amountColor)
                         } else if !presentsIncomeComponents && !isRefundIncome && entry.kind == .expense && entry.discountMinor > 0 && !entry.isReimbursable {
                             Text(moneyDisplay.entryAmount(entry)).font(.system(size: 10)).strikethrough().foregroundStyle(secondary)
                             Text(rowAmount).font(.system(size: 13, weight: .medium)).foregroundStyle(amountColor)
@@ -492,7 +492,7 @@ struct ReplicaSearchView: View {
                     if let claimBadge {
                         Text(claimBadge).font(.system(size: 10)).foregroundStyle(secondary).padding(.horizontal, 3).background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 3))
                     }
-                    if !isRefundIncome, let value = ordinaryRefundSummary(entry) { Text("退款 " + moneyDisplay.amount(value.refund)).font(.system(size: 10)).foregroundStyle(secondary).padding(.horizontal, 3).background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 3)) }
+                    if !isRefundIncome, let value = ordinaryRefundSummary(entry) { Text("退款 " + moneyDisplay.amount(value.refunded)).font(.system(size: 10)).foregroundStyle(secondary).padding(.horizontal, 3).background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 3)) }
                     if !isRefundIncome { ReplicaBillImageThumbnails(store: store, entry: entry) }
                 }
             }.padding(.leading, batch.isActive ? 11 : 13).padding(.trailing, 13).padding(.vertical, 7.5).frame(minHeight: 50).contentShape(Rectangle())
@@ -535,19 +535,16 @@ struct ReplicaSearchView: View {
            let parent = document.categories.first(where: { $0.id == parentID }) { return parent.name + "-" + category.name }
         return store.entryTitle(entry)
     }
-    private func ordinaryRefundSummary(_ entry: LedgerEntry) -> LedgerSearchSummary? {
-        guard !presentsIncomeComponents, entry.kind == .expense, entry.currencyCode == "CNY", entry.originalAmountMinor == nil else { return nil }
-        // A reimbursable expense is excluded from spending totals, but its visible
-        // refund-adjusted amount must still reflect the original cash payment.
-        var cashExpense = entry; cashExpense.isReimbursable = false
-        guard let result = LedgerSearchEngine.summary([cashExpense], document: document), result.refund > 0 else { return nil }
-        return result
+    private func ordinaryRefundSummary(_ entry: LedgerEntry) -> LedgerCategoryContribution? {
+        guard !presentsIncomeComponents, let cash = LedgerCategoryContribution.expense(entry, in: document.entries),
+              cash.refunded > 0 else { return nil }
+        return cash
     }
     private func searchEntryAmount(_ entry: LedgerEntry) -> String {
-        if let value = ordinaryRefundSummary(entry) { return moneyDisplay.amount(value.expense + value.excludedExpense, directionRequested: entry.isReimbursable ? "" : "-") }
+        if let value = ordinaryRefundSummary(entry) { return moneyDisplay.amount(value.amount, directionRequested: entry.isReimbursable ? "" : "-") }
         if entry.kind == .refund && !presentsIncomeComponents { return moneyDisplay.amount(entry.amountMinor) }
         if presentsIncomeComponents { return moneyDisplay.amount(LedgerSearchEngine.incomeComponent(entry, document: document) ?? 0, directionRequested: "+") }
-        if entry.kind == .expense && entry.discountMinor > 0 && !entry.isReimbursable { return moneyDisplay.entryPaid(entry, directionRequested: "-") }
+        if entry.kind == .expense && entry.discountMinor > 0 { return moneyDisplay.entryPaid(entry, directionRequested: entry.isReimbursable ? "" : "-") }
         let amount = moneyDisplay.entryAmount(entry)
         if entry.kind == .expense && entry.isReimbursable || entry.isReimbursementReceipt { return amount }
         return moneyDisplay.direction(entry.kind == .expense ? "-" : entry.kind == .income || entry.kind == .refund ? "+" : "", amount: amount)

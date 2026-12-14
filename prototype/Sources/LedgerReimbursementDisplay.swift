@@ -98,6 +98,7 @@ public struct LedgerReimbursementDisplayOptions: Equatable, Sendable {
     }
 
     public static func remaining(_ entry: LedgerEntry, entries: [LedgerEntry]) -> Int64 {
+        if entry.isSettledReimbursement || entry.reimbursementStatus == .refunded { return 0 }
         let eligible = eligible(entry, entries: entries)
         return max(0, eligible - min(eligible, entry.reimbursementAmountMinor))
     }

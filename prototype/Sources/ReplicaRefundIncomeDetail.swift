@@ -90,7 +90,7 @@ struct ReplicaRefundIncomeDetail: View {
                         VStack(spacing: 0) {
                             row("时间", date(source.refund.date))
                             row("金额", moneyDisplay.amount(source.amount, directionRequested: "+"))
-                            row("货币", LedgerCurrency.name(source.refund.currencyCode) + " (" + source.refund.currencyCode + ")")
+                            row("货币", LedgerCurrency.name("CNY") + " (CNY)")
                             row("账户", store.accountForHistoricalDisplay(source.refund.accountID).map { $0.name + " (" + $0.displayType.title + ")" } ?? "无", last: true)
                         }.background(card, in: RoundedRectangle(cornerRadius: 20))
                         row("备注", source.refund.note.isEmpty ? "无" : source.refund.note, last: true, action: { state.editsNote = true }).background(card, in: RoundedRectangle(cornerRadius: 20))
