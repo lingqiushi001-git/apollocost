@@ -2,22 +2,22 @@ import Foundation
 
 /// Pure calendar background policy. Values stay in the existing ledger's minor
 /// units; it does not normalize against other cells or change accounting data.
-struct LedgerCalendarCellDisplay: Equatable, Sendable {
-    enum BackgroundRole: Equatable, Sendable {
+public struct LedgerCalendarCellDisplay: Equatable, Sendable {
+    public enum BackgroundRole: Equatable, Sendable {
         case base
         case theme
         case expense
         case income
     }
 
-    let backgroundRole: BackgroundRole
+    public let backgroundRole: BackgroundRole
     /// A zero value for `.base` means no colored overlay; the view keeps its
     /// existing base color and opacity.
-    let alpha: Double
-    let noFlow: Bool
+    public let alpha: Double
+    public let noFlow: Bool
 
-    init(expenseMinor: Int64, incomeMinor: Int64, usesHeatmap: Bool,
-         isSelected: Bool, isOutsideMonth: Bool = false) {
+    public init(expenseMinor: Int64, incomeMinor: Int64, usesHeatmap: Bool,
+                isSelected: Bool, isOutsideMonth: Bool = false) {
         noFlow = expenseMinor == 0 && incomeMinor == 0
         if usesHeatmap && isSelected {
             backgroundRole = .theme

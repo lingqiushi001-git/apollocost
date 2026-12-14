@@ -135,7 +135,30 @@ struct PersonalizationSettingsView: View {
                 Toggle(label("隐藏一级分类", "Hide selectable parent categories"),
                        isOn: settings.binding(\.hidesParentCategoryChoice, default: false))
             }
+            Section(label("账本首页", "Ledger home")) {
+                Picker(label("摘要卡主指标", "Primary summary metric"), selection: Binding(
+                    get: { LedgerHomeSummaryMetric(rawValue: settings.values.homeSummaryPrimaryMetric ?? "") ?? .expense },
+                    set: { metric in settings.save { $0.homeSummaryPrimaryMetric = metric.rawValue } }
+                )) {
+                    ForEach(LedgerHomeSummaryMetric.allCases) { metric in
+                        Text(label(metric.chineseTitle, metric.englishTitle)).tag(metric)
+                    }
+                }
+                Toggle(label("显示日历热力图", "Show calendar heatmap"),
+                       isOn: settings.binding(\.showsHomeCalendarHeatmap, default: true))
+                Toggle(label("开启预算功能", "Enable budgets"),
+                       isOn: settings.binding(\.budgetEnabled, default: true))
+                Toggle(label("账本首页显示待报销", "Show pending reimbursements on home"),
+                       isOn: settings.binding(\.showsHomePendingReimbursement, default: false))
+                Toggle(label("显示退款入账", "Show refund receipts"),
+                       isOn: settings.binding(\.showsRefundReceipts, default: true))
+                Toggle(label("显示报销入账", "Show reimbursement receipts"),
+                       isOn: settings.binding(\.showsReimbursementReceipts, default: true))
+                Toggle(label("待报销统计全部日期", "Count pending reimbursements across all dates"),
+                       isOn: settings.binding(\.pendingReimbursementAllDates, default: false))
+            }
             Section(label("导航与选项条", "Navigation and options")) {
+                NavigationLink(label("自定义底部导航栏", "Customize bottom dock")) { IOSDockCustomizationView() }
                 Toggle(label("在导航中显示存钱", "Show savings in navigation"),
                        isOn: settings.binding(\.savingsEnabled, default: false))
                 Picker(label("记账按钮样式", "Record button placement"),
@@ -199,6 +222,192 @@ private struct RecordTimeSettingsControls: View {
         }
         Toggle(ledgerLocalized(locale, "24 小时制", "24-hour time"),
                isOn: settings.binding(\.uses24HourTime, default: true))
+    }
+}
+
+struct IOSDockCustomizationView: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.ledgerTheme) private var theme
+    @Environment(\.locale) private var locale
+    @AppStorage(AssetPreferences.enabledKey) private var legacyAssetsEnabled = true
+    @State private var error: String?
+
+    private var settings: LedgerSettingsAccess { .init(store: controller.store, error: $error) }
+    private var assetsEnabled: Bool { settings.values.assetsEnabled ?? legacyAssetsEnabled }
+
+    var body: some View {
+        let config = LedgerIOSDockConfiguration.resolve(values: settings.values, assetsEnabled: assetsEnabled)
+        List {
+            Section(ledgerLocalized(locale, "实时预览", "Live preview")) {
+                dockPreview(config)
+                    .listRowBackground(theme.background)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+            }
+            Section {
+                ForEach(config.orderedItems) { item in
+                    dockItemRow(item, config: config)
+                }
+                .onMove { indices, destination in
+                    var proposed = config.orderedItems
+                    proposed.move(fromOffsets: indices, toOffset: destination)
+                    settings.save { $0.iosDockOrder = proposed.map(\.rawValue) }
+                }
+            } header: {
+                Text(ledgerLocalized(locale, "模块显示与顺序", "Dock items and order"))
+            } footer: {
+                Text(ledgerLocalized(locale,
+                    "默认展示「账本、统计、资产、我的」4 项。超过 5 项内嵌模块时将自动收拢至「更多」菜单。",
+                    "Defaults to 4 modules: Ledger, Statistics, Assets, and Settings. More than 5 inline items collapse into More."))
+            }
+            if config.visibleItems.contains(.assistant) {
+                Section(ledgerLocalized(locale, "AI 助手位置", "AI assistant placement")) {
+                    Picker(ledgerLocalized(locale, "展示位置", "Placement"), selection: Binding(
+                        get: { config.assistantPlacement },
+                        set: { placement in settings.save { $0.iosDockAssistantPlacement = placement.rawValue } }
+                    )) {
+                        ForEach(LedgerIOSDockAssistantPlacement.allCases) { placement in
+                            Text(ledgerLocalized(locale, placement.chineseTitle, placement.englishTitle)).tag(placement)
+                        }
+                    }
+                }
+                .listRowBackground(theme.card)
+            }
+            Section {
+                Button(ledgerLocalized(locale, "恢复默认底栏", "Reset to default dock")) {
+                    settings.save {
+                        $0.iosDockOrder = nil
+                        $0.iosDockVisibleItems = nil
+                        $0.iosDockAssistantPlacement = nil
+                        $0.savingsEnabled = false
+                        $0.recordEntryInNavigation = false
+                    }
+                }
+                .listRowBackground(theme.card)
+            }
+        }
+        .environment(\.editMode, .constant(.active))
+        .scrollContentBackground(.hidden)
+        .background(theme.background)
+        .navigationTitle(ledgerLocalized(locale, "自定义底部导航栏", "Customize bottom dock"))
+        .navigationBarTitleDisplayMode(.inline)
+        .ledgerSettingsError($error)
+    }
+
+    private func dockPreview(_ config: LedgerIOSDockConfiguration) -> some View {
+        HStack(spacing: 10) {
+            if config.showsLeadingAssistant {
+                previewAssistantCircle
+            }
+            HStack(spacing: 4) {
+                ForEach(config.primaryBarItems) { item in
+                    previewItem(ledgerLocalized(locale, item.chineseTitle, item.englishTitle),
+                                icon: item.systemImage,
+                                selected: item == .book,
+                                isAssistant: item == .assistant)
+                }
+                if !config.overflowBarItems.isEmpty {
+                    previewItem(ledgerLocalized(locale, "更多", "More"),
+                                icon: "ellipsis",
+                                selected: false,
+                                isAssistant: false)
+                }
+            }
+            .padding(4)
+            .frame(height: 54)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(theme.hairline))
+            if config.showsTrailingAssistant {
+                previewAssistantCircle
+            }
+        }
+        .padding(.horizontal, 12)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ledgerLocalized(locale, "底栏实时预览", "Bottom dock preview"))
+    }
+
+    private var previewAssistantCircle: some View {
+        Text("✦")
+            .font(.system(size: 22))
+            .frame(width: 54, height: 54)
+            .foregroundStyle(theme.accentText)
+            .background(theme.accent.opacity(0.15), in: Circle())
+            .overlay(Circle().strokeBorder(theme.hairline))
+    }
+
+    private func previewItem(_ title: String, icon: String, selected: Bool, isAssistant: Bool) -> some View {
+        VStack(spacing: 2) {
+            if isAssistant {
+                Text("✦").font(.system(size: 14, weight: .semibold)).frame(height: 18)
+            } else {
+                Image(systemName: icon).font(.system(size: 14, weight: .medium)).frame(height: 18)
+            }
+            Text(title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(selected ? theme.accentText : theme.muted)
+        .background(selected ? theme.accent.opacity(theme.dark ? 0.20 : 0.13) : .clear, in: Capsule())
+    }
+
+    @ViewBuilder
+    private func dockItemRow(_ item: LedgerIOSDockItem, config: LedgerIOSDockConfiguration) -> some View {
+        let title = ledgerLocalized(locale, item.chineseTitle, item.englishTitle)
+        HStack(spacing: 10) {
+            if item == .assistant {
+                Text("✦")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(theme.accentText)
+                    .frame(width: 24)
+            } else {
+                Image(systemName: item.systemImage)
+                    .foregroundStyle(theme.accentText)
+                    .frame(width: 24)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(title).font(.body)
+                    if item.isRequired {
+                        Text(ledgerLocalized(locale, "必显", "Required"))
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .foregroundStyle(theme.accentText)
+                            .background(theme.soft, in: Capsule())
+                    }
+                }
+                if item == .asset && !assetsEnabled {
+                    Text(ledgerLocalized(locale, "请先在「资产设置」中开启资产功能", "Enable assets in Asset settings first"))
+                        .font(.caption2)
+                        .foregroundStyle(theme.muted)
+                }
+            }
+            Spacer()
+            Toggle(title, isOn: visibilityBinding(for: item, config: config))
+                .labelsHidden()
+                .disabled(item.isRequired || (item == .asset && !assetsEnabled))
+        }
+        .listRowBackground(theme.card)
+    }
+
+    private func visibilityBinding(for item: LedgerIOSDockItem, config: LedgerIOSDockConfiguration) -> Binding<Bool> {
+        Binding(
+            get: { config.visibleItems.contains(item) },
+            set: { enabled in
+                guard !item.isRequired else { return }
+                var next = config.visibleItems
+                if enabled {
+                    next.insert(item)
+                } else {
+                    next.remove(item)
+                }
+                next.formUnion([.book, .settings])
+                let ordered = config.orderedItems.filter { next.contains($0) }.map(\.rawValue)
+                settings.save {
+                    $0.iosDockVisibleItems = ordered
+                    if item == .saving { $0.savingsEnabled = enabled }
+                    if item == .add { $0.recordEntryInNavigation = enabled }
+                }
+            }
+        )
     }
 }
 
@@ -620,6 +829,8 @@ struct RefundSettingsView: View {
                 Toggle(label("显示报销入账", "Show reimbursement receipts"), isOn: settings.binding(\.showsReimbursementReceipts, default: true))
                 Toggle(label("待报销统计全部日期", "Count pending reimbursements across all dates"),
                        isOn: settings.binding(\.pendingReimbursementAllDates, default: false))
+                Toggle(label("账本首页显示待报销", "Show pending reimbursements on home"),
+                       isOn: settings.binding(\.showsHomePendingReimbursement, default: false))
             }
         }
         .navigationTitle(label("退款与报销", "Refunds and reimbursements"))

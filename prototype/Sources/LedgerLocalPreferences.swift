@@ -223,6 +223,12 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         public var showsNonConsumptionPeriods: Bool? = nil
         public var templateShortcutsEnabled: Bool? = nil
         public var returnsHomeAfterTemplateEntry: Bool? = nil
+        public var iosDockOrder: [String]? = nil
+        public var iosDockVisibleItems: [String]? = nil
+        public var iosDockAssistantPlacement: String? = nil
+        public var showsHomeCalendarHeatmap: Bool? = nil
+        public var homeSummaryPrimaryMetric: String? = nil
+        public var showsHomePendingReimbursement: Bool? = nil
 
         public init(
             automaticRemarks: Bool = true,
@@ -510,6 +516,25 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
             guard order.count <= roles.count, Set(order).count == order.count, order.allSatisfy(roles.contains) else {
                 throw SnapshotError(code: .invalidRecordPreferences, detail: "mainNavigationOrder")
             }
+        }
+        let dockItems = Set(["book", "trend", "asset", "settings", "saving", "add", "assistant"])
+        if let order = values.iosDockOrder {
+            guard order.count <= dockItems.count, Set(order).count == order.count, order.allSatisfy(dockItems.contains) else {
+                throw SnapshotError(code: .invalidRecordPreferences, detail: "iosDockOrder")
+            }
+        }
+        if let visible = values.iosDockVisibleItems {
+            guard visible.count <= dockItems.count, Set(visible).count == visible.count, visible.allSatisfy(dockItems.contains) else {
+                throw SnapshotError(code: .invalidRecordPreferences, detail: "iosDockVisibleItems")
+            }
+        }
+        if let placement = values.iosDockAssistantPlacement,
+           !["trailingFloating", "leadingFloating", "inline"].contains(placement) {
+            throw SnapshotError(code: .invalidRecordPreferences, detail: "iosDockAssistantPlacement")
+        }
+        if let metric = values.homeSummaryPrimaryMetric,
+           !["expense", "income", "balance"].contains(metric) {
+            throw SnapshotError(code: .invalidRecordPreferences, detail: "homeSummaryPrimaryMetric")
         }
         if let style = values.recordTimeSelectionStyle, !(0...1).contains(style) {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "recordTimeSelectionStyle")

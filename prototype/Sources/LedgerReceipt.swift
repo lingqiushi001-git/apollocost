@@ -41,14 +41,19 @@ extension LedgerStore {
     // in the existing accounting methods; no receipt action posts a new entry.
     public func receiptSummary(for date: Date, display: ReceiptDisplay = .all, categoryID: UUID? = nil, calendar: Calendar = .current) -> LedgerReceiptSummary {
         guard let day = calendar.dateInterval(of: .day, for: date) else { return LedgerReceiptSummary(lines: []) }
-        let visible = overviewEntries.filter { !$0.excludeFromIncomeExpense && $0.accountingDate(in: calendar) >= day.start && $0.accountingDate(in: calendar) < day.end }
+        return receiptSummary(in: day, display: display, categoryID: categoryID, calendar: calendar)
+    }
+
+    public func receiptSummary(in interval: DateInterval, display: ReceiptDisplay = .all, categoryID: UUID? = nil, calendar: Calendar = .current) -> LedgerReceiptSummary {
+        guard interval.duration > 0 else { return LedgerReceiptSummary(lines: []) }
+        let visible = overviewEntries.filter { !$0.excludeFromIncomeExpense && $0.accountingDate(in: calendar) >= interval.start && $0.accountingDate(in: calendar) < interval.end }
         var selectedCategories = Set(categoryID.map { [$0] } ?? [])
         if let categoryID { selectedCategories.formUnion(categories.filter { $0.parentID == categoryID }.map(\.id)) }
         func line(_ summary: CategoryExpenseSummary, kind: EntryKind) -> LedgerReceiptLine? {
             if categoryID != nil && !(summary.categoryID.map(selectedCategories.contains) ?? false) { return nil }
             let sourceIDs: Set<UUID>
             if ["transfer-fee", "transfer-discount", "refund-excess"].contains(summary.id) {
-                sourceIDs = Set(sourcesForDerivedCategory(summary.id, from: day.start, to: day.end, calendar: calendar).map(\.id))
+                sourceIDs = Set(sourcesForDerivedCategory(summary.id, from: interval.start, to: interval.end, calendar: calendar).map(\.id))
             } else {
                 sourceIDs = Set(visible.filter { entry in
                     guard entry.kind == kind, !entry.isReimbursable, !entry.isReimbursementReceipt else { return false }
@@ -59,8 +64,8 @@ extension LedgerStore {
             return LedgerReceiptLine(id: kind.rawValue + ":" + summary.id, name: summary.name, kind: kind, amountMinor: summary.exactAmount, sourceIDs: sourceIDs)
         }
         var result: [LedgerReceiptLine] = []
-        if display != .income { result += expenseByCategory(from: day.start, to: day.end, includesTransferFees: true, calendar: calendar).compactMap { line($0, kind: .expense) } }
-        if display != .expense { result += incomeByCategory(from: day.start, to: day.end, calendar: calendar).compactMap { line($0, kind: .income) } }
+        if display != .income { result += expenseByCategory(from: interval.start, to: interval.end, includesTransferFees: true, calendar: calendar).compactMap { line($0, kind: .expense) } }
+        if display != .expense { result += incomeByCategory(from: interval.start, to: interval.end, calendar: calendar).compactMap { line($0, kind: .income) } }
         return LedgerReceiptSummary(lines: result)
     }
 }

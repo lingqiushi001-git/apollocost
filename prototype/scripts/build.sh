@@ -42,6 +42,8 @@ xcrun swiftc \
   "$project_dir/Sources/LedgerReimbursementAllocation.swift" \
   "$project_dir/Sources/LedgerSplitGroup.swift" \
   "$project_dir/Sources/LedgerLocalPreferences.swift" \
+  "$project_dir/Sources/LedgerIOSPreferences.swift" \
+  "$project_dir/Sources/LedgerShareFormatter.swift" \
   "$project_dir/Sources/LedgerBackupSupplement.swift" \
   "$project_dir/Sources/LedgerPreferenceStorage.swift" \
   "$project_dir/Sources/LedgerPreferenceContext.swift" \

@@ -71,8 +71,7 @@ private struct LedgerRootView: View {
     @AppStorage(AssetPreferences.enabledKey) private var legacyAssetsEnabled = true
     @ObservedObject var externalURLs: ExternalEntryURLCoordinator
     @Binding var linkMessage: String?
-    @State private var selection: LedgerMainNavigationRole = .book
-    @State private var showsSettings = false
+    @State private var activeTab: LedgerIOSDockItem = .book
     @State private var showsSavings = false
     @State private var assistant = false
     @State private var recorder: LedgerRecordPresentation?
@@ -84,22 +83,19 @@ private struct LedgerRootView: View {
 
     private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { controller.store.recordPreferencesSnapshot }
     private var assetsEnabled: Bool { preferences.assetsEnabled ?? legacyAssetsEnabled }
-    private var orderedRoles: [LedgerMainNavigationRole] {
-        LedgerMainNavigationOrder.visible(preferences.mainNavigationOrder, assetsEnabled: assetsEnabled,
-            savingsEnabled: preferences.savingsEnabled == true,
-            recordEntryInNavigation: preferences.recordEntryInNavigation == true)
+    private var dockConfig: LedgerIOSDockConfiguration {
+        LedgerIOSDockConfiguration.resolve(values: preferences, assetsEnabled: assetsEnabled)
     }
 
     var body: some View {
         Group {
             if controller.isViewingRestoredCopy {
                 RestoredLedgerPreview()
-            } else if showsSettings {
-                SettingsView(onReturnToLedger: showLedger)
             } else {
-                switch selection {
+                switch activeTab {
                 case .trend: StatsView()
                 case .asset: AssetsView()
+                case .settings: SettingsView(onReturnToLedger: showLedger)
                 default: LedgerHomeView(onRecord: openOrdinaryDraft)
                 }
             }
@@ -171,7 +167,10 @@ private struct LedgerRootView: View {
         .onChange(of: controller.store.automaticallyExecutingRecurringBooks) { _, _ in runRecurringIfActive() }
         .onChange(of: controller.store.activeBookID) { _, _ in runRecurringIfActive() }
         .onChange(of: assetsEnabled) { _, enabled in
-            if !enabled, selection == .asset { selection = .book }
+            if !enabled, activeTab == .asset { activeTab = .book }
+        }
+        .onChange(of: dockConfig.visibleItems) { _, visible in
+            if !visible.contains(activeTab) { activeTab = .book }
         }
     }
 
@@ -236,8 +235,7 @@ private struct LedgerRootView: View {
     }
 
     private func showLedger() {
-        selection = .book
-        showsSettings = false
+        activeTab = .book
     }
 
     private var restoredCopyBanner: some View {
@@ -261,60 +259,79 @@ private struct LedgerRootView: View {
     }
 
     private var dock: some View {
-        let primary = orderedRoles.prefix(3)
-        let overflow = orderedRoles.dropFirst(3)
-        let settingsTitle = localized("我的", "Settings")
+        let config = dockConfig
         return HStack(spacing: 12) {
+            if config.showsLeadingAssistant {
+                assistantFloatingButton
+            }
             HStack(spacing: 4) {
-                ForEach(primary) { role in
-                    let selected = !showsSettings && selection == role
-                    Button { activate(role) } label: {
-                        dockLabel(title(role), icon: icon(role), selected: selected)
+                ForEach(config.primaryBarItems) { item in
+                    let selected = isSelected(item)
+                    Button { activate(item) } label: {
+                        dockLabel(dockTitle(item), icon: dockIcon(item), selected: selected, isAssistant: item == .assistant)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                if overflow.isEmpty {
-                    Button { showsSettings = true } label: {
-                        dockLabel(settingsTitle, icon: "person.crop.circle", selected: showsSettings)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityAddTraits(showsSettings ? .isSelected : [])
-                } else {
-                    let selected = !showsSettings && overflow.contains(selection)
+                if !config.overflowBarItems.isEmpty {
+                    let overflowSelected = config.overflowBarItems.contains(where: isSelected)
                     Menu {
-                        ForEach(overflow) { role in
-                            Button(title(role), systemImage: icon(role)) { activate(role) }
+                        ForEach(config.overflowBarItems) { item in
+                            Button {
+                                activate(item)
+                            } label: {
+                                if item == .assistant {
+                                    Text("✦ " + dockTitle(item))
+                                } else {
+                                    Label(dockTitle(item), systemImage: dockIcon(item))
+                                }
+                            }
                         }
-                        Button(settingsTitle, systemImage: "person.crop.circle") { showsSettings = true }
                     } label: {
-                        dockLabel(showsSettings ? settingsTitle : selected ? title(selection) : localized("更多", "More"),
-                                  icon: showsSettings ? "person.crop.circle" : selected ? icon(selection) : "ellipsis",
-                                  selected: showsSettings || selected)
+                        dockLabel(overflowSelected ? dockTitle(activeTab) : localized("更多", "More"),
+                                  icon: overflowSelected ? dockIcon(activeTab) : "ellipsis",
+                                  selected: overflowSelected)
                     }
                     .frame(maxWidth: .infinity)
-                    .accessibilityAddTraits(showsSettings || selected ? .isSelected : [])
+                    .accessibilityAddTraits(overflowSelected ? .isSelected : [])
                 }
-            }.padding(4).frame(height: 60)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(theme.dark ? 0.14 : 0.8)))
-                .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
-            Button { assistant = true } label: {
-                Text("✦").font(.system(size: 30)).frame(width: 60, height: 60)
-                    .foregroundStyle(theme.accentText)
-                    .background(theme.accent.opacity(0.15), in: Circle())
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().strokeBorder(.white.opacity(theme.dark ? 0.14 : 0.8)))
-                    .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
-            }.accessibilityLabel(localized("AI 财务助手", "AI financial assistant"))
-        }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 6)
+            }
+            .padding(4).frame(height: 60)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(theme.dark ? 0.14 : 0.8)))
+            .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
+            if config.showsTrailingAssistant {
+                assistantFloatingButton
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
     }
 
-    private func dockLabel(_ title: String, icon: String, selected: Bool) -> some View {
+    private var assistantFloatingButton: some View {
+        Button { assistant = true } label: {
+            Text("✦").font(.system(size: 30)).frame(width: 60, height: 60)
+                .foregroundStyle(theme.accentText)
+                .background(theme.accent.opacity(0.15), in: Circle())
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(theme.dark ? 0.14 : 0.8)))
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
+        }
+        .accessibilityLabel(localized("AI 财务助手", "AI financial assistant"))
+    }
+
+    private func dockLabel(_ title: String, icon: String, selected: Bool, isAssistant: Bool = false) -> some View {
         VStack(spacing: 3) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .medium))
-                .frame(height: 22)
+            if isAssistant {
+                Text("✦")
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(height: 22)
+            } else {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .medium))
+                    .frame(height: 22)
+            }
             Text(title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -323,34 +340,28 @@ private struct LedgerRootView: View {
         .contentShape(Capsule())
     }
 
-    private func activate(_ role: LedgerMainNavigationRole) {
-        switch role {
+    private func isSelected(_ item: LedgerIOSDockItem) -> Bool {
+        switch item {
+        case .book, .trend, .asset, .settings: return activeTab == item
+        case .saving, .add, .assistant: return false
+        }
+    }
+
+    private func activate(_ item: LedgerIOSDockItem) {
+        switch item {
         case .add: openOrdinaryDraft()
         case .saving: showsSavings = true
-        default:
-            selection = role
-            showsSettings = false
+        case .assistant: assistant = true
+        case .book, .trend, .asset, .settings: activeTab = item
         }
     }
 
-    private func title(_ role: LedgerMainNavigationRole) -> String {
-        switch role {
-        case .book: localized("账本", "Ledger")
-        case .trend: localized("统计", "Statistics")
-        case .asset: localized("资产", "Assets")
-        case .saving: localized("存钱", "Savings")
-        case .add: localized("记一笔", "Record")
-        }
+    private func dockTitle(_ item: LedgerIOSDockItem) -> String {
+        localized(item.chineseTitle, item.englishTitle)
     }
 
-    private func icon(_ role: LedgerMainNavigationRole) -> String {
-        switch role {
-        case .book: "book.closed"
-        case .trend: "chart.bar.xaxis"
-        case .asset: "wallet.bifold"
-        case .saving: "yensign.circle"
-        case .add: "plus.circle"
-        }
+    private func dockIcon(_ item: LedgerIOSDockItem) -> String {
+        item.systemImage
     }
 
     private func localized(_ chinese: String, _ english: String) -> String {
