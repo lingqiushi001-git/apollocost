@@ -4,14 +4,14 @@ domain: 财务产品
 source_bot: Antigravity
 type: 产品与交互设计定案
 status: 待验收
-date: 2026-12-13
+date: 2026-12-14
 ---
 
 # ApolloCost iOS 1.0 交互与信息架构重塑定案
 
 > [!NOTE]
 > 本文档基于 **iPhone 18 Pro（iOS 27.2）** 原生客户端实屏逐页对照产生，用于沉淀 **iOS 1.0 高频路径体检与减法优化** 的正式拍板结论。
-> - **当前进度**：**全局原则、全局底栏（L0）与账本首页（L1）已于 2026-12-13 完成拍板定案，并于 2026-12-14 完成第 1 站代码落地与本地编译/回归门禁验收**；第 2–5 站（3 秒速记、资产、统计与「我的」页）待逐页评审，真机/模拟器 UI 与 VoiceOver 交互点检待执行。
+> - **当前进度**：**第 1 站（L0 全局底栏 + L1 账本首页）已于 2026-12-14 完成代码落地与本地编译/回归门禁验收**；**第 2 站（3 秒速记抽屉 L2–L3）已于 2026-12-14 完成逐项拍板定案（待下一对话编码落地）**；第 3–5 站（资产、统计与「我的」页）待逐页评审，真机/模拟器 UI 与 VoiceOver 交互点检待执行。
 > - **关联基线**：[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（17 项核心规则定案）、[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)、[DESIGN_SPEC.md](../../ios-prototype/DESIGN_SPEC.md)。
 
 ---
@@ -57,7 +57,7 @@ date: 2026-12-13
 | 站点 | 覆盖范围 | 关键议题预览 | 状态 |
 |---|---|---|---|
 | **第 1 站** | **全局底栏（L0）+ 账本首页（L1）** | 展示/配置分离、自定义底栏、日历、摘要卡、OCR/导入分流、分享升格、长按批量、左滑确认删除 | **已落地代码（2026-12-14；待真机交互与 VoiceOver 点检）** |
-| **第 2 站** | **3 秒速记抽屉（L2–L3）** | 运算符统一、金额区与外币换算减噪、转账一键互换、R06 组合付款录入体验、选项条与二级抽屉提速 | 待逐页评审 |
+| **第 2 站** | **3 秒速记抽屉（L2–L3）** | 运算符统一、金额区与外币换算减噪、转账一键互换、R06 组合付款录入体验、选项条与二级抽屉提速 | **已定案（2026-12-14；待代码落地）** |
 | **第 3 站** | **资产与账户详情（L1–L4）** | 净资产卡与分组信息密度、R04 账户明细汇率计算按钮、信用卡周期/分期/借贷入口收口 | 待逐页评审 |
 | **第 4 站** | **统计与专项闭环（L1–L4）** | 7 张统计卡默认布局、R11 单分类钻取净额+原价+已退展示、报销中心（含 R05/R06/R07）与退款流 | 待逐页评审 |
 | **第 5 站** | **「我的 / 设置」重构 + P02 商业化（L1–L3）** | 将 12 组 31 行重组为清晰工作台与个性化设置中心，承接全部配置项、商业化 Free/Pro 权益卡与定位/地图 Backlog | 待逐页评审 |
@@ -83,3 +83,19 @@ date: 2026-12-13
 ### 5.2 本机验证实测与未做边界
 - **已通过本地门禁**：Core 单元测试 **151/151**（XCTest `13/13` + Swift Testing `138/138`，16 Suites）、`run-core-regression.sh` **5/5**、`verify-preference-migration.sh` **32/32**、`verify-complete-local-backup.sh` **57/57**、`run-local-store-smoke.sh` **7/7**、Mac `build.sh`（产出 `ApolloCost.app`）、iOS 17 模拟器全源码 typecheck（`IOS_TYPECHECK_PASS`）。
 - **明确未做**：真机 / iOS 模拟器实际点击交互、热力日历视觉走查、相册写入实机权限弹窗及 VoiceOver 朗读点检；第 2–5 站逐页评审。
+
+---
+
+## 六、3 秒速记抽屉（L2–L3，第 2 站）逐项拍板定案（2026-12-14）
+
+> [!NOTE]
+> 本节全部改动仅涉及 iOS 视图层与交互路径减法提速，严格保持 **Schema v45** 与既有 17 项核心业务规则（含 R01 零额允许、R02 同户拦截、R06 同级关联子单、外链确认草稿、模板套用/编辑与账户提醒）不变；速记抽屉内不新增配置开关。
+
+| 序号 | 评审模块 | 拍板定案口径（2026-12-14） | 核心源码落点 |
+|---|---|---|---|
+| **1（1A）** | **运算符统一与主按钮算式态** | 移除金额卡右上角孤立的 `× ÷ =` 圆钮；4×4 主键盘保持大按键高命中率，在键盘最上沿加一行紧凑运算符微条（统一收口 `+ − × ÷`，或主键盘保留 `⌫ + −`、仅将 `× ÷` 收紧至紧贴键盘上沿），且尊重 `showsMultiply` 偏好；存在待结算算式时金额区副行实时预演结果，底部主按钮动态变为 **`=`**（点一次落算结果，再点变为「完成」保存）。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift) |
+| **2（2B）** | **外币换算减噪、顶栏币种按需显示与原地改汇率** | **CNY 记账零噪音**：当前币种为 `CNY` 时完全隐藏金额卡底部常驻 3 币换算与缺失汇率提示；**仅当「货币与汇率」中启用了外币时，才在顶栏右上角显示币种胶囊**；切换为外币或选中外币账户时，在金额卡底部显示单行本位币等值换算，**点击该行直接弹出半高汇率编辑抽屉**。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift) |
+| **3** | **转账一键互换与账户卡片** | 升级为双账户卡片 + 居中圆形一键互换按钮（`⇅`），点击即时对调 `fromAccountID` 与 `toAccountID` 并联动更新币种与汇率（严格保持 R02 同账户拦截）；若为跨币转账，卡底显示单行汇率与预计到账预览。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift) |
+| **4** | **R06 组合付款 1 跳直达 + 自动配平** | 1. 在选项条「账户」菜单底部直增「组合付款（多账户）…」（CNY 支出 1 跳直达）；<br>2. 进入前自动结算键盘待算算式带入总支出；<br>3. 顶部常驻实时配平状态条（总支出 / 已分 / 待分 / 已配平 / 超出）；<br>4. 每行提供「填余款」一键按钮，并支持总支出为空时自动按分摊合计回填；<br>5. 优惠框默认折叠为 `+ 优惠` 胶囊（严格遵守 R06 全组至多一行优惠）。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift)、[SpecialPaymentOptions.swift](../../ios-app/ApolloCostiOS/Views/SpecialPaymentOptions.swift) |
+| **5** | **选项条直切 + 半高抽屉提速** | • **待报销**：选项条点击直接原地开关（1 步完成）；<br>• **账单标记**：改为选项条轻量 `Menu`（直接勾选不计收支 / 不计预算）；<br>• **图片附件**：无图时点击芯片直接拉起系统 `PhotosPicker`（1 步选图），有图时显示角标并点开半高管理抽屉；<br>• **标签 / 优惠 / 手续费 / 全量选项**：改为 `.presentationDetents([.medium])` 半高抽屉（标签改为流式多选胶囊网格）。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift) |
+| **6（6A）** | **二级分类默认原地展开** | iOS 端默认使用原地展开二级胶囊条（点带子分类的一级图标直接在其下方展开二级分类胶囊，1 次点击少弹 1 层窗；若用户在「我的 → 个性化设置」显式切回「弹窗样式」则尊重设置，不影响 Mac 端旧默认）。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift)、[PersonalizationSettingsView.swift](../../ios-app/ApolloCostiOS/Views/PersonalizationSettingsView.swift) |
