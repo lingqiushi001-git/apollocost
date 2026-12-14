@@ -158,8 +158,8 @@ struct StatsView: View {
     var allDates: DateInterval {
         let document = store.searchDocument
         let now = Date()
-        let first = min(document.entries.lazy.map(\.date).min() ?? now, document.books.lazy.map(\.createdAt).min() ?? now, now)
-        let last = max(document.entries.lazy.map(\.date).max() ?? now, now)
+        let first = min(document.entries.lazy.map(\.accountingDate).min() ?? now, document.books.lazy.map(\.createdAt).min() ?? now, now)
+        let last = max(document.entries.lazy.map(\.accountingDate).max() ?? now, now)
         let start = calendar.dateInterval(of: .month, for: first)?.start ?? first
         let end = calendar.dateInterval(of: .month, for: last)?.end ?? last.addingTimeInterval(1)
         return DateInterval(start: start, end: end)

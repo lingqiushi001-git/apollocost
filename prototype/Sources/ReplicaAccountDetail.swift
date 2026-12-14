@@ -511,7 +511,7 @@ struct ReplicaAccountDetail: View {
         }
         return periodRules.monthInterval(containing: date)!.start
     }
-    private var months: [Date] { Array(Set(rows.map { sectionMonth($0.entry.date) } + (openingDate.map { [sectionMonth($0)] } ?? []))).sorted(by: >) }
+    private var months: [Date] { Array(Set(rows.map { sectionMonth($0.entry.accountingDate) } + (openingDate.map { [sectionMonth($0)] } ?? []))).sorted(by: >) }
     private func beginEdit(_ account: LedgerAccount) { guard allowsAssetWrites else { state.error = readOnlyMessage; return }; state.name = account.name; state.note = account.note ?? ""; state.included = account.includesInAssets != false; state.selectable = account.selectableForRecords != false; state.editor = true }
     var body: some View {
         ScrollView {
@@ -632,7 +632,7 @@ struct ReplicaAccountDetail: View {
         if let closed = policy.latestClosedStatement(account: account, asOf: now), let current = policy.statementMonth(containing: now, account: account) {
             let month = state.showsUnbilled ? current : closed.month
             let amount = state.showsUnbilled ? store.creditUnbilledChargesMinor(for: account.id, asOf: now) : store.creditStatementOutstandingMinor(for: account.id, asOf: now)
-            let hasClosedHistory = account.openingBalanceDate < closed.interval.end || rows.contains { $0.entry.date < closed.interval.end }
+            let hasClosedHistory = account.openingBalanceDate < closed.interval.end || rows.contains { $0.entry.accountingDate < closed.interval.end }
             let status = state.showsUnbilled ? "未出账" : amount == 0 ? "已还清" : "剩余应还"
             let statusSuffix = !state.showsUnbilled && !hasClosedHistory ? "" : "（" + status + "）"
             HStack {
@@ -680,11 +680,11 @@ struct ReplicaAccountDetail: View {
         let end = cycle?.end ?? (account?.kind == .credit
             ? Calendar.current.date(byAdding: .month, value: 1, to: month)!
             : periodRules.monthInterval(containing: month)!.end)
-        let items = rows.filter { $0.entry.date >= start && $0.entry.date < end }
+        let items = rows.filter { $0.entry.accountingDate >= start && $0.entry.accountingDate < end }
         let opening = openingDate.flatMap { $0 >= start && $0 < end ? $0 : nil }
         let incoming = flowTotal(items, incoming: true)
         let outgoing = flowTotal(items, incoming: false)
-        let days = Array(Set(items.map { Calendar.current.startOfDay(for: $0.entry.date) } + (opening.map { [Calendar.current.startOfDay(for: $0)] } ?? []))).sorted(by: >)
+        let days = Array(Set(items.map { Calendar.current.startOfDay(for: $0.entry.accountingDate) } + (opening.map { [Calendar.current.startOfDay(for: $0)] } ?? []))).sorted(by: >)
         return VStack(spacing: 0) {
             Button { if state.collapsed.contains(month) { state.collapsed.remove(month) } else { state.collapsed.insert(month) } } label: {
                 HStack {
@@ -708,16 +708,16 @@ struct ReplicaAccountDetail: View {
                     HStack {
                         Text(dateText(day, format: "MM-dd EEEE")); Spacer()
                         if account?.kind == .credit || account?.currencyCode != "CNY" {
-                            let daily = items.filter { Calendar.current.isDate($0.entry.date, inSameDayAs: day) }
+                            let daily = items.filter { Calendar.current.isDate($0.entry.accountingDate, inSameDayAs: day) }
                             let out = store.accountFlowTotal(daily, incoming: false) ?? 0, incoming = store.accountFlowTotal(daily, incoming: true) ?? 0
                             Text((out > 0 ? "流出: " + nativeAmount(out) : "") + (out > 0 && incoming > 0 ? "  " : "") + (incoming > 0 ? "流入: " + nativeAmount(incoming) : ""))
                         } else if account?.kind == .loan {
-                            let daily = items.filter { Calendar.current.isDate($0.entry.date, inSameDayAs: day) }
+                            let daily = items.filter { Calendar.current.isDate($0.entry.accountingDate, inSameDayAs: day) }
                             let paid = flowTotal(daily, incoming: false) ?? 0, received = flowTotal(daily, incoming: true) ?? 0
                             Text((received > 0 ? "收款: " + moneyDisplay.amount(received) : "") + (received > 0 && paid > 0 ? "  " : "") + (paid > 0 ? "付款: " + moneyDisplay.amount(paid) : ""))
                         }
                     }.font(.system(size: 8.5)).foregroundStyle(Color.primary.opacity(0.42)).padding(.horizontal, 14).frame(height: cycle == nil ? 20 : 19.5).overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 0.5) }
-                    ForEach(items.filter { Calendar.current.isDate($0.entry.date, inSameDayAs: day) }) { row in
+                    ForEach(items.filter { Calendar.current.isDate($0.entry.accountingDate, inSameDayAs: day) }) { row in
                         let amount = entryRowAmount(row)
                         let balance = entryRowBalance(row)
                         HStack(spacing: 2) {
@@ -869,7 +869,7 @@ struct ReplicaAccountDetail: View {
             }.padding(.top, 3)
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.kind == .transfer ? projectedTransferTitle(entry) : entry.category).font(.system(size: 13, weight: .bold)).lineLimit(1)
-                Text(dateText(entry.date, format: "MM-dd") + (displayNote.isEmpty ? (entry.kind == .balanceAdjustment ? " · 余额调整为 " + moneyDisplay.currency(entry.amountMinor, code: entry.currencyCode) : "") : " · " + displayNote)).font(.system(size: 10)).foregroundStyle(Color.primary.opacity(0.42)).lineLimit(2)
+                Text(dateText(entry.accountingDate, format: "MM-dd") + (displayNote.isEmpty ? (entry.kind == .balanceAdjustment ? " · 余额调整为 " + moneyDisplay.currency(entry.amountMinor, code: entry.currencyCode) : "") : " · " + displayNote)).font(.system(size: 10)).foregroundStyle(Color.primary.opacity(0.42)).lineLimit(2)
                 if let context = installmentContext {
                     Text("分期 \(context.sequence)/\(context.termCount)")
                         .font(.system(size: 9.5)).foregroundStyle(Color.primary.opacity(0.42))

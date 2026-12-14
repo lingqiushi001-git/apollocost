@@ -70,7 +70,7 @@ struct TransactionRow: Identifiable {
     static func overview(in period: DateInterval, store: LedgerStore) -> [Self] {
         let visibility = ReceiptVisibility(store: store)
         let allEntries = store.entries
-        return store.overviewEntries.filter { $0.date >= period.start && $0.date < period.end }.flatMap { entry in
+        return store.overviewEntries.filter { $0.accountingDate >= period.start && $0.accountingDate < period.end }.flatMap { entry in
             var rows = visibility.shows(entry, in: allEntries) ? [Self(entry: entry)] : []
             rows.append(contentsOf: transferComponents(entry))
             if entry.kind == .refund, let amount = LedgerRefundIncome.portion(forRefund: entry, in: allEntries, includesExcluded: true)?.amount {

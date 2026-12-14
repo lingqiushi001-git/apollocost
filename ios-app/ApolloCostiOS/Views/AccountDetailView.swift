@@ -154,18 +154,18 @@ struct AccountDetailView: View {
               let openMonth = calendar.statementMonth(containing: now, account: account),
               let period = calendar.interval(statementMonth: openMonth, account: account) else {
             let end = cutoff
-            return rows.filter { row in end.map { row.entry.date < $0 } ?? true }
+            return rows.filter { row in end.map { row.entry.accountingDate < $0 } ?? true }
         }
         if unbilled {
-            return rows.filter { $0.entry.date >= period.start && $0.entry.date < period.end && $0.entry.date <= now }
+            return rows.filter { $0.entry.accountingDate >= period.start && $0.entry.accountingDate < period.end && $0.entry.accountingDate <= now }
         }
-        return rows.filter { $0.entry.date < closed.interval.end }
+        return rows.filter { $0.entry.accountingDate < closed.interval.end }
     }
 
     private func transactions(_ account: LedgerAccount, rows: [LedgerStore.AccountLedgerRow]) -> some View {
         let grouped = Dictionary(grouping: rows) { row in
-            CreditBillingCalendar().statementMonth(containing: row.entry.date, account: account)
-                ?? Calendar.current.dateInterval(of: .month, for: row.entry.date)?.start ?? row.entry.date
+            CreditBillingCalendar().statementMonth(containing: row.entry.accountingDate, account: account)
+                ?? Calendar.current.dateInterval(of: .month, for: row.entry.accountingDate)?.start ?? row.entry.accountingDate
         }
         return Section(account.kind == .credit ? "账单周期流水" : "账户流水") {
             if grouped.isEmpty { Text("暂无流水").foregroundStyle(theme.muted) }
@@ -189,7 +189,7 @@ struct AccountDetailView: View {
                                         .monospacedDigit().foregroundStyle(theme.color(for: row.entry.kind))
                                 }
                             }
-                            Text(row.entry.date.formatted(.dateTime.month().day()) + " · 余额 " + display(row.balance, code: account.currencyCode))
+                            Text(row.entry.accountingDate.formatted(.dateTime.month().day()) + " · 余额 " + display(row.balance, code: account.currencyCode))
                                 .font(.caption).foregroundStyle(theme.muted)
                             if !row.entry.note.isEmpty { Text(row.entry.note).font(.caption) }
                         }

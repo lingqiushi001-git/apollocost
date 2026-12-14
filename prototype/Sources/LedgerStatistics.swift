@@ -101,7 +101,7 @@ public struct LedgerStatisticsCategory: Identifiable {
         return rows.sorted {
             let lhs = component($0), rhs = component($1)
             if lhs != rhs { return sort == .largest ? lhs > rhs : lhs < rhs }
-            if $0.date != $1.date { return $0.date > $1.date }
+            if $0.accountingDate != $1.accountingDate { return $0.accountingDate > $1.accountingDate }
             if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
             return $0.id.uuidString < $1.id.uuidString
         }
@@ -139,7 +139,7 @@ public enum LedgerStatisticsEngine {
         guard period.start < period.end else { return nil }
         var filter = scope; filter.time = .all; filter.start = nil; filter.end = nil
         let base = LedgerSearchEngine.filter(document, using: filter, asOf: period.start, showsHidden: showsHidden)
-        let items = base.filter { $0.date >= period.start && $0.date < period.end }
+        let items = base.filter { $0.accountingDate >= period.start && $0.accountingDate < period.end }
         let accountTypes = Dictionary(document.accounts.map { ($0.id, $0.displayType) }, uniquingKeysWith: { first, _ in first })
         var result = LedgerStatisticsSnapshot()
         var expenseGroups: [String: LedgerStatisticsCategory] = [:], incomeGroups: [String: LedgerStatisticsCategory] = [:]

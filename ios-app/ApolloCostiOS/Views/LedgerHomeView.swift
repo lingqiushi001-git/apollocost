@@ -22,7 +22,7 @@ struct LedgerHomeView: View {
         store.periodRules.monthInterval(containing: controller.month) ?? DateInterval(start: controller.month, duration: 0)
     }
     private func groups(_ rows: [TransactionRow]) -> [(date: Date, rows: [TransactionRow])] {
-        Dictionary(grouping: rows) { Calendar.current.startOfDay(for: $0.entry.date) }
+        Dictionary(grouping: rows) { Calendar.current.startOfDay(for: $0.entry.accountingDate) }
             .map { (date: $0.key, rows: $0.value) }.sorted { $0.date > $1.date }
     }
 

@@ -78,6 +78,8 @@ public enum LedgerScreenshotRowStatus {
     @Published public internal(set) var recurringPlanRevision = 0
     @Published public internal(set) var automaticallyExecutingRecurringBooks: Set<UUID> = []
     @Published public internal(set) var recurringExecutionMessage: String?
+    @Published public internal(set) var recurringFailures: [LedgerRecurringFailure] = []
+    @Published public internal(set) var recurringLimitReached = false
     @Published public internal(set) var templateMessage: String?
     @Published public internal(set) var assetGroupOrderMessage: String?
     @Published private var assetGroupOrders = AssetGroupOrderPreferences(byBook: [:])
@@ -613,7 +615,7 @@ public enum LedgerScreenshotRowStatus {
     }
 
     func publishActiveBook(_ bookID: UUID) {
-        if activeBookID != bookID { recurringExecutionMessage = nil; activeImportBatchID = nil }
+        if activeBookID != bookID { activeImportBatchID = nil }
         activeBookID = bookID
         accounts = storedDocument.accounts.filter { $0.bookID == bookID || $0.sharedAcrossBooks == true }
         categories = storedDocument.categories.filter { $0.bookID == bookID }
@@ -904,7 +906,10 @@ public enum LedgerScreenshotRowStatus {
             if let kind, entry.kind != kind { return false }
             let ids = relatedAccountIDs(for: entry)
             if let accountID, !ids.contains(accountID) { return false }
-            if let range, !(entry.date >= range.start && entry.date < range.end) { return false }
+            if let range {
+                let date = entry.accountingDate(in: calendar)
+                guard date >= range.start, date < range.end else { return false }
+            }
             if let categoryIDs {
                 let entryCategories = [entry.categoryID].compactMap { $0 }
                 if !entryCategories.contains(where: categoryIDs.contains) { return false }
@@ -923,7 +928,7 @@ public enum LedgerScreenshotRowStatus {
     }
 
     public var sortedEntries: [LedgerEntry] {
-        entries.sorted { $0.date > $1.date }
+        entries.sorted { $0.accountingDate > $1.accountingDate }
     }
 
     public var totalBalanceMinor: Int64 {
@@ -1087,10 +1092,10 @@ public enum LedgerScreenshotRowStatus {
     /// recorded afterwards must still count even when their selected day was
     /// stored at midnight. Other days retain their existing business date.
     func accountPostingDate(_ entry: LedgerEntry, for account: LedgerAccount) -> Date? {
-        if Calendar.current.isDate(entry.date, inSameDayAs: account.openingBalanceDate) {
+        if Calendar.current.isDate(entry.accountingDate, inSameDayAs: account.openingBalanceDate) {
             return entry.createdAt >= account.openingBalanceDate ? entry.createdAt : nil
         }
-        return entry.date >= account.openingBalanceDate ? entry.date : nil
+        return entry.accountingDate >= account.openingBalanceDate ? entry.accountingDate : nil
     }
 
     func accountOrderedEntries(_ entries: [LedgerEntry], for account: LedgerAccount) -> [LedgerEntry] {
@@ -1269,7 +1274,7 @@ public enum LedgerScreenshotRowStatus {
         let ids = categoryID.map { selected in Set([selected] + categories.filter { $0.parentID == selected }.map(\.id)) }
         let snapshot = budgetSnapshot(cycle: cycle, for: date, calendar: calendar)
         let excluded = Set(categories.filter { budgetCategoryExcluded($0.id, in: snapshot) }.map(\.id))
-        return calculateBudgetSpent(in: interval, categoryIDs: ids, includesFees: categoryID == nil, excludedCategoryIDs: excluded)
+        return calculateBudgetSpent(in: interval, categoryIDs: ids, includesFees: categoryID == nil, excludedCategoryIDs: excluded, calendar: calendar)
     }
 
     public func setBudget(amountText: String, cycle: LedgerBudgetCycle, for date: Date, categoryID: UUID? = nil, calendar: Calendar = .current) -> String? {
@@ -1656,13 +1661,13 @@ public enum LedgerScreenshotRowStatus {
 
     func calculateBudgetSpent(for date: Date, calendar: Calendar, categoryIDs: Set<UUID>?, includesFees: Bool) -> Int64 {
         guard let month = LedgerBudgetCycle.month.interval(containing: date, calendar: calendar, rules: periodRules) else { return 0 }
-        return calculateBudgetSpent(in: month, categoryIDs: categoryIDs, includesFees: includesFees)
+        return calculateBudgetSpent(in: month, categoryIDs: categoryIDs, includesFees: includesFees, calendar: calendar)
     }
 
-    func calculateBudgetSpent(in month: DateInterval, categoryIDs: Set<UUID>?, includesFees: Bool, excludedCategoryIDs: Set<UUID> = []) -> Int64 {
+    func calculateBudgetSpent(in month: DateInterval, categoryIDs: Set<UUID>?, includesFees: Bool, excludedCategoryIDs: Set<UUID> = [], calendar: Calendar = .current) -> Int64 {
         let visible = overviewEntries
         let expenses = visible.filter {
-            $0.kind == .expense && !$0.isReimbursable && !$0.excludeFromBudget && $0.date >= month.start && $0.date < month.end
+            $0.kind == .expense && !$0.isReimbursable && !$0.excludeFromBudget && $0.accountingDate(in: calendar) >= month.start && $0.accountingDate(in: calendar) < month.end
                 && !($0.categoryID.map { excludedCategoryIDs.contains($0) } ?? false)
                 && (categoryIDs == nil || $0.categoryID.map { categoryIDs!.contains($0) } == true)
         }
@@ -1675,7 +1680,7 @@ public enum LedgerScreenshotRowStatus {
             return total + (Decimal(paid) - min(Decimal(paid), refunded))
         }
         let fees = includesFees ? visible.reduce(Decimal(0)) { total, entry in
-            guard entry.kind == .transfer && !entry.excludeFromBudget && entry.date >= month.start && entry.date < month.end else { return total }
+            guard entry.kind == .transfer && !entry.excludeFromBudget && entry.accountingDate(in: calendar) >= month.start && entry.accountingDate(in: calendar) < month.end else { return total }
             return total + Decimal(entry.feeMinor)
         } : 0
         return Money.boundedMinor(spending + fees)
@@ -1694,15 +1699,18 @@ public enum LedgerScreenshotRowStatus {
     }
 
     // Applied refunds reduce the original expense period; excess income belongs to the refund date.
-    public func incomeExpenseStatistics(from start: Date, to end: Date) -> (income: Int64, expense: Int64) {
-        let totals = exactIncomeExpenseStatistics(from: start, to: end)
+    public func incomeExpenseStatistics(from start: Date, to end: Date, calendar: Calendar = .current) -> (income: Int64, expense: Int64) {
+        let totals = exactIncomeExpenseStatistics(from: start, to: end, calendar: calendar)
         return (Money.boundedMinor(totals.income), Money.boundedMinor(totals.expense))
     }
 
-    public func exactIncomeExpenseStatistics(from start: Date, to end: Date) -> (income: Decimal, expense: Decimal) {
+    public func exactIncomeExpenseStatistics(from start: Date, to end: Date, calendar: Calendar = .current) -> (income: Decimal, expense: Decimal) {
         guard start < end else { return (0, 0) }
         let visible = overviewEntries
-        let inPeriod = { (entry: LedgerEntry) in entry.date >= start && entry.date < end }
+        let inPeriod = { (entry: LedgerEntry) in
+            let day = entry.accountingDate(in: calendar)
+            return day >= start && day < end
+        }
         let income = visible.filter { $0.kind == .income && $0.sourceExpenseID == nil && !$0.excludeFromIncomeExpense && inPeriod($0) }
             .reduce(Decimal(0)) { $0 + Decimal($1.amountMinor) }
         let expenses = visible.filter { $0.kind == .expense && !$0.isReimbursable && !$0.excludeFromIncomeExpense && inPeriod($0) }
@@ -1729,8 +1737,8 @@ public enum LedgerScreenshotRowStatus {
             guard let start = calendar.date(byAdding: .month, value: -offset, to: last),
                   let end = calendar.date(byAdding: .month, value: 1, to: start),
                   let prior = calendar.date(byAdding: .month, value: -1, to: start) else { return [] }
-            let current = incomeExpenseStatistics(from: start, to: end)
-            let previous = incomeExpenseStatistics(from: prior, to: start)
+            let current = incomeExpenseStatistics(from: start, to: end, calendar: calendar)
+            let previous = incomeExpenseStatistics(from: prior, to: start, calendar: calendar)
             results.append(MonthlyIncomeExpenseSummary(start: start, income: current.income, expense: current.expense,
                 incomeChange: current.income - previous.income, expenseChange: current.expense - previous.expense,
                 previousIncome: previous.income, previousExpense: previous.expense))
@@ -1742,7 +1750,7 @@ public enum LedgerScreenshotRowStatus {
         guard let month = calendar.dateInterval(of: .month, for: date), asOf >= month.start else { return (0, 0, 0, 0) }
         let end = min(month.end, calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: asOf)) ?? month.end)
         let days = max(1, calendar.dateComponents([.day], from: month.start, to: end).day ?? 1)
-        let totals = exactIncomeExpenseStatistics(from: month.start, to: end)
+        let totals = exactIncomeExpenseStatistics(from: month.start, to: end, calendar: calendar)
         func rounded(_ value: Decimal) -> Int64 {
             var average = value / Decimal(days), result = Decimal()
             NSDecimalRound(&result, &average, 0, .plain)
@@ -1757,7 +1765,7 @@ public enum LedgerScreenshotRowStatus {
         var results: [DailyIncomeExpenseSummary] = []
         while cursor < month.end {
             guard let next = calendar.date(byAdding: .day, value: 1, to: cursor), next > cursor else { return [] }
-            let totals = incomeExpenseStatistics(from: cursor, to: min(next, month.end))
+            let totals = incomeExpenseStatistics(from: cursor, to: min(next, month.end), calendar: calendar)
             results.append(DailyIncomeExpenseSummary(start: cursor, end: min(next, month.end), income: totals.income, expense: totals.expense))
             cursor = next
         }
@@ -1766,14 +1774,17 @@ public enum LedgerScreenshotRowStatus {
 
     public func entriesForCalendarDay(_ date: Date, calendar: Calendar = .current) -> [LedgerEntry] {
         guard let day = calendar.dateInterval(of: .day, for: date) else { return [] }
-        return overviewEntries.filter { $0.date >= day.start && $0.date < day.end }
+        return overviewEntries.filter {
+            let projected = $0.accountingDate(in: calendar)
+            return projected >= day.start && projected < day.end
+        }
     }
 
     public func expenseByCategory(from start: Date, to end: Date, includesTransferFees: Bool = false) -> [CategoryExpenseSummary] {
         guard start < end else { return [] }
         let visible = overviewEntries
         var groups: [String: CategoryExpenseSummary] = [:]
-        for entry in visible where entry.kind == .expense && !entry.isReimbursable && !entry.excludeFromIncomeExpense && entry.date >= start && entry.date < end {
+        for entry in visible where entry.kind == .expense && !entry.isReimbursable && !entry.excludeFromIncomeExpense && entry.accountingDate >= start && entry.accountingDate < end {
             let key = entry.categoryID.map { "id:" + $0.uuidString } ?? "name:" + entry.category
             let paid = entry.expensePaidMinor
             let refunded = countedRefundMinor(for: entry.id, in: visible)
@@ -1785,7 +1796,7 @@ public enum LedgerScreenshotRowStatus {
             groups[key]!.exactAmount += Decimal(amount)
         }
         if includesTransferFees {
-            let fees = visible.filter { $0.kind == .transfer && !$0.excludeFromIncomeExpense && $0.date >= start && $0.date < end }
+            let fees = visible.filter { $0.kind == .transfer && !$0.excludeFromIncomeExpense && $0.accountingDate >= start && $0.accountingDate < end }
                 .reduce(Decimal(0)) { $0 + Decimal($1.feeMinor) }
             if fees > 0 { groups["transfer-fee"] = CategoryExpenseSummary(id: "transfer-fee", categoryID: nil, name: "转账手续费", exactAmount: fees) }
         }
@@ -1796,7 +1807,7 @@ public enum LedgerScreenshotRowStatus {
         guard start < end else { return [] }
         let visible = overviewEntries
         var groups: [String: CategoryExpenseSummary] = [:]
-        for entry in visible where entry.kind == .income && entry.sourceExpenseID == nil && !entry.excludeFromIncomeExpense && entry.date >= start && entry.date < end {
+        for entry in visible where entry.kind == .income && entry.sourceExpenseID == nil && !entry.excludeFromIncomeExpense && entry.accountingDate >= start && entry.accountingDate < end {
             let key = entry.categoryID.map { "id:" + $0.uuidString } ?? "name:" + entry.category
             let category = categories.first { $0.id == entry.categoryID }
             let name = category.map { categoryDisplayName(for: $0) } ?? (entry.category.isEmpty ? "未分类" : entry.category)
@@ -1806,7 +1817,7 @@ public enum LedgerScreenshotRowStatus {
         let excess = LedgerRefundIncome.portions(in: visible, from: start, to: end)
             .reduce(Decimal(0)) { $0 + Decimal($1.amount) }
         if excess > 0 { groups["refund-excess"] = CategoryExpenseSummary(id: "refund-excess", categoryID: nil, name: "退款收入", exactAmount: excess) }
-        let transferDiscount = visible.filter { $0.kind == .transfer && !$0.excludeFromIncomeExpense && $0.date >= start && $0.date < end }
+        let transferDiscount = visible.filter { $0.kind == .transfer && !$0.excludeFromIncomeExpense && $0.accountingDate >= start && $0.accountingDate < end }
             .reduce(Decimal(0)) { $0 + Decimal($1.discountMinor) }
         if transferDiscount > 0 { groups["transfer-discount"] = CategoryExpenseSummary(id: "transfer-discount", categoryID: nil, name: "转账优惠", exactAmount: transferDiscount) }
         return groups.values.sorted { $0.amount == $1.amount ? $0.name < $1.name : $0.amount > $1.amount }
@@ -1824,9 +1835,9 @@ public enum LedgerScreenshotRowStatus {
         guard start < end else { return [] }
         let visible = overviewEntries
         if summaryID == "refund-excess" {
-            return LedgerRefundIncome.portions(in: visible, from: start, to: end).map { CategorySourceSummary(entry: $0.refund, amount: $0.amount) }.sorted { $0.entry.date > $1.entry.date }
+            return LedgerRefundIncome.portions(in: visible, from: start, to: end).map { CategorySourceSummary(entry: $0.refund, amount: $0.amount) }.sorted { $0.entry.accountingDate > $1.entry.accountingDate }
         }
-        return visible.filter { !$0.excludeFromIncomeExpense && $0.date >= start && $0.date < end }.compactMap { entry in
+        return visible.filter { !$0.excludeFromIncomeExpense && $0.accountingDate >= start && $0.accountingDate < end }.compactMap { entry in
             let amount: Int64
             switch summaryID {
             case "transfer-fee": guard entry.kind == .transfer else { return nil }; amount = entry.feeMinor
@@ -1834,7 +1845,7 @@ public enum LedgerScreenshotRowStatus {
             default: return nil
             }
             return amount > 0 ? CategorySourceSummary(entry: entry, amount: amount) : nil
-        }.sorted { $0.entry.date > $1.entry.date }
+        }.sorted { $0.entry.accountingDate > $1.entry.accountingDate }
     }
 
     func groupByParentCategory(_ items: [CategoryExpenseSummary]) -> [CategoryExpenseSummary] {
@@ -1862,7 +1873,7 @@ public enum LedgerScreenshotRowStatus {
     }
 
     public var refundableExpenses: [LedgerEntry] {
-        entries.filter { $0.kind == .expense }.sorted { $0.date > $1.date }
+        entries.filter { $0.kind == .expense }.sorted { $0.accountingDate > $1.accountingDate }
     }
 
     // Workflow totals use the same active-book visibility as the home page.
@@ -1890,13 +1901,13 @@ public enum LedgerScreenshotRowStatus {
                     && ($0.reimbursementStatus == .pending || $0.reimbursementStatus == .partial)
                     && remainingReimbursementMinor(for: $0.id) > 0
             }
-            .sorted { $0.date > $1.date }
+            .sorted { $0.accountingDate > $1.accountingDate }
     }
 
     public var reimbursementIncomeEntries: [LedgerEntry] {
         entries
             .filter { $0.kind == .income && $0.sourceExpenseID != nil }
-            .sorted { $0.date > $1.date }
+            .sorted { $0.accountingDate > $1.accountingDate }
     }
 
     public func canTogglePendingReimbursement(for source: LedgerEntry) -> Bool {

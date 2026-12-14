@@ -28,8 +28,8 @@ struct VerifyRecurringMetadataGN {
         try check(legacyPlan.isReimbursable == nil && legacyPlan.excludeFromIncomeExpense == nil &&
                   legacyPlan.excludeFromBudget == nil && legacyPlan.tagIDs == nil,
                   "legacy false/empty defaults canonicalize to nil")
-        try check(LedgerRecurringLedger.requiredSchemaVersion(for: legacyPlan) == 14,
-                  "legacy recurring plan retains its prior schema requirement")
+        try check(LedgerRecurringLedger.requiredSchemaVersion(for: legacyPlan) == 45,
+                  "default daily plan requires v45")
         let encodedLegacy = try JSONEncoder().encode(legacyPlan)
         let legacyObject = try JSONSerialization.jsonObject(with: encodedLegacy) as! [String: Any]
         try check(["isReimbursable", "excludeFromIncomeExpense", "excludeFromBudget", "tagIDs"]
@@ -38,7 +38,7 @@ struct VerifyRecurringMetadataGN {
         let decodedLegacy = try JSONDecoder().decode(LedgerRecurringPlan.self, from: encodedLegacy)
         try check(decodedLegacy == legacyPlan, "legacy plan JSON roundtrips exactly")
 
-        // Full metadata creation canonicalizes tag order and requires schema 26.
+        // Full metadata creation canonicalizes tag order and requires schema 45.
         var metadataDraft = draft(bookID: book.id, accountID: cash.id, categoryID: category.id,
                                   startAt: start, name: "虚构周期GN")
         metadataDraft.isReimbursable = true
@@ -52,11 +52,13 @@ struct VerifyRecurringMetadataGN {
         try check(createdPlan.isReimbursable == true && createdPlan.excludeFromIncomeExpense == true &&
                   createdPlan.excludeFromBudget == true && createdPlan.tagIDs == sortedSelectedTags,
                   "metadata creation stores the selected flags and deterministically sorted tags")
-        try check(LedgerRecurringLedger.requiredSchemaVersion(for: createdPlan) == 26,
-                  "any nondefault recurring metadata requires schema 26")
+        try check(LedgerRecurringLedger.requiredSchemaVersion(for: createdPlan) == 45,
+                  "any nondefault recurring metadata requires schema 45")
 
         var createdDocument = fixture
-        createdDocument.schemaVersion = 26
+        createdDocument.schemaVersion = 45
+        createdDocument.importHistory = []
+        createdDocument.screenshotImportReceipts = []
         createdDocument.recurringPlans = [createdPlan]
         try LedgerRecurringLedger.validateTransition(
             from: fixture, to: createdDocument, action: .create(createdPlan.id)
@@ -71,7 +73,7 @@ struct VerifyRecurringMetadataGN {
         )
         let reimbursableOccurrence = reimbursablePost.occurrence!
         var reimbursableOwner = LedgerEntry(
-            id: reimbursableOccurrence.entryID, date: reimbursableOccurrence.postedAt, kind: .expense,
+            id: reimbursableOccurrence.entryID, date: reimbursableOccurrence.scheduledAt, kind: .expense,
             amountMinor: createdPlan.amountMinor, accountID: createdPlan.accountID,
             category: "餐饮", note: createdPlan.note, bookID: createdPlan.bookID,
             categoryID: createdPlan.categoryID, tagIDs: createdPlan.tagIDs ?? [],
@@ -81,12 +83,13 @@ struct VerifyRecurringMetadataGN {
         )
         reimbursableOwner.recurringPlanID = createdPlan.id
         reimbursableOwner.recurringOccurrenceID = reimbursableOccurrence.id
+        reimbursableOwner.recurringDayKey = reimbursableOccurrence.scheduledDayKey
         var reimbursableDocument = createdDocument
         reimbursableDocument.entries.append(reimbursableOwner)
         reimbursableDocument.recurringPlans = reimbursablePost.plans
         try LedgerRecurringLedger.validateTransition(
             from: createdDocument, to: reimbursableDocument,
-            action: .post(planID: createdPlan.id, occurrenceID: reimbursableOccurrence.id)
+            action: .post(planID: createdPlan.id, occurrenceID: reimbursableOccurrence.id, postedAt: reimbursableOccurrence.postedAt, revision: createdPlan.semanticRevision)
         )
         try check(reimbursableOwner.isReimbursable && reimbursableOwner.reimbursementStatus == .pending &&
                   reimbursableOwner.reimbursementAmountMinor == 0 && reimbursableOwner.tagIDs == createdPlan.tagIDs,
@@ -94,7 +97,7 @@ struct VerifyRecurringMetadataGN {
 
         var underVersion = createdDocument
         underVersion.schemaVersion = 25
-        try expectFailure("metadata is rejected below schema 26") {
+        try expectFailure("metadata is rejected below schema 45") {
             try LedgerRecurringLedger.validate(underVersion)
         }
 
@@ -163,7 +166,7 @@ struct VerifyRecurringMetadataGN {
                   changedPlan.occurrences.isEmpty && changedPlan.tagIDs == createdPlan.tagIDs,
                   "metadata update preserves identity, creation time, history, and an archived existing tag")
         try check(changedPlan.isReimbursable == nil && changedPlan.excludeFromIncomeExpense == nil &&
-                  changedPlan.excludeFromBudget == true && changedPlan.pendingOccurrenceID != createdPlan.pendingOccurrenceID,
+                  changedPlan.excludeFromBudget == true && changedPlan.pendingOccurrenceID == createdPlan.pendingOccurrenceID && changedPlan.semanticRevision == 1,
                   "metadata edit canonicalizes false values and invalidates the old pending confirmation")
         var changedDocument = archivedDocument
         changedDocument.recurringPlans = changedPlans
@@ -192,7 +195,7 @@ struct VerifyRecurringMetadataGN {
         let beforePost = resumedPlans
         let token = try unwrap(changedPlan.pendingOccurrenceID, "pending occurrence")
         let posted = try LedgerRecurringDomain.postNext(
-            planID: changedPlan.id, capturedOccurrenceID: token, plans: resumedPlans,
+            planID: changedPlan.id, capturedOccurrenceID: token, capturedRevision: changedPlan.semanticRevision, plans: resumedPlans,
             context: LedgerRecurringLedger.context(in: changedDocument, activeBookID: book.id),
             now: start.addingTimeInterval(60)
         )
@@ -200,7 +203,7 @@ struct VerifyRecurringMetadataGN {
                   posted.plans[0].excludeFromBudget == true && posted.plans[0].occurrences.count == 1,
                   "posting changes only the returned candidate and preserves plan metadata")
         let retry = try LedgerRecurringDomain.postNext(
-            planID: changedPlan.id, capturedOccurrenceID: token, plans: posted.plans,
+            planID: changedPlan.id, capturedOccurrenceID: token, capturedRevision: changedPlan.semanticRevision, plans: posted.plans,
             context: LedgerRecurringLedger.context(in: changedDocument, activeBookID: book.id),
             now: start.addingTimeInterval(61)
         )
@@ -209,7 +212,7 @@ struct VerifyRecurringMetadataGN {
 
         let occurrence = posted.occurrence!
         var owner = LedgerEntry(
-            id: occurrence.entryID, date: occurrence.postedAt, kind: .expense,
+            id: occurrence.entryID, date: occurrence.scheduledAt, kind: .expense,
             amountMinor: changedPlan.amountMinor, accountID: changedPlan.accountID,
             category: "餐饮", note: changedPlan.note, bookID: changedPlan.bookID,
             categoryID: changedPlan.categoryID, tagIDs: changedPlan.tagIDs ?? [],
@@ -221,12 +224,13 @@ struct VerifyRecurringMetadataGN {
         )
         owner.recurringPlanID = changedPlan.id
         owner.recurringOccurrenceID = occurrence.id
+        owner.recurringDayKey = occurrence.scheduledDayKey
         var postedDocument = changedDocument
         postedDocument.entries.append(owner)
         postedDocument.recurringPlans = posted.plans
         try LedgerRecurringLedger.validateTransition(
             from: changedDocument, to: postedDocument,
-            action: .post(planID: changedPlan.id, occurrenceID: occurrence.id)
+            action: .post(planID: changedPlan.id, occurrenceID: occurrence.id, postedAt: occurrence.postedAt, revision: changedPlan.semanticRevision)
         )
         try check(owner.tagIDs == changedPlan.tagIDs && owner.excludeFromBudget &&
                   !owner.excludeFromIncomeExpense && !owner.isReimbursable && owner.reimbursementStatus == .none,
@@ -247,6 +251,7 @@ struct VerifyRecurringMetadataGN {
         deletedDocument.recurringPlans = []
         deletedDocument.entries[deletedDocument.entries.count - 1].recurringPlanID = nil
         deletedDocument.entries[deletedDocument.entries.count - 1].recurringOccurrenceID = nil
+        deletedDocument.entries[deletedDocument.entries.count - 1].recurringDayKey = nil
         try LedgerRecurringLedger.validateTransition(
             from: postedDocument, to: deletedDocument, action: .delete(changedPlan.id)
         )

@@ -1,5 +1,6 @@
 #!/bin/zsh
 set -euo pipefail
+print "R13 · Schema v45 · $0:t:r"
 
 script_dir="${0:A:h}"
 project_dir="${script_dir:h}"
@@ -20,3 +21,9 @@ xcrun swiftc \
   -o "$recurring_check_dir/verify-recurring-store"
 
 "$recurring_check_dir/verify-recurring-store" "$@"
+
+if (( $# == 0 )); then
+  for scenario in foreign-transfer external-transfer receipt-isolation transfer exact-recurring-writes linked-book-rates currency linked-book income; do
+    "$recurring_check_dir/verify-recurring-store" "--$scenario"
+  done
+fi

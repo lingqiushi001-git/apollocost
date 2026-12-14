@@ -354,8 +354,8 @@ struct LedgerSearchView: View {
                 let first = rowAmount(a), second = rowAmount(b)
                 if first != second { return scope.sort == .largest ? first > second : first < second }
             }
-            if a.entry.date != b.entry.date {
-                return scope.sort == .oldest ? a.entry.date < b.entry.date : a.entry.date > b.entry.date
+            if a.entry.accountingDate != b.entry.accountingDate {
+                return scope.sort == .oldest ? a.entry.accountingDate < b.entry.accountingDate : a.entry.accountingDate > b.entry.accountingDate
             }
             if a.entry.createdAt != b.entry.createdAt { return a.entry.createdAt > b.entry.createdAt }
             return left.offset < right.offset
@@ -570,7 +570,7 @@ private struct LedgerSearchFilterSheet: View {
     }
 
     private var today: Date { Date() }
-    private var firstDate: Date { min(today, document.entries.map(\.date).min() ?? today) }
+    private var firstDate: Date { min(today, document.entries.map(\.accountingDate).min() ?? today) }
 
     private func member(_ id: UUID, in ids: Binding<Set<UUID>>) -> Binding<Bool> {
         Binding(get: { ids.wrappedValue.contains(id) }, set: { enabled in
@@ -668,7 +668,7 @@ struct LedgerBillRow: View {
             }
             if isVoucher && !entry.note.isEmpty { Text(entry.note).font(.caption2).foregroundStyle(theme.muted) }
             if entry.isReimbursable { Text(claimStatus(entry)).font(.caption2).foregroundStyle(theme.accentText) }
-            if showDate { Text(entry.date, format: .dateTime.year().month().day()).font(.caption2).foregroundStyle(theme.muted) }
+            if showDate { Text(entry.accountingDate, format: .dateTime.year().month().day()).font(.caption2).foregroundStyle(theme.muted) }
         }
     }
 
@@ -811,7 +811,7 @@ struct LedgerBillDetail: View {
                                 }
                             }
                             row("收支类型", entry.kind.title)
-                            row("日期", entry.date.formatted(date: .abbreviated, time: .shortened))
+                            row("日期", entry.accountingDate.formatted(date: .abbreviated, time: .shortened))
                             row("账本", controller.store.activeBook?.name ?? "—")
                             if entry.kind == .transfer {
                                 row("转出账户", entry.fromAccountID.map { controller.store.accountName($0) } ?? "外部账户")

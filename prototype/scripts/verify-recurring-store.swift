@@ -106,7 +106,8 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
 
         if CommandLine.arguments.contains("--foreign-transfer") {
             var document = sample
-            document.schemaVersion = LedgerRecurringDomain.externalTransferSchemaVersion
+            document.schemaVersion = 45
+            document.importHistory = []
             document.screenshotImportReceipts = []
             let destination = LedgerAccount(name: "虚构币种转入账户", openingBalanceMinor: 20_000,
                 bookID: bookID, kind: .bank, openingBalanceDate: .distantPast)
@@ -123,9 +124,15 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
                 existingPlans: [], now: now)
             document.recurringPlans = [legacyPlan]
             let url = root.appendingPathComponent("foreign-transfer-ledger.json")
-            try write(document, at: url)
             let prefs = preferences("foreign-transfer", activeBookID: bookID)
+            var beforePlan = document
+            beforePlan.recurringPlans = nil
+            beforePlan.schemaVersion = LedgerRecurringDomain.externalTransferSchemaVersion
+            beforePlan.importHistory = nil
+            try write(beforePlan, at: url)
+            let baselineBytes = try Data(contentsOf: url)
             let store = LedgerStore(fileURL: url, preferences: prefs)
+            try expect(store.createRecurringPlan(legacy, now: now) == nil, "create v45 external transfer first")
             let before = try snapshot(store, at: url)
             let sourceBefore = store.balanceMinor(for: cash.id)
             let targetBefore = store.balanceMinor(for: destination.id)
@@ -155,14 +162,14 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             let createError = store.createRecurringPlan(draft, now: now)
             try expect(createError == nil, createError ?? "create the foreign transfer")
             let created = try read(url)
-            try expect(created.schemaVersion == LedgerRecurringDomain.foreignTransferSchemaVersion &&
+            try expect(created.schemaVersion == 45 &&
                        created.entries == document.entries && created.recurringPlans?.first == legacyPlan,
-                       "the v35 upgrade writes only the plan and preserves a v34 plan")
+                       "v45 appends only the foreign transfer and preserves the first plan")
             let backupFiles = try FileManager.default.contentsOfDirectory(atPath: root.path)
-            try expect(backupFiles.contains(where: { $0.contains("before-recurring-foreign-transfer") }), "pre-v35 migration retains a backup")
+            try expect(try backupFiles.first(where: { $0.contains("before-recurring-v45") }).map { try Data(contentsOf: root.appendingPathComponent($0)) } == baselineBytes, "pre-v45 migration retains exact backup")
             var mislabeled = created
             mislabeled.schemaVersion = LedgerRecurringDomain.externalTransferSchemaVersion
-            try expect(LedgerRecurringLedger.validationMessage(mislabeled)?.contains("35") == true, "v34 rejects the foreign transfer")
+            try expect(LedgerRecurringLedger.validationMessage(mislabeled)?.contains("45") == true, "v34 rejects the foreign transfer")
             let reopened = LedgerStore(fileURL: url, preferences: prefs)
             let plan = reopened.currentRecurringPlans.first { $0.id == draft.id }!
             try expect(plan.foreignAmount == draft.foreignAmount && plan.occurrences.isEmpty, "quote and nominal denomination survive restart")
@@ -185,7 +192,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             let heldForeignLedger = root.appendingPathComponent("held-foreign-ledger.json")
             try FileManager.default.moveItem(at: url, to: heldForeignLedger)
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-            let failedForeignPost = reopened.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: token, now: postTime)
+            let failedForeignPost = reopened.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: token, now: postTime, confirmedRate: "8.00")
             try expect(failedForeignPost != nil && (try publishedState(reopened)) == beforeForeignWriteFailure.published,
                        "foreign posting write failure preserves published plan and financial state")
             try expect(try Data(contentsOf: heldForeignLedger) == beforeForeignWriteFailure.disk,
@@ -193,7 +200,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             try FileManager.default.removeItem(at: url)
             try FileManager.default.moveItem(at: heldForeignLedger, to: url)
             try expectUnchanged(beforeForeignWriteFailure, store: reopened, at: url, "foreign write failure restored before retry")
-            let postError = reopened.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: token, now: postTime)
+            let postError = reopened.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: token, now: postTime, confirmedRate: "8.00")
             try expect(postError == nil, postError ?? "post the confirmed quote")
             let posted = try read(url)
             let entry = posted.entries.last!
@@ -205,7 +212,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
                        posted.entries == document.entries + [entry], "principal, fee and discount use the same execution quote")
             try expect(reopened.balanceMinor(for: cash.id) == sourceBefore - 2_000 + 56 &&
                        reopened.balanceMinor(for: destination.id) == targetBefore + 2_000 - 120, "RMB accounts use converted principal and extras")
-            let stats = reopened.incomeExpenseStatistics(from: postTime.addingTimeInterval(-1), to: postTime.addingTimeInterval(1))
+            let stats = reopened.incomeExpenseStatistics(from: entry.accountingDate.addingTimeInterval(-1), to: entry.accountingDate.addingTimeInterval(1))
             try expect(stats.income == 56 && stats.expense == 120, "only converted extras enter income and expense")
             var amountSearch = LedgerSearchFilter()
             amountSearch.bookIDs = [bookID]
@@ -237,7 +244,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             let exportPreview = await reopened.previewCSVImport(data: exportBytes, fileName: exported.lastPathComponent)
             try expect(!exportPreview.canCommit && exportPreview.errors.contains { $0.contains("一张") } &&
                 (try Data(contentsOf: url)) == savedBytes, "inspection workbook is refused by the single-sheet import with no writes")
-            try expect(reopened.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: token, now: postTime) != nil &&
+            try expect(reopened.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: token, now: postTime, confirmedRate: "8.00") != nil &&
                        (try Data(contentsOf: url)) == savedBytes, "replaying the confirmed plan leaves the original write unchanged")
             let backup = root.appendingPathComponent("foreign-recurring-transfer-backup.json")
             let restored = root.appendingPathComponent("foreign-transfer-restore")
@@ -256,7 +263,8 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
 
         if CommandLine.arguments.contains("--external-transfer") {
             var document = sample
-            document.schemaVersion = LedgerRecurringDomain.transferSchemaVersion
+            document.schemaVersion = 45
+            document.importHistory = []
             document.screenshotImportReceipts = []
             let other = LedgerAccount(name: "虚构转入", openingBalanceMinor: 20_000,
                 bookID: bookID, kind: .cash, openingBalanceDate: .distantPast)
@@ -292,12 +300,12 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
                 try expect(error == nil, error ?? "save one external endpoint")
             }
             let created = try read(url)
-            try expect(created.schemaVersion == LedgerRecurringDomain.externalTransferSchemaVersion &&
+            try expect(created.schemaVersion == 45 &&
                        created.entries == baseline.entries && created.accounts == baseline.accounts &&
-                       created.recurringPlans?.first == olderPlan, "save only updates plans and upgrades v33 to v34")
+                       created.recurringPlans?.first == olderPlan, "v45 save only updates plans")
             var downgraded = created
             downgraded.schemaVersion = LedgerRecurringDomain.transferSchemaVersion
-            try expect(LedgerRecurringLedger.validationMessage(downgraded)?.contains("34") == true, "v33 cannot claim to store external endpoints")
+            try expect(LedgerRecurringLedger.validationMessage(downgraded)?.contains("45") == true, "v33 cannot claim to store external endpoints")
             let reopened = LedgerStore(fileURL: url, preferences: prefs)
             for draft in [outgoing, incoming] {
                 let plan = reopened.currentRecurringPlans.first { $0.id == draft.id }!
@@ -327,7 +335,8 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
 
         if CommandLine.arguments.contains("--receipt-isolation") {
             var document = sample
-            document.schemaVersion = LedgerRecurringDomain.foreignAmountSchemaVersion
+            document.schemaVersion = 45
+            document.importHistory = []
             let receipt = LedgerScreenshotImportReceipt(
                 imageHash: String(repeating: "1", count: 64),
                 recognitionHash: String(repeating: "2", count: 64),
@@ -379,7 +388,8 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
 
         if CommandLine.arguments.contains("--transfer") {
             var document = sample
-            document.schemaVersion = LedgerRecurringDomain.foreignAmountSchemaVersion
+            document.schemaVersion = 45
+            document.importHistory = []
             document.screenshotImportReceipts = []
             let destination = LedgerAccount(name: "虚构转入 B", openingBalanceMinor: 50_300,
                 bookID: bookID, kind: .cash, openingBalanceDate: .distantPast)
@@ -431,13 +441,13 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             try expect(createdError == nil, createdError ?? "create transfer")
             let created = try read(url)
             var expectedCreate = baseline
-            expectedCreate.schemaVersion = LedgerRecurringDomain.transferSchemaVersion
+            expectedCreate.schemaVersion = 45
             expectedCreate.recurringPlans = created.recurringPlans
             try expect(created == expectedCreate && created.recurringPlans?.first == legacyPlan &&
-                       created.recurringPlans?.last?.transfer == transfer, "v32 upgrades while saving only the plan")
+                       created.recurringPlans?.last?.transfer == transfer, "v45 saves only the new plan")
             var mislabeled = created
             mislabeled.schemaVersion = LedgerRecurringDomain.foreignAmountSchemaVersion
-            try expect(LedgerRecurringLedger.validationMessage(mislabeled)?.contains("33") == true, "v32 forbids transfer plan data")
+            try expect(LedgerRecurringLedger.validationMessage(mislabeled)?.contains("45") == true, "v32 forbids transfer plan data")
             let reopened = LedgerStore(fileURL: url, preferences: prefs)
             let initialPlan = reopened.currentRecurringPlans.last!
             try expect(initialPlan.transfer == transfer && initialPlan.occurrences.isEmpty &&
@@ -451,22 +461,22 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             let editError = reopened.updateRecurringPlan(draft, now: now.addingTimeInterval(1))
             try expect(editError == nil, editError ?? "change only fee account")
             let edited = reopened.currentRecurringPlans.last!
-            try expect(edited.transfer == transfer && edited.pendingOccurrenceID != initialPlan.pendingOccurrenceID,
+            try expect(edited.transfer == transfer && edited.semanticRevision == 1 && edited.pendingOccurrenceID == initialPlan.pendingOccurrenceID,
                        "changing fee account invalidates an already displayed confirmation")
             let editedBytes = try Data(contentsOf: url)
             try expect(reopened.deleteAccountSafely(extras.id) != nil &&
                        (try Data(contentsOf: url)) == editedBytes, "third account cannot be deleted while referenced")
             let token = edited.pendingOccurrenceID!
             let postTime = edited.nextDueAt!.addingTimeInterval(60)
-            try expect(reopened.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, now: now) != nil &&
+            try expect(reopened.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, capturedRevision: edited.semanticRevision, now: now) != nil &&
                        reopened.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: initialPlan.pendingOccurrenceID!, now: postTime) != nil &&
                        (try Data(contentsOf: url)) == editedBytes, "early and stale confirmations both leave disk unchanged")
             reopened.selectBook(secondBookID)
-            try expect(reopened.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, now: postTime) != nil &&
+            try expect(reopened.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, capturedRevision: edited.semanticRevision, now: postTime) != nil &&
                        reopened.balanceMinor(for: otherCash.id) == 19_000 &&
                        (try Data(contentsOf: url)) == editedBytes, "other ledger cannot execute the plan")
             reopened.selectBook(bookID)
-            let postError = reopened.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, now: postTime)
+            let postError = reopened.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, capturedRevision: edited.semanticRevision, now: postTime)
             try expect(postError == nil, postError ?? "post the due transfer once")
             let posted = try read(url)
             let entry = posted.entries.last!
@@ -480,12 +490,12 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             try expect(reopened.balanceMinor(for: cash.id) == sourceBefore - 333 &&
                        reopened.balanceMinor(for: destination.id) == 50_640 &&
                        reopened.balanceMinor(for: extras.id) == 11_985, "principal, fee and discount reach the precise accounts")
-            let report = reopened.incomeExpenseStatistics(from: postTime.addingTimeInterval(-1), to: postTime.addingTimeInterval(1))
+            let report = reopened.incomeExpenseStatistics(from: entry.accountingDate.addingTimeInterval(-1), to: entry.accountingDate.addingTimeInterval(1))
             try expect(report.income == 7 && report.expense == 15, "only fee and discount enter income and expense totals")
             let postedBytes = try Data(contentsOf: url)
             let restarted = LedgerStore(fileURL: url, preferences: prefs)
             try expect(restarted.currentRecurringPlans.last?.occurrences.count == 1 && restarted.balanceMinor(for: extras.id) == 11_985 &&
-                       restarted.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, now: postTime) != nil &&
+                       restarted.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, capturedRevision: edited.semanticRevision, now: postTime) != nil &&
                        (try Data(contentsOf: url)) == postedBytes, "restart preserves and cannot replay the confirmed occurrence")
             var tampered = posted
             tampered.entries[tampered.entries.count - 1].feeAccountID = destination.id
@@ -500,6 +510,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             var expectedEntry = entry
             expectedEntry.recurringPlanID = nil
             expectedEntry.recurringOccurrenceID = nil
+            expectedEntry.recurringDayKey = nil
             try expect(detached.recurringPlans == [legacyPlan] && detached.entries == baseline.entries + [expectedEntry],
                        "plan deletion detaches only its occurrence and preserves amount and routing")
             print("PASS: \(assertions) targeted recurring transfer checks")
@@ -546,6 +557,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
                 expected.schemaVersion = value.schemaVersion
                 expected.recurringPlans = value.recurringPlans
                 expected.screenshotImportReceipts = value.screenshotImportReceipts
+                expected.importHistory = value.importHistory
                 return expected
             }
             let createError = store.createRecurringPlan(draft, now: now, originatingBookID: bookID)
@@ -557,7 +569,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
                        created.recurringPlans?.first?.bookID == secondBookID &&
                        store.balanceMinor(for: cash.id) == sourceBalance, "creation keeps the source book and cash untouched")
             let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-            let backup = files.first { $0.lastPathComponent.contains("before-recurring-foreign") }
+            let backup = files.first { $0.lastPathComponent.contains("before-recurring-v45") }
             try expect(try backup.map { try Data(contentsOf: $0) } == originalBytes,
                        "the first FX plan upgrades with an exact legacy backup")
 
@@ -592,7 +604,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             let ready = store.currentRecurringPlans.first { $0.id == draft.id }!
             let dueTime = ready.nextDueAt!.addingTimeInterval(60)
             let occurrence = ready.pendingOccurrenceID!
-            let postError = store.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: occurrence, now: dueTime)
+            let postError = store.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: occurrence, capturedRevision: ready.semanticRevision, now: dueTime, confirmedRate: "8.10")
             try expect(postError == nil, postError ?? "post the current destination occurrence")
             let posted = try read(url)
             let added = posted.entries.last!
@@ -603,7 +615,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
                        "posting is one exact append with the target book and rate")
             try expect(store.balanceMinor(for: targetCash.id) == initialTargetBalance + 2_025, "only target cash receives the income")
             let postedBytes = try Data(contentsOf: url)
-            try expect(store.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: occurrence, now: dueTime) != nil &&
+            try expect(store.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: occurrence, capturedRevision: ready.semanticRevision, now: dueTime, confirmedRate: "8.10") != nil &&
                        (try Data(contentsOf: url)) == postedBytes, "duplicate confirmation is rejected without writing")
 
             let deleteError = store.deleteRecurringPlan(draft.id)
@@ -612,8 +624,9 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             var detached = added
             detached.recurringPlanID = nil
             detached.recurringOccurrenceID = nil
+            detached.recurringDayKey = nil
             try expect(removed == financialSnapshot(removed, entries: baseline.entries + [detached]) &&
-                       removed.recurringPlans?.isEmpty == true, "deletion detaches exactly two markers and preserves order")
+                       removed.recurringPlans?.isEmpty == true, "deletion detaches only recurring markers and preserves order")
             let reopened = LedgerStore(fileURL: url, preferences: prefs)
             try expect(reopened.balanceMinor(for: targetCash.id) == initialTargetBalance + 2_025 &&
                        reopened.entries.contains(peer) && reopened.currentRecurringPlans.isEmpty,
@@ -751,6 +764,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             let prefs = preferences("recurring-currency", activeBookID: bookID)
             let store = LedgerStore(fileURL: url, preferences: prefs)
             let cashBefore = store.balanceMinor(for: cash.id)
+            let preUpgrade = try Data(contentsOf: url)
             let legacy = recurringDraft(document, bookID: bookID, accountID: cash.id, startAt: due.addingTimeInterval(7 * 86_400))
             try expect(store.createRecurringPlan(legacy, now: now) == nil, "legacy CNY expense still saves without a foreign payload")
             let legacyPlan = store.currentRecurringPlans.first!
@@ -779,19 +793,19 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             let createError = store.createRecurringPlan(expense, now: now)
             try expect(createError == nil, createError ?? "valid foreign plan saves")
             let upgraded = try read(url)
-            try expect(upgraded.schemaVersion == LedgerRecurringDomain.foreignAmountSchemaVersion &&
+            try expect(upgraded.schemaVersion == 45 &&
                        upgraded.screenshotImportReceipts == [] && upgraded.recurringPlans?.contains(legacyPlan) == true,
                        "v26 upgrades with required metadata while preserving the old plan")
             let upgradeBackups = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-                .filter { $0.lastPathComponent.hasPrefix("recurring-currency.before-recurring-foreign-") }
+                .filter { $0.lastPathComponent.hasPrefix("recurring-currency.before-recurring-v45-") }
             let backupBytes = try upgradeBackups.first.map { try Data(contentsOf: $0) }
-            try expect(upgradeBackups.count == 1 && backupBytes == before.disk, "upgrade backup matches original bytes")
+            try expect(upgradeBackups.count == 1 && backupBytes == preUpgrade, "upgrade backup matches original bytes")
             try expect(store.entries.count == originalEntries.count && store.balanceMinor(for: usd.id) == 1_000, "creation does not post")
             let oldToken = store.currentRecurringPlans.first { $0.id == expense.id }!.pendingOccurrenceID!
             expense.foreignAmount = LedgerRecurringForeignAmount(currencyCode: "USD", originalMinor: 700, exchangeRate: "7.4571428571")
             try expect(store.updateRecurringPlan(expense, now: now.addingTimeInterval(1)) == nil, "edit valid native values without changing the base amount")
             let edited = store.currentRecurringPlans.first { $0.id == expense.id }!
-            try expect(edited.amountMinor == 5_220 && edited.pendingOccurrenceID != oldToken && edited.foreignAmount == expense.foreignAmount,
+            try expect(edited.amountMinor == 5_220 && edited.semanticRevision == 1 && edited.pendingOccurrenceID == oldToken && edited.foreignAmount == expense.foreignAmount,
                        "changing the foreign snapshot invalidates the old confirmation")
 
             let salary = document.categories.first { $0.bookID == bookID && $0.kind == .income && $0.parentID == nil }!
@@ -806,10 +820,10 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             let postTime = edited.nextDueAt!.addingTimeInterval(60)
             try expect(store.postRecurringOccurrence(planID: expense.id, capturedOccurrenceID: oldToken, now: postTime) != nil,
                        "old foreign confirmation does not post")
-            try expect(store.postRecurringOccurrence(planID: expense.id, capturedOccurrenceID: edited.pendingOccurrenceID!, now: postTime) == nil,
+            try expect(store.postRecurringOccurrence(planID: expense.id, capturedOccurrenceID: edited.pendingOccurrenceID!, capturedRevision: edited.semanticRevision, now: postTime, confirmedRate: "7.60") == nil,
                        "post native foreign expense")
             let incomePlan = store.currentRecurringPlans.first { $0.id == income.id }!
-            try expect(store.postRecurringOccurrence(planID: income.id, capturedOccurrenceID: incomePlan.pendingOccurrenceID!, now: postTime) == nil,
+            try expect(store.postRecurringOccurrence(planID: income.id, capturedOccurrenceID: incomePlan.pendingOccurrenceID!, now: postTime, confirmedRate: "9.10") == nil,
                        "post foreign receipt to CNY account")
             let rows = Dictionary(uniqueKeysWithValues: store.entries.compactMap { entry in
                 entry.recurringPlanID.map { ($0, entry) }
@@ -821,7 +835,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             try expect(credit.currencyCode == "GBP" && credit.amountMinor == 2_275 &&
                        credit.originalAmountMinor == 250 && credit.exchangeRate == "9.10" &&
                        store.balanceMinor(for: cash.id) == cashBefore + 2_275, "CNY account credits the exact converted amount")
-            let report = store.incomeExpenseStatistics(from: postTime.addingTimeInterval(-1), to: postTime.addingTimeInterval(1))
+            let report = store.incomeExpenseStatistics(from: debit.accountingDate.addingTimeInterval(-1), to: debit.accountingDate.addingTimeInterval(1))
             try expect(report.income == 2_275 && report.expense == 5_320, "statistics use the correct book amounts")
             let final = try read(url)
             var altered = final
@@ -903,12 +917,12 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             store.selectBook(secondBookID)
             let moved = store.currentRecurringPlans.first { $0.id == sourcePlan.id }!
             try expect(moved.bookID == secondBookID && moved.createdAt == sourcePlan.createdAt &&
-                       moved.pendingOccurrenceID != sourcePlan.pendingOccurrenceID && moved.tagIDs == [targetTag.id] &&
+                       moved.semanticRevision == 1 && moved.pendingOccurrenceID == sourcePlan.pendingOccurrenceID && moved.tagIDs == [targetTag.id] &&
                        moved.occurrences.isEmpty, "move keeps identity but invalidates outstanding source confirmation")
             let postTime = moved.nextDueAt!.addingTimeInterval(60)
             try expect(store.postRecurringOccurrence(planID: moved.id, capturedOccurrenceID: sourcePlan.pendingOccurrenceID!, now: postTime) != nil,
                        "old source confirmation cannot post in new book")
-            try expect(store.postRecurringOccurrence(planID: moved.id, capturedOccurrenceID: moved.pendingOccurrenceID!, now: postTime) == nil,
+            try expect(store.postRecurringOccurrence(planID: moved.id, capturedOccurrenceID: moved.pendingOccurrenceID!, capturedRevision: moved.semanticRevision, now: postTime) == nil,
                        "post in the owning book")
             try expect(store.entries.count == 1 && store.entries[0].bookID == secondBookID &&
                        store.entries[0].accountID == otherCash.id && store.entries[0].tagIDs == [targetTag.id] &&
@@ -948,6 +962,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             let salary = sample.categories.first { $0.bookID == bookID && $0.kind == .income && $0.parentID == nil }!
             let otherSalary = sample.categories.first { $0.bookID == secondBookID && $0.kind == .income }!
             let expense = recurringDraft(sample, bookID: bookID, accountID: cash.id, startAt: due.addingTimeInterval(7 * 86_400))
+            let preUpgrade = try Data(contentsOf: url)
             let createExpenseError = store.createRecurringPlan(expense, now: now)
             try expect(createExpenseError == nil, "legacy expense plan can still save: \(createExpenseError ?? "OK")")
             let legacyExpense = store.currentRecurringPlans.first { $0.id == expense.id }!
@@ -972,7 +987,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             let createIncomeError = store.createRecurringPlan(income, now: now)
             try expect(createIncomeError == nil, "income plan saves without posting: \(createIncomeError ?? "OK")")
             let created = try read(url)
-            try expect(created.schemaVersion == LedgerRecurringDomain.incomeSchemaVersion, "income first use enables schema 31")
+            try expect(created.schemaVersion == 45, "income uses schema 45")
             try expect(created.screenshotImportReceipts == [], "upgrade initializes the existing screenshot receipt section without importing any rows")
             try expect(created.recurringPlans?.contains(legacyExpense) == true, "legacy expense remains exactly the same")
             try expect(store.entries.count == sample.entries.count && store.balanceMinor(for: cash.id) == openingCash,
@@ -982,28 +997,28 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
             otherIncome.id = UUID()
             try expect(stale.createRecurringPlan(otherIncome, now: now) != nil, "stale session cannot write a competing income upgrade")
             let upgradeFiles = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-                .filter { $0.lastPathComponent.hasPrefix("income.before-recurring-income-") }
+                .filter { $0.lastPathComponent.hasPrefix("income.before-recurring-v45-") }
             try expect(upgradeFiles.count == 1, "only the winning upgrade generates a backup")
-            try expect(try Data(contentsOf: upgradeFiles[0]) == before.disk, "upgrade backup preserves original bytes")
+            try expect(try Data(contentsOf: upgradeFiles[0]) == preUpgrade, "upgrade backup preserves original bytes")
 
             let firstPlan = store.currentRecurringPlans.first { $0.id == income.id }!
             income.amountMinor = 525
             try expect(store.updateRecurringPlan(income, now: now.addingTimeInterval(2)) == nil, "unposted income can be edited")
             let edited = store.currentRecurringPlans.first { $0.id == income.id }!
             try expect(edited.kind == .income && edited.amountMinor == 525 &&
-                       edited.pendingOccurrenceID != firstPlan.pendingOccurrenceID, "edit preserves kind and rotates token")
+                       edited.semanticRevision == 1 && edited.pendingOccurrenceID == firstPlan.pendingOccurrenceID, "edit preserves kind and increments revision")
             let postTime = edited.nextDueAt!.addingTimeInterval(60)
             try expect(store.postRecurringOccurrence(planID: income.id, capturedOccurrenceID: firstPlan.pendingOccurrenceID!, now: postTime) != nil,
                        "stale token cannot post")
-            try expect(store.postRecurringOccurrence(planID: income.id, capturedOccurrenceID: edited.pendingOccurrenceID!, now: postTime) == nil,
+            try expect(store.postRecurringOccurrence(planID: income.id, capturedOccurrenceID: edited.pendingOccurrenceID!, capturedRevision: edited.semanticRevision, now: postTime) == nil,
                        "manually confirm one income occurrence")
             let row = store.entries.first { $0.recurringPlanID == income.id }!
             try expect(row.kind == .income && row.amountMinor == 525 && row.accountID == cash.id && row.categoryID == salary.id &&
                        row.note == income.note && !row.isReimbursable && row.reimbursementStatus == .none, "correct positive income entry")
             try expect(store.balanceMinor(for: cash.id) == openingCash + 525, "manual income credits cash")
-            let report = store.incomeExpenseStatistics(from: postTime.addingTimeInterval(-1), to: postTime.addingTimeInterval(1))
+            let report = store.incomeExpenseStatistics(from: row.accountingDate.addingTimeInterval(-1), to: row.accountingDate.addingTimeInterval(1))
             try expect(report.income == 525 && report.expense == 0, "manual occurrence contributes to income only")
-            try expect(store.postRecurringOccurrence(planID: income.id, capturedOccurrenceID: edited.pendingOccurrenceID!, now: postTime) != nil,
+            try expect(store.postRecurringOccurrence(planID: income.id, capturedOccurrenceID: edited.pendingOccurrenceID!, capturedRevision: edited.semanticRevision, now: postTime) != nil,
                        "repeat confirm is rejected")
             try expect(store.updateRecurringPlan(income, now: postTime) != nil, "posted plan cannot be rewritten")
 
@@ -1059,7 +1074,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
         try expect(oldAfterWrite.entries.count == 12 && oldAfterWrite.accounts.count == 2,
                "legacy ledger retains its original two accounts and adds only the requested expense")
 
-        // Existing installment and recurring plans coexist in one schema 14 document.
+        // Existing installment and recurring plans coexist in one schema 45 document.
         let ledgerURL = root.appendingPathComponent("ledger.json")
         try write(sample, at: ledgerURL)
         let prefs = preferences("main", activeBookID: bookID)
@@ -1083,8 +1098,8 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
         try expect(store.currentRecurringPlans.count == 1 && store.entries.count == 11,
                "creating a recurring plan publishes it without creating a ledger entry")
         let created = try read(ledgerURL)
-        try expect(created.schemaVersion == 14 && created.recurringPlans?.count == 1 && created.installmentPlans?.count == 1,
-               "first recurring plan upgrades schema 13 to 14 while retaining installment data")
+        try expect(created.schemaVersion == 45 && created.recurringPlans?.count == 1 && created.installmentPlans?.count == 1,
+               "first recurring plan upgrades schema 13 to 45 while retaining installment data")
         try expect(created.entries == originalEntries && created.accounts == originalAccounts &&
                    created.installmentPlans?.first == installmentPlan,
                "recurring creation preserves all 11 original entries and both original accounts")
@@ -1092,15 +1107,15 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
                created.recurringPlans![0].startAt == Date(timeIntervalSince1970: 1_797_379_200),
                "new plan timestamps match the persisted whole-second and local-day precision")
         let migrationBackups = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-        try expect(migrationBackups.contains(where: { $0.lastPathComponent.contains("before-recurring-plans") }),
-               "schema 13 to 14 recurring migration creates a pre-migration backup")
+        try expect(migrationBackups.contains(where: { $0.lastPathComponent.contains("before-recurring-v45") }),
+               "schema 13 to 45 recurring migration creates a pre-migration backup")
 
         // Normal writes preserve plans, and a real edit invalidates a stale confirmation.
         let ordinary = store.makeDraft(kind: .expense, defaultAccountID: cash.id)
         ordinary.amountText = "0.25"; ordinary.category = apparel.name; ordinary.note = "周期期间普通支出"
         try expect(store.save(ordinary) == nil, "normal entry write succeeds while plans exist")
         let afterOrdinary = try read(ledgerURL)
-        try expect(afterOrdinary.schemaVersion == 14 && afterOrdinary.recurringPlans?.count == 1 &&
+        try expect(afterOrdinary.schemaVersion == 45 && afterOrdinary.recurringPlans?.count == 1 &&
                afterOrdinary.installmentPlans?.count == 1,
                "normal write preserves both plan types without changing the schema")
         try expect(store.entries.count == 12 && store.balanceMinor(for: cash.id) == 99_909,
@@ -1124,8 +1139,8 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
         try expect(edited.id == plan.id && edited.createdAt == plan.createdAt && edited.amountMinor == 200 &&
                edited.name == "修改后的周期" && edited.nextDueAt == plan.nextDueAt,
                "edit keeps plan identity, creation time, and due date while changing amount/name")
-        try expect(edited.pendingOccurrenceID != staleToken,
-               "edit rotates the confirmation token so a stale modal cannot post the edited amount")
+        try expect(edited.semanticRevision == 1 && edited.pendingOccurrenceID == staleToken,
+               "edit increments the confirmation revision so a stale modal cannot post the edited amount")
         let beforeRejectedChanges = try snapshot(store, at: ledgerURL)
         var invalidDraft = editedDraft
         invalidDraft.name = "   "
@@ -1143,7 +1158,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
         try expect(paused.isPaused && paused.nextDueAt == edited.nextDueAt && paused.remainingCount == 2,
                "pause preserves due date and remaining count")
         let beforePausedPost = try snapshot(store, at: ledgerURL)
-        try expect(store.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: paused.pendingOccurrenceID!,
+        try expect(store.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: paused.pendingOccurrenceID!, capturedRevision: paused.semanticRevision,
                                                  now: due.addingTimeInterval(60)) != nil,
                    "paused plan rejects a due occurrence through the Store")
         try expectUnchanged(beforePausedPost, store: store, at: ledgerURL, "paused-post rejection")
@@ -1166,7 +1181,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
         try expectUnchanged(beforeOwnerRejections, store: store, at: ledgerURL, "referenced-owner archive rejections")
 
         let tokenToPost = resumed.pendingOccurrenceID!
-        try expect(store.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: tokenToPost,
+        try expect(store.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: tokenToPost, capturedRevision: resumed.semanticRevision,
                                              now: due.addingTimeInterval(60.875)) == nil,
                "manual confirmed occurrence posts one ordinary expense")
         try expect(store.entries.count == 13 && store.balanceMinor(for: cash.id) == 99_709,
@@ -1190,7 +1205,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
         try expectUnchanged(beforeOwnedEntryRejections, store: store, at: ledgerURL, "owned-entry edit/delete/template rejections")
 
         let beforeDuplicate = try snapshot(store, at: ledgerURL)
-        let duplicate = store.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: tokenToPost,
+        let duplicate = store.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: tokenToPost, capturedRevision: resumed.semanticRevision,
                                                       now: due.addingTimeInterval(120))
         try expect(duplicate?.isEmpty == false && store.entries.count == 13,
                "retrying a completed captured token is a nonnil no-op and creates no duplicate")
@@ -1233,8 +1248,8 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
         let reloadedEntry = store.entries.first { $0.id == posted.id }
         try expect(reloadedPlan == afterPost.recurringPlans![0] && reloadedEntry == posted,
                    "fresh Store preserves occurrence token, whole-second dates, entry identity and values")
-        try expect(reloadedEntry?.date == Date(timeIntervalSince1970: 1_797_408_061) &&
-                   reloadedPlan.occurrences[0].postedAt == reloadedEntry?.date,
+        try expect(reloadedEntry?.createdAt == Date(timeIntervalSince1970: 1_797_408_061) &&
+                   reloadedPlan.occurrences[0].postedAt == reloadedEntry?.createdAt && reloadedEntry?.date == reloadedPlan.startAt,
                    "fractional posting time persists as the confirmed whole second on entry and occurrence")
         let afterRestartWrite = store.makeDraft(kind: .expense, defaultAccountID: cash.id)
         afterRestartWrite.amountText = "0.50"; afterRestartWrite.category = apparel.name
@@ -1277,7 +1292,7 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
         try FileManager.default.createDirectory(at: ledgerURL, withIntermediateDirectories: false)
         let plansBeforeFailure = store.currentRecurringPlans
         let rowsBeforeFailure = store.entries
-        let failedPost = store.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: nextToken,
+        let failedPost = store.postRecurringOccurrence(planID: plan.id, capturedOccurrenceID: nextToken, capturedRevision: nextPlan.semanticRevision,
                                                        now: nextPlan.nextDueAt!.addingTimeInterval(60))
         try expect(failedPost != nil && store.currentRecurringPlans == plansBeforeFailure && store.entries == rowsBeforeFailure,
                "file-write failure leaves in-memory plan and entries unchanged")
@@ -1385,9 +1400,9 @@ private struct RecurringStoreCheckFailure: Error { let label: String; let passed
         let lateEntry = lateReopened.entries.first { $0.id == lateOccurrence.entryID }
         try expect(lateOccurrence.scheduledAt == latePlan.startAt && lateOccurrence.postedAt == persistedLatePostTime,
                    "reopen retains distinct scheduled and late posting dates")
-        try expect(lateEntry?.date == persistedLatePostTime && lateEntry?.date != latePlan.startAt &&
+        try expect(lateEntry?.date == latePlan.startAt && lateEntry?.createdAt == persistedLatePostTime && lateEntry?.updatedAt == persistedLatePostTime &&
                    lateReopened.currentRecurringPlans[0].remainingCount == 1,
-                   "reopened late entry uses posting date and consumes one occurrence")
+                   "reopened late entry uses scheduled date and consumes one occurrence")
 
         // Old empty recurring arrays stay absent in v12 files and backup restore remains conservative.
         let legacyBackup = try LedgerBackupInspector.read(oldBackupURL)

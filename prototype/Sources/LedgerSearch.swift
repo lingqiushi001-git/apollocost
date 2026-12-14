@@ -346,7 +346,10 @@ public enum LedgerSearchEngine {
                 if filter.matchesAllTags ? !filter.tagIDs.isSubset(of: assigned) : assigned.isDisjoint(with: filter.tagIDs) { return false }
             }
             if !filter.kinds.isEmpty && !filter.kinds.contains(refundIncomeProjection ? .income : entry.kind) { return false }
-            if let range, !(entry.date >= range.start && entry.date < range.end) { return false }
+            if let range {
+                let date = entry.accountingDate(in: calendar)
+                guard date >= range.start, date < range.end else { return false }
+            }
             let displayedAmount = refundIncomeProjection ? refundIncomeAmount(entry, document: document) : incomeComponents ? incomeComponent(entry, document: document) : entry.amountMinor
             guard let displayedAmount else { return false }
             // Ordinary search uses the original amount; income drilldowns use their visible component.
@@ -393,15 +396,17 @@ public enum LedgerSearchEngine {
             }
         }
         return result.sorted { a, b in
+            let dateA = a.accountingDate(in: calendar)
+            let dateB = b.accountingDate(in: calendar)
             let left = incomeComponents ? incomeComponent(a, document: document) ?? 0 : a.amountMinor
             let right = incomeComponents ? incomeComponent(b, document: document) ?? 0 : b.amountMinor
             switch filter.sort {
             case .largest: if left != right { return left > right }
             case .smallest: if left != right { return left < right }
-            case .oldest: if a.date != b.date { return a.date < b.date }
-            case .standard, .newest: if a.date != b.date { return a.date > b.date }
+            case .oldest: if dateA != dateB { return dateA < dateB }
+            case .standard, .newest: if dateA != dateB { return dateA > dateB }
             }
-            if a.date != b.date { return a.date > b.date }
+            if dateA != dateB { return dateA > dateB }
             if a.createdAt != b.createdAt { return a.createdAt > b.createdAt }
             return a.id.uuidString < b.id.uuidString
         }
@@ -422,10 +427,10 @@ public enum LedgerSearchEngine {
             switch filter.sort {
             case .largest: if left != right { return left > right }
             case .smallest: if left != right { return left < right }
-            case .oldest: if a.entry.date != b.entry.date { return a.entry.date < b.entry.date }
-            case .standard, .newest: if a.entry.date != b.entry.date { return a.entry.date > b.entry.date }
+            case .oldest: if a.entry.accountingDate != b.entry.accountingDate { return a.entry.accountingDate < b.entry.accountingDate }
+            case .standard, .newest: if a.entry.accountingDate != b.entry.accountingDate { return a.entry.accountingDate > b.entry.accountingDate }
             }
-            if a.entry.date != b.entry.date { return a.entry.date > b.entry.date }
+            if a.entry.accountingDate != b.entry.accountingDate { return a.entry.accountingDate > b.entry.accountingDate }
             if a.entry.createdAt != b.entry.createdAt { return a.entry.createdAt > b.entry.createdAt }
             if a.identity == b.identity { return a.refundIncomeAmount != nil && b.refundIncomeAmount == nil }
             if a.entry.id == b.entry.id { return a.id < b.id }

@@ -548,7 +548,7 @@ struct LedgerDailyReminderBanner: View {
         if let minute = settings.values.dailyReminderMinute, controller.store.activeBookID != nil {
             TimelineView(.everyMinute) { context in
                 let skip = settings.values.skipsDailyReminderAfterEntry == true
-                let dates = skip ? controller.store.entries.filter { [.expense, .income, .transfer].contains($0.kind) }.map(\.date) : []
+                let dates = skip ? controller.store.entries.filter { [.expense, .income, .transfer].contains($0.kind) }.map(\.accountingDate) : []
                 if LedgerForegroundReminder.isDue(minute: minute, dismissedDay: settings.values.dailyReminderDismissedDay,
                                                    skipAfterEntry: skip, entryDates: dates, now: context.date) {
                     HStack {

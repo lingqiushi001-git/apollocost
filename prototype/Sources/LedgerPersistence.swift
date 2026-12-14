@@ -510,6 +510,11 @@ public enum LedgerBackupRestore {
     static let openCopyArgument = "--open-restored-copy"
     private static let copyMarkerName = ".apollocost-restored-copy"
 
+    public static func isRestoredCopy(_ ledger: URL) -> Bool {
+        FileManager.default.fileExists(atPath: ledger.resolvingSymlinksInPath()
+            .deletingLastPathComponent().appendingPathComponent(copyMarkerName).path)
+    }
+
     typealias CopyLocation = LedgerLocalPreferenceScope.RestoredCopy
 
     static func copyLocation(at directory: URL) throws -> CopyLocation {
@@ -614,7 +619,7 @@ public enum LedgerBackupRestore {
             }
             let preferencesURL = temporary.appendingPathComponent("ledger.preferences.json")
             var localPreferences = supplement.preferences
-            // A restored ledger is an independent copy and must explicitly opt in.
+            // Restored copies never inherit automatic posting authority.
             localPreferences.automaticRecurringExecution = nil
             try localPreferences.encoded().write(to: preferencesURL, options: .atomic)
             let markerURL = LedgerLocalPreferenceScope.markerURL(for: temporary.appendingPathComponent("ledger.json"))

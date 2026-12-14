@@ -199,7 +199,7 @@ struct CategoryStatsDetailView: View {
 
         let entries = categoryTotal?.entries(in: document, sort: .newest, asOf: now, showsHidden: showsHidden) ?? []
         let rows = entries.map { statisticsTransaction($0, side: side, document: document) }
-        let groups = Dictionary(grouping: rows) { calendar.startOfDay(for: $0.entry.date) }
+        let groups = Dictionary(grouping: rows) { calendar.startOfDay(for: $0.entry.accountingDate) }
         let days = groups.keys.sorted(by: >).map { Day(id: $0, rows: groups[$0, default: []]) }
         data = Data(document: document, category: categoryTotal, snapshot: total, points: points,
                     average: average, rows: rows, days: days)
@@ -328,7 +328,7 @@ struct CategoryStatsDetailView: View {
             Text(title).font(.subheadline.weight(.semibold))
             if !row.entry.note.isEmpty { Text(row.entry.note).font(.caption).foregroundStyle(theme.muted) }
             if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(theme.muted) }
-            if showsDate { Text(row.entry.date, format: .dateTime.year().month().day()).font(.caption).foregroundStyle(theme.muted) }
+            if showsDate { Text(row.entry.accountingDate, format: .dateTime.year().month().day()).font(.caption).foregroundStyle(theme.muted) }
         }
     }
 

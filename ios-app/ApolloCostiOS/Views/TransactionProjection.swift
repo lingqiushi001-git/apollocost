@@ -19,7 +19,7 @@ struct TransactionLine: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(row.side.title).font(.subheadline.weight(.semibold))
                     Text(controller.store.accountName(row.accountID)).font(.caption).foregroundStyle(theme.muted)
-                    if showDate { Text(row.entry.date, format: .dateTime.year().month().day()).font(.caption2) }
+                    if showDate { Text(row.entry.accountingDate, format: .dateTime.year().month().day()).font(.caption2) }
                 }
                 Spacer()
                 Text((row.side == .fee ? "−" : "+") + row.displayAmount)
@@ -67,7 +67,7 @@ private struct TransactionComponentDetail: View {
                     Section {
                         Text((current.side == .excess ? "+" : "") + current.displayAmount).ledgerHero(36).foregroundStyle(current.side == .fee ? theme.expense : theme.income)
                         LabeledContent("账户", value: controller.store.accountName(current.accountID))
-                        LabeledContent("日期", value: current.entry.date.formatted(date: .abbreviated, time: .shortened))
+                        LabeledContent("日期", value: current.entry.accountingDate.formatted(date: .abbreviated, time: .shortened))
                         if !current.entry.note.isEmpty { LabeledContent("备注", value: current.entry.note) }
                     }
                     Section("关联账单") {

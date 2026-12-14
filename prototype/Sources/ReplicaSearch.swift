@@ -45,7 +45,7 @@ struct ReplicaLedgerDaySection: Identifiable {
 func replicaLedgerDaySections(_ entries: [LedgerEntry]) -> [ReplicaLedgerDaySection] {
     var sections: [ReplicaLedgerDaySection] = []
     for entry in entries {
-        let day = Calendar.current.startOfDay(for: entry.date)
+        let day = Calendar.current.startOfDay(for: entry.accountingDate)
         if sections.last?.day == day { sections[sections.count - 1].entries.append(entry) }
         else { sections.append(ReplicaLedgerDaySection(id: LedgerSearchEntryIdentity(entry), day: day, entries: [entry])) }
     }
@@ -157,7 +157,7 @@ struct ReplicaSearchView: View {
     private var dayGroups: [SearchDay] {
         var groups: [SearchDay] = []
         for row in resultRows {
-            let day = Calendar.current.startOfDay(for: row.entry.date)
+            let day = Calendar.current.startOfDay(for: row.entry.accountingDate)
             if groups.last?.day == day { groups[groups.count - 1].rows.append(row) }
             else { groups.append(SearchDay(id: row.id, day: day, rows: [row], economicRows: [])) }
         }
@@ -428,7 +428,7 @@ struct ReplicaSearchView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         LabeledContent("类型", value: entry.kind.title + " · " + entry.category)
                         LabeledContent("账本", value: bookName)
-                        LabeledContent("时间", value: entry.date.formatted(date: .abbreviated, time: .omitted))
+                        LabeledContent("时间", value: entry.accountingDate.formatted(date: .abbreviated, time: .omitted))
                         LabeledContent("账户", value: accountName)
                         LabeledContent("备注", value: entry.note.isEmpty ? "无" : entry.note)
                     }.padding(16).background(card, in: RoundedRectangle(cornerRadius: 20))
@@ -524,7 +524,7 @@ struct ReplicaSearchView: View {
         let note = preferredRemarkTitle(entry) != nil ? searchEntryTitle(entry) : entry.groupedReimbursementSubtitle(in: document.entries) ?? (entry.kind == .refund || entry.isReimbursementReceipt ? (LedgerRefundIncome.sourceExpense(for: entry, in: document.entries)?.category ?? "") + " · " + entry.note : entry.note)
         guard flatGroupedAmountOrder else { return note }
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: entry.date) + (note.isEmpty ? "" : " · " + note)
+        return formatter.string(from: entry.accountingDate) + (note.isEmpty ? "" : " · " + note)
     }
     private func searchEntryTitle(_ entry: LedgerEntry) -> String {
         if presentsIncomeComponents && entry.kind == .refund { return "退款收入" }
@@ -657,7 +657,7 @@ struct ReplicaSearchView: View {
             }.offset(y: -2)
         }.padding(.horizontal, 14).padding(.bottom, 8).frame(width: 346).background(card, in: RoundedRectangle(cornerRadius: 20))
     }
-    private var defaultSearchStart: Date { document.entries.map(\.date).min() ?? ReplicaPreviewClock.now }
+    private var defaultSearchStart: Date { document.entries.map(\.accountingDate).min() ?? ReplicaPreviewClock.now }
     private var defaultSearchEnd: Date {
         let now = ReplicaPreviewClock.now
         let calendar = Calendar.current

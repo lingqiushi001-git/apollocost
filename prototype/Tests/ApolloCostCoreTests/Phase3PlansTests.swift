@@ -468,7 +468,7 @@ extension Phase3PlansTests {
         }
     }
 
-    @Test func automaticScanPostsOnlyTodayAndMissedOccurrenceRequiresManualConfirmation() throws {
+    @Test func automaticScanPostsOverdueAndTodayWithoutSuccessNotice() throws {
         try withLedger { f, s, url in
             let now = day(2, 1, 1) // 1 February in the plan's time zone, still 31 January in UTC.
             let missed = f.recurring(day(1, 31))
@@ -478,22 +478,21 @@ extension Phase3PlansTests {
             #expect(s.runDueRecurringPlans(now: now) == 0 && s.entries.isEmpty)
             try saved(s.setAutomaticRecurringExecution(true, bookID: f.book.id))
             let reopened = try LedgerStartup.openLocalStore(at: url)
-            #expect(reopened.runDueRecurringPlans(now: now) == 1)
+            let before = try recurring(reopened, missed.id)
+            #expect(LedgerRecurringDomain.isOverdueForManualExecution(before, now: now))
+            #expect(!LedgerRecurringDomain.isDueForAutomaticExecution(before, now: now))
+            #expect(reopened.runDueRecurringPlans(now: now) == 3)
             #expect(reopened.runDueRecurringPlans(now: now) == 0)
-            let auto = try recurring(reopened, today.id)
-            #expect(auto.completedCount == 1 && reopened.entries.map(\.id) == auto.occurrences.map(\.entryID))
-            let overdue = try recurring(reopened, missed.id)
-            #expect(LedgerRecurringDomain.isOverdueForManualExecution(overdue, now: now))
-            #expect(overdue.completedCount == 0 && overdue.nextDueAt == day(1, 31))
+            #expect(reopened.recurringExecutionMessage == nil)
+            #expect(try recurring(reopened, today.id).completedCount == 1)
+            #expect(try recurring(reopened, missed.id).completedCount == 2)
             #expect(try recurring(reopened, tomorrow.id).completedCount == 0)
-            let token = try #require(overdue.pendingOccurrenceID)
-            try saved(reopened.postRecurringOccurrence(planID: missed.id, capturedOccurrenceID: token, now: now))
             let caughtUp = try recurring(reopened, missed.id)
             #expect(caughtUp.occurrences.first?.scheduledAt == day(1, 31) && caughtUp.occurrences.first?.postedAt == now)
         }
     }
 
-    @Test func zeroExecutionEditRotatesTokenAndPostingLocksFinancialFields() throws {
+    @Test func zeroExecutionEditIncrementsRevisionAndPostingLocksFinancialFields() throws {
         try withLedger { f, s, url in
             let now = Date(timeIntervalSince1970: 1_704_067_200)
             var draft = f.recurring(now)
@@ -506,15 +505,15 @@ extension Phase3PlansTests {
             try saved(s.updateRecurringPlan(draft, now: now))
             let edited = try recurring(s, draft.id)
             let token = try #require(edited.pendingOccurrenceID)
-            #expect(token != oldToken && edited.amountMinor == 800)
+            #expect(token == oldToken && edited.semanticRevision == original.semanticRevision + 1 && edited.amountMinor == 800)
             #expect(s.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: oldToken, now: now) != nil)
             try saved(s.setRecurringPlanPaused(draft.id, paused: true, now: now))
-            #expect(s.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, now: now) != nil)
+            #expect(s.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, capturedRevision: edited.semanticRevision, now: now) != nil)
             try saved(s.setRecurringPlanPaused(draft.id, paused: false, now: now))
             #expect(s.entries.isEmpty)
-            try saved(s.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, now: now))
+            try saved(s.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, capturedRevision: edited.semanticRevision, now: now))
             let snapshot = try Data(contentsOf: url)
-            #expect(s.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, now: now) != nil)
+            #expect(s.postRecurringOccurrence(planID: draft.id, capturedOccurrenceID: token, capturedRevision: edited.semanticRevision, now: now) != nil)
             draft.amountMinor = 900
             #expect(s.updateRecurringPlan(draft, now: now) != nil)
             #expect(try Data(contentsOf: url) == snapshot)

@@ -380,11 +380,15 @@ struct CompleteLocalBackupCheck {
                "restore accepts the /tmp alias and publishes under its canonical parent")
 
         let varAliasName = "ApolloCostBackupDestination-\(UUID().uuidString)"
-        let privateVarTmpParent = URL(fileURLWithPath: "/private/var/tmp", isDirectory: true)
+        // Exercise the same /var alias inside the process-writable macOS temporary directory.
+        let temporary = manager.temporaryDirectory.path
+        let canonical = temporary.hasPrefix("/var/") ? "/private" + temporary : temporary
+        let varRoot = URL(fileURLWithPath: canonical.hasPrefix("/private/var/") ? canonical : "/private/var/tmp")
+        let privateVarTmpParent = varRoot
             .appendingPathComponent(varAliasName, isDirectory: true)
         try manager.createDirectory(at: privateVarTmpParent, withIntermediateDirectories: false)
         defer { try? manager.removeItem(at: privateVarTmpParent) }
-        let varAliasParent = URL(fileURLWithPath: "/var/tmp", isDirectory: true)
+        let varAliasParent = URL(fileURLWithPath: String(varRoot.path.dropFirst("/private".count)), isDirectory: true)
             .appendingPathComponent(varAliasName, isDirectory: true)
         let varAliasDestination = varAliasParent.appendingPathComponent("alias-export.json")
         var varAliasError: String?

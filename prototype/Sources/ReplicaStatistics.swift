@@ -416,8 +416,8 @@ struct ReplicaStatisticsView: View {
         state.billsSummary = summary;state.billsTitle = label + "账单";state.bills = filter
     }
     private func resetAllDates() {
-        let first = (document.entries.map(\.date) + document.books.map(\.createdAt)).min() ?? ReplicaPreviewClock.now
-        let last = max(document.entries.map(\.date).max() ?? ReplicaPreviewClock.now, ReplicaPreviewClock.now)
+        let first = (document.entries.map(\.accountingDate) + document.books.map(\.createdAt)).min() ?? ReplicaPreviewClock.now
+        let last = max(document.entries.map(\.accountingDate).max() ?? ReplicaPreviewClock.now, ReplicaPreviewClock.now)
         state.customStart = Calendar.current.dateInterval(of: .month, for: first)!.start
         state.customEnd = Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.dateInterval(of: .month, for: last)!.end)!
     }

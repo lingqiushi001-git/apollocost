@@ -22,18 +22,26 @@ struct PlanDueBanners: View {
         TimelineView(.periodic(from: .now, by: 60)) { clock in
             let store = controller.store
             let due = store.currentInstallmentPlans.filter { $0.hasDueTerm(at: clock.date) }
-            let recurring = store.currentRecurringPlans
-            let missed = recurring.filter { LedgerRecurringDomain.isOverdueForManualExecution($0, now: clock.date) }
-            let today = recurring.filter { LedgerRecurringDomain.isDueForAutomaticExecution($0, now: clock.date) }
+            let authorized = store.activeBookID.map(store.automaticallyExecutingRecurringBooks.contains) == true
+            let manual = !authorized && !controller.isViewingRestoredCopy && store.currentRecurringPlans.contains {
+                LedgerRecurringDomain.isOverdueForManualExecution($0, now: clock.date) ||
+                    LedgerRecurringDomain.isDueForAutomaticExecution($0, now: clock.date)
+            }
             VStack(spacing: 8) {
                 if !due.isEmpty {
                     banner("消费分期", "有 \(due.count) 个计划已到入账日", icon: "creditcard", route: .installments)
                 }
-                if !missed.isEmpty || !today.isEmpty || store.recurringExecutionMessage != nil {
-                    let counts = [missed.isEmpty ? nil : "\(missed.count) 个漏期，待手动确认",
-                                  today.isEmpty ? nil : "\(today.count) 个今日到期"].compactMap { $0 }
-                    banner("周期记账", ([store.recurringExecutionMessage].compactMap { $0 } + counts).joined(separator: " · "),
-                           icon: "calendar.badge.clock", route: .recurring)
+                if let message = store.recurringExecutionMessage {
+                    HStack {
+                        banner("周期记账", message, icon: "calendar.badge.clock", route: .recurring)
+                        if store.recurringLimitReached {
+                            Button("继续补记") {
+                                controller.scanRecurring(continuing: true) { UIApplication.shared.applicationState == .active }
+                            }
+                        }
+                    }
+                } else if manual {
+                    banner("周期记账", "本账本有到期账单，可手动入账", icon: "calendar", route: .recurring)
                 }
             }
         }

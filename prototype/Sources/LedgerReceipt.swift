@@ -41,7 +41,7 @@ extension LedgerStore {
     // in the existing accounting methods; no receipt action posts a new entry.
     public func receiptSummary(for date: Date, display: ReceiptDisplay = .all, categoryID: UUID? = nil) -> LedgerReceiptSummary {
         guard let day = Calendar.current.dateInterval(of: .day, for: date) else { return LedgerReceiptSummary(lines: []) }
-        let visible = overviewEntries.filter { !$0.excludeFromIncomeExpense && $0.date >= day.start && $0.date < day.end }
+        let visible = overviewEntries.filter { !$0.excludeFromIncomeExpense && $0.accountingDate >= day.start && $0.accountingDate < day.end }
         var selectedCategories = Set(categoryID.map { [$0] } ?? [])
         if let categoryID { selectedCategories.formUnion(categories.filter { $0.parentID == categoryID }.map(\.id)) }
         func line(_ summary: CategoryExpenseSummary, kind: EntryKind) -> LedgerReceiptLine? {

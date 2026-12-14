@@ -1,5 +1,6 @@
 #!/bin/zsh
 set -euo pipefail
+print "R13 · Schema v45 · $0:t:r"
 
 script_dir="${0:A:h}"
 project_dir="${script_dir:h}"

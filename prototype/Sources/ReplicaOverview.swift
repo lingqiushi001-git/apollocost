@@ -99,7 +99,7 @@ struct ReplicaDerivedCategoryView: View {
                         ReplicaIcon(name: "transfer_switch_v2", size: 22)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(title).font(.system(size: 13, weight: .semibold))
-                            Text(item.entry.date.formatted(.dateTime.year().month().day()) + " · " + (item.entry.note.isEmpty ? "原始账单" : item.entry.note)).font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(item.entry.accountingDate.formatted(.dateTime.year().month().day()) + " · " + (item.entry.note.isEmpty ? "原始账单" : item.entry.note)).font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Text(moneyDisplay.amount(item.amount, directionRequested: summaryID == "transfer-fee" ? "−" : "+")).font(.system(size: 13, weight: .medium)).foregroundStyle(appearance.billAmountColor(summaryID == "transfer-fee" ? appearance.expenseColor : appearance.incomeColor))
@@ -171,8 +171,8 @@ struct ReplicaDerivedCategoryView: View {
         guard cycle == .year else { return [selectedDay] }
         let month = Calendar.current.dateInterval(of: .month, for: selectedDay)!
         let entryDates = store.overviewEntries
-            .filter { $0.date >= month.start && $0.date < month.end }
-            .map { Calendar.current.startOfDay(for: $0.date) }
+            .filter { $0.accountingDate >= month.start && $0.accountingDate < month.end }
+            .map { Calendar.current.startOfDay(for: $0.accountingDate) }
         return Set(entryDates).sorted(by: >).filter { !visibleDayGroups(on: $0, in: store, display: display).isEmpty }
     }
 
@@ -783,7 +783,7 @@ private var assetChart: some View {
         var ids = Set(item.categoryID.map { [$0] } ?? [])
         if state.groupParents, let parent = item.categoryID { ids.formUnion(store.categories.filter { $0.parentID == parent }.map(\.id)) }
         return store.overviewEntries.filter { entry in
-            entry.kind == kind && !entry.isReimbursable && !(entry.kind == .income && entry.sourceExpenseID != nil) && !entry.excludeFromIncomeExpense && entry.date >= period.start && entry.date < period.end
+            entry.kind == kind && !entry.isReimbursable && !(entry.kind == .income && entry.sourceExpenseID != nil) && !entry.excludeFromIncomeExpense && entry.accountingDate >= period.start && entry.accountingDate < period.end
                 && (entry.categoryID.map(ids.contains) ?? (entry.category == item.name))
         }.count
     }

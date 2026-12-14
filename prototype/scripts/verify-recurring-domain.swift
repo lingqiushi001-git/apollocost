@@ -75,8 +75,8 @@ struct VerifyRecurringDomain {
               "edit preserves plan identity and creation time")
         check(edited.name == "修改后的周期" && edited.amountMinor == 200,
               "unexecuted plan edit saves the tested name and amount fields")
-        check(edited.nextDueAt == original.nextDueAt && edited.pendingOccurrenceID != original.pendingOccurrenceID,
-              "edit preserves due date but rotates its confirmation token")
+        check(edited.nextDueAt == original.nextDueAt && edited.pendingOccurrenceID == original.pendingOccurrenceID && edited.semanticRevision == original.semanticRevision + 1,
+              "edit preserves due date but increments the confirmation revision")
         let oldToken = try unwrap(original.pendingOccurrenceID, "pre-edit token")
         _ = try expectError("confirmation token captured before edit", matching: { if case .staleOccurrence = $0 { return true }; return false }) {
             _ = try LedgerRecurringDomain.postNext(
@@ -86,14 +86,14 @@ struct VerifyRecurringDomain {
         }
         let newToken = try unwrap(edited.pendingOccurrenceID, "post-edit token")
         let postedEdited = try LedgerRecurringDomain.postNext(
-            planID: plan.id, capturedOccurrenceID: newToken, plans: [edited], context: context(),
+            planID: plan.id, capturedOccurrenceID: newToken, capturedRevision: edited.semanticRevision, plans: [edited], context: context(),
             now: zonedDate(2026, 12, 16, 0, 1, zone: utc)
         )
         check(postedEdited.occurrence?.id == newToken && postedEdited.plans[0].amountMinor == 200,
               "only the refreshed confirmation can execute the edited amount")
         check(edited.updatedAt == floorDate(now.addingTimeInterval(30.789)), "edit update time uses persisted precision")
         check(plan == original, "pause, resume, and edit return candidates without mutating input")
-        print("PASS: pause/resume preserve schedule; edit rotates stale confirmation token")
+        print("PASS: pause/resume preserve schedule; edit invalidates stale confirmation")
     }
 
     static func testManualPostAndIdempotence() throws {
@@ -110,38 +110,34 @@ struct VerifyRecurringDomain {
         check(beforeDue != nil && plan.occurrences.isEmpty && plan.remainingCount == 3,
               "not-due request does not create a posting or consume count")
 
-        let expectedEntryID = UUID()
-        let expectedNextToken = UUID()
+        let expectedEntryID = LedgerRecurringDomain.identity(planID: plan.id, dayKey: "20261216", entry: true)
+        let expectedNextToken = LedgerRecurringDomain.identity(planID: plan.id, dayKey: "20261217")
         let justAfterMidnight = try LedgerRecurringDomain.postNext(
             planID: plan.id, capturedOccurrenceID: token, plans: [plan], context: context(),
-            now: zonedDate(2026, 12, 16, 0, 1, zone: utc),
-            generatedEntryID: expectedEntryID, nextPendingOccurrenceID: expectedNextToken
+            now: zonedDate(2026, 12, 16, 0, 1, zone: utc)
         )
         check(justAfterMidnight.occurrence?.scheduledAt == plan.startAt
               && justAfterMidnight.occurrence?.postedAt == zonedDate(2026, 12, 16, 0, 1, zone: utc),
               "date-only schedule is due at 00:01 on its local start date")
         check(justAfterMidnight.occurrence?.entryID == expectedEntryID,
-              "caller-supplied generated row identity is preserved for strict transition revalidation")
+              "deterministically derived generated row identity is preserved for strict transition revalidation")
         check(justAfterMidnight.plans[0].pendingOccurrenceID == expectedNextToken,
-              "caller-supplied next confirmation token is preserved for deterministic revalidation")
+              "deterministically derived next confirmation token is preserved for deterministic revalidation")
         _ = try expectError("reused occurrence token is rejected", matching: {
             if case .duplicateIdentifier("执行记录") = $0 { return true }; return false
         }) {
-            _ = try LedgerRecurringDomain.postNext(
-                planID: plan.id, capturedOccurrenceID: token, plans: [plan], context: context(),
-                now: zonedDate(2026, 12, 16, 0, 1, zone: utc),
-                generatedEntryID: UUID(), nextPendingOccurrenceID: token
-            )
+            var forged = justAfterMidnight.plans
+            forged[0].pendingOccurrenceID = token
+            try LedgerRecurringDomain.validateGraph(forged, context: context())
         }
+        let two = try LedgerRecurringDomain.postNext(planID: plan.id, capturedOccurrenceID: expectedNextToken,
+            plans: justAfterMidnight.plans, context: context(), now: zonedDate(2026, 12, 17, 0, 1, zone: utc))
         _ = try expectError("reused generated entry identity is rejected", matching: {
             if case .duplicateIdentifier("周期流水") = $0 { return true }; return false
         }) {
-            _ = try LedgerRecurringDomain.postNext(
-                planID: plan.id, capturedOccurrenceID: expectedNextToken,
-                plans: justAfterMidnight.plans, context: context(),
-                now: zonedDate(2026, 12, 17, 0, 1, zone: utc),
-                generatedEntryID: expectedEntryID
-            )
+            var forged = two.plans
+            forged[0].occurrences[1].entryID = expectedEntryID
+            try LedgerRecurringDomain.validateGraph(forged, context: context())
         }
 
         let latePostTime = now.addingTimeInterval(3 * 86_400 + 60.789)
@@ -409,7 +405,7 @@ struct VerifyRecurringDomain {
             var first = plan
             var second = duplicate
             let occurrence = LedgerRecurringOccurrence(id: UUID(uuidString: "00000000-0000-0000-0000-000000000010")!,
-                                                       sequence: 1, scheduledAt: start, postedAt: start,
+                                                       sequence: 1, scheduledAt: start, scheduledDayKey: "20261216", postedAt: start,
                                                        entryID: UUID(uuidString: "00000000-0000-0000-0000-000000000011")!)
             first.occurrences = [occurrence]
             second.occurrences = [occurrence]
@@ -443,7 +439,9 @@ struct VerifyRecurringDomain {
         }
         var wrongEntryID = posted.plans[0]
         wrongEntryID.occurrences[0].entryID = UUID()
-        try LedgerRecurringDomain.validateGraph([wrongEntryID], context: context())
+        _ = try expectError("random entry ID cannot replace the deterministic ID", matching: { if case .reference = $0 { return true }; return false }) {
+            try LedgerRecurringDomain.validateGraph([wrongEntryID], context: context())
+        }
         check(wrongEntryID.occurrences[0].entryID != posted.plans[0].occurrences[0].entryID,
               "pure domain tracks stable entry IDs without depending on LedgerEntry implementation")
         _ = try expectError("edit after execution", matching: { if case .editedAfterExecution = $0 { return true }; return false }) {

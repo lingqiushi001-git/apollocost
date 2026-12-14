@@ -39,8 +39,8 @@ public struct LedgerReimbursementDisplayOptions: Equatable, Sendable {
         guard period.start.timeIntervalSinceReferenceDate.isFinite,
               period.end.timeIntervalSinceReferenceDate.isFinite, period.start < period.end else { return nil }
         var result: Int64 = 0
-        for entry in candidates where pendingAllDates || (entry.date >= period.start && entry.date < period.end) {
-            guard entry.date.timeIntervalSinceReferenceDate.isFinite,
+        for entry in candidates where pendingAllDates || (entry.accountingDate >= period.start && entry.accountingDate < period.end) {
+            guard entry.accountingDate.timeIntervalSinceReferenceDate.isFinite,
                   let value = amount(entry), value >= 0 else { return nil }
             let next = result.addingReportingOverflow(value)
             guard !next.overflow else { return nil }; result = next.partialValue
@@ -59,7 +59,7 @@ public struct LedgerReimbursementDisplayOptions: Equatable, Sendable {
             var allDatesScope = scope; allDatesScope.time = .all; allDatesScope.start = nil; allDatesScope.end = nil
             let scoped = LedgerSearchEngine.filter(document, using: allDatesScope, asOf: period.start, showsHidden: showsHidden)
             guard scoped.allSatisfy({ $0.date.timeIntervalSinceReferenceDate.isFinite }) else { return nil }
-            guard let first = scoped.map(\.date).min(), let last = scoped.map(\.date).max() else { return 0 }
+            guard let first = scoped.map(\.accountingDate).min(), let last = scoped.map(\.accountingDate).max() else { return 0 }
             // An exclusive next representable instant includes the latest date
             // without inventing a calendar window or adding a fixed 86400 seconds.
             let upper = last.timeIntervalSinceReferenceDate.nextUp

@@ -286,7 +286,7 @@ struct VerifyRecurringRulesGA {
             planID: original.id, draft: sameDraft, plans: [monthlyPlan], context: context(),
             now: date(2026, 11, 4, zone: utc)
         )[0]
-        check(sameMeaning.pendingOccurrenceID == sameToken,
+        check(sameMeaning.pendingOccurrenceID == sameToken && sameMeaning.semanticRevision == monthlyPlan.semanticRevision,
               "semantically unchanged edit preserves confirmation token")
         sameDraft.rule = nil
         sameDraft.intervalDays = 1
@@ -358,9 +358,11 @@ struct VerifyRecurringRulesGA {
         history.reserveCapacity(10_001)
         var due = start
         for index in 1...10_001 {
+            let key = LedgerRecurringDomain.dayKey(due, calendar: calendar)
             history.append(LedgerRecurringOccurrence(
-                sequence: index, scheduledAt: due, postedAt: due,
-                entryID: UUID(uuidString: String(format: "20000000-0000-0000-0000-%012d", index))!
+                id: LedgerRecurringDomain.identity(planID: base.id, dayKey: key),
+                sequence: index, scheduledAt: due, scheduledDayKey: key, postedAt: due,
+                entryID: LedgerRecurringDomain.identity(planID: base.id, dayKey: key, entry: true)
             ))
             due = calendar.date(byAdding: .day, value: 1, to: due)!
         }
@@ -368,7 +370,7 @@ struct VerifyRecurringRulesGA {
         longHistory.occurrences = history
         longHistory.updatedAt = history.last!.postedAt
         longHistory.nextDueAt = due
-        longHistory.pendingOccurrenceID = UUID()
+        longHistory.pendingOccurrenceID = LedgerRecurringDomain.identity(planID: base.id, dayKey: LedgerRecurringDomain.dayKey(due, calendar: calendar))
         try LedgerRecurringDomain.validateGraph([longHistory], context: context())
         check(longHistory.completedCount == 10_001 && longHistory.executionLimit == nil
               && longHistory.remainingLimit == nil && !longHistory.isFinished,
@@ -396,7 +398,7 @@ struct VerifyRecurringRulesGA {
 
     static func post(_ plan: LedgerRecurringPlan, at date: Date) throws -> LedgerRecurringPostResult {
         guard let token = plan.pendingOccurrenceID else { throw Failure(description: "missing pending token") }
-        return try LedgerRecurringDomain.postNext(planID: plan.id, capturedOccurrenceID: token,
+        return try LedgerRecurringDomain.postNext(planID: plan.id, capturedOccurrenceID: token, capturedRevision: plan.semanticRevision,
                                                    plans: [plan], context: context(), now: date)
     }
 

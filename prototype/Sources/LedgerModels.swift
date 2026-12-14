@@ -92,7 +92,7 @@ public struct LedgerRecordTemplate: Codable, Identifiable, Equatable {
         var snapshot = source
         snapshot.id = UUID(); snapshot.date = Date(); snapshot.createdAt = Date(); snapshot.updatedAt = Date()
         snapshot.attachmentPaths = []; snapshot.location = nil; snapshot.sourceExpenseID = nil
-        snapshot.recurringPlanID = nil; snapshot.recurringOccurrenceID = nil
+        snapshot.recurringPlanID = nil; snapshot.recurringOccurrenceID = nil; snapshot.recurringDayKey = nil
         snapshot.externalRequestID = nil
         snapshot.importSourceKey = nil
         snapshot.splitGroupID = nil; snapshot.splitLineIndex = nil
@@ -510,6 +510,18 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
     public internal(set) var retainedInstallmentContext: LedgerInstallmentRetainedContext? = nil
     public internal(set) var recurringPlanID: UUID? = nil
     public internal(set) var recurringOccurrenceID: UUID? = nil
+    public internal(set) var recurringDayKey: String? = nil
+
+    /// Project a plan's civil day into the reporting calendar without changing its stored instant.
+    public var accountingDate: Date { accountingDate(in: .current) }
+
+    public func accountingDate(in calendar: Calendar) -> Date {
+        guard let key = recurringDayKey, key.utf8.count == 8, let digits = Int(key) else { return date }
+        var civil = Calendar(identifier: .gregorian)
+        civil.timeZone = calendar.timeZone
+        let parts = DateComponents(year: digits / 10000, month: digits / 100 % 100, day: digits % 100)
+        return civil.date(from: parts) ?? date
+    }
     public internal(set) var priceSearchRepresentation: LedgerPriceSearchRepresentation? = nil
     var externalRequestID: UUID? = nil
     /// Historical postings retained when the entry moves to another book.
@@ -619,7 +631,7 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
         case location, createdAt, updatedAt, reimbursementSettled, reimbursementAdjustmentReceiptID, refundIncomeExcluded, foreignTransfer, importedRefundFX, crossCurrencyRefund, thirdCurrencyRefundPosting
         case installmentPlanID, installmentTermID, installmentComponent
         case retainedInstallmentContext
-        case recurringPlanID, recurringOccurrenceID
+        case recurringPlanID, recurringOccurrenceID, recurringDayKey
         case externalRequestID, priceSearchRepresentation, retainedAccountPostingIDs
     }
 
@@ -665,6 +677,7 @@ public struct LedgerEntry: Codable, Identifiable, Equatable {
         retainedInstallmentContext = try values.decodeIfPresent(LedgerInstallmentRetainedContext.self, forKey: .retainedInstallmentContext)
         recurringPlanID = try values.decodeIfPresent(UUID.self, forKey: .recurringPlanID)
         recurringOccurrenceID = try values.decodeIfPresent(UUID.self, forKey: .recurringOccurrenceID)
+        recurringDayKey = try values.decodeIfPresent(String.self, forKey: .recurringDayKey)
         externalRequestID = try values.decodeIfPresent(UUID.self, forKey: .externalRequestID)
         retainedAccountPostingIDs = try values.decodeIfPresent([UUID].self, forKey: .retainedAccountPostingIDs)
         refundIncomeExcluded = try values.decodeIfPresent(Bool.self, forKey: .refundIncomeExcluded)
@@ -751,7 +764,7 @@ extension LedgerEntry {
         kind == .expense && (installmentComponent == .interest || retainedInstallmentContext?.component == .interest)
     }
     public var isInstallmentOwned: Bool { installmentPlanID != nil || installmentTermID != nil || installmentComponent != nil }
-    public var isRecurringOwned: Bool { recurringPlanID != nil || recurringOccurrenceID != nil }
+    public var isRecurringOwned: Bool { recurringPlanID != nil || recurringOccurrenceID != nil || recurringDayKey != nil }
     public var isSettledReimbursement: Bool {
         [.completed, .closed].contains(reimbursementStatus) || (reimbursementStatus == .refunded && reimbursementSettled == true)
     }

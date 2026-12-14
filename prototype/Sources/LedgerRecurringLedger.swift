@@ -46,7 +46,9 @@ public enum LedgerRecurringPersistenceAction: Equatable {
     case create(UUID)
     case update(UUID, destinationBookID: UUID? = nil)
     case pause(UUID)
-    case post(planID: UUID, occurrenceID: UUID)
+    case resume(UUID, LedgerRecurringResumeMode, Date)
+    case post(planID: UUID, occurrenceID: UUID, postedAt: Date, revision: Int,
+              rate: String? = nil, source: LedgerRecurringRateSource? = nil)
     case delete(UUID)
     case deleteBook(UUID)
 }
@@ -60,16 +62,7 @@ public enum LedgerRecurringLedger {
     }
 
     public static func requiredSchemaVersion(for plan: LedgerRecurringPlan) -> Int {
-        if plan.kind == .transfer && plan.foreignAmount != nil { return LedgerRecurringDomain.foreignTransferSchemaVersion }
-        if plan.transfer?.hasExternalEndpoint == true { return LedgerRecurringDomain.externalTransferSchemaVersion }
-        if plan.kind == .transfer || plan.transfer != nil { return LedgerRecurringDomain.transferSchemaVersion }
-        if plan.foreignAmount != nil { return LedgerRecurringDomain.foreignAmountSchemaVersion }
-        if plan.kind == .income { return LedgerRecurringDomain.incomeSchemaVersion }
-        if plan.isReimbursable != nil || plan.excludeFromIncomeExpense != nil ||
-            plan.excludeFromBudget != nil || plan.tagIDs != nil {
-            return LedgerRecurringDomain.metadataSchemaVersion
-        }
-        return plan.rule != nil || plan.isUnlimited != nil ? 15 : 14
+        LedgerDocument.wave2RulesSchemaVersion
     }
 
     public static func context(in document: LedgerDocument, activeBookID: UUID? = nil) -> LedgerRecurringContext {
@@ -132,6 +125,11 @@ public enum LedgerRecurringLedger {
 
     fileprivate static func validateCurrency(_ plan: LedgerRecurringPlan) throws {
         for occurrence in plan.occurrences {
+            guard (occurrence.rateSource != nil) == (plan.foreignAmount != nil),
+                  (occurrence.executionExchangeRate != nil) == (plan.foreignAmount != nil),
+                  occurrence.rateSource != .plan || occurrence.executionExchangeRate == plan.foreignAmount?.exchangeRate else {
+                throw LedgerRecurringDomainError.invalid("周期汇率来源与执行快照不一致。")
+            }
             if let rate = occurrence.executionExchangeRate {
                 guard let foreign = plan.foreignAmount,
                       LedgerCurrency.isValidCustomRate(rate, for: foreign.currencyCode),
@@ -155,29 +153,8 @@ public enum LedgerRecurringLedger {
         guard document.schemaVersion >= 14 || (!hasPlans && !hasMarkers && !hasRecurringField) else {
             throw invalid("周期数据需要账本版本 14 或更高版本。")
         }
-        guard planValues.allSatisfy({ document.schemaVersion >= requiredSchemaVersion(for: $0) }) else {
-            if document.schemaVersion < LedgerRecurringDomain.foreignTransferSchemaVersion &&
-                planValues.contains(where: { $0.kind == .transfer && $0.foreignAmount != nil }) {
-                throw invalid("外币周期转账需要账本版本 35 或更高版本。")
-            }
-            if document.schemaVersion < LedgerRecurringDomain.externalTransferSchemaVersion &&
-                planValues.contains(where: { $0.transfer?.hasExternalEndpoint == true }) {
-                throw invalid("带外部账户的周期转账需要账本版本 34 或更高版本。")
-            }
-            if document.schemaVersion < LedgerRecurringDomain.transferSchemaVersion &&
-                planValues.contains(where: { $0.kind == .transfer || $0.transfer != nil }) {
-                throw invalid("周期转账需要账本版本 33 或更高版本。")
-            }
-            if document.schemaVersion < LedgerRecurringDomain.foreignAmountSchemaVersion && planValues.contains(where: { $0.foreignAmount != nil }) {
-                throw invalid("外币周期计划需要账本版本 32 或更高版本。")
-            }
-            if document.schemaVersion < LedgerRecurringDomain.incomeSchemaVersion && planValues.contains(where: { $0.kind == .income }) {
-                throw invalid("周期收入需要账本版本 31 或更高版本。")
-            }
-            let needsMetadata = planValues.contains { requiredSchemaVersion(for: $0) >= LedgerRecurringDomain.metadataSchemaVersion }
-            throw invalid(needsMetadata
-                ? "周期标签或账单属性需要账本版本 26 或更高版本。"
-                : "周期重复规则或不限次数设置需要账本版本 15 或更高版本。")
+        guard !hasPlans || document.schemaVersion >= LedgerDocument.wave2RulesSchemaVersion else {
+            throw invalid("周期计划需要账本版本 45 或更高版本。")
         }
         if !hasPlans && !hasMarkers { return }
         for plan in planValues {
@@ -258,7 +235,8 @@ public enum LedgerRecurringLedger {
             guard let created = newByID[id],
                   candidate.schemaVersion == max(previous.schemaVersion, requiredSchemaVersion(for: created)),
                   sameNonRecurringContent(previous, candidate),
-                  oldByID[id] == nil, created.occurrences.isEmpty,
+                  oldByID[id] == nil, created.consumedCount == 0, created.semanticRevision == 0,
+                  created.createdAt == created.updatedAt, !created.isPaused,
                   newPlans.count == oldPlans.count + 1,
                   oldPlans.allSatisfy({ newByID[$0.id] == $0 }),
                   previous.entries == candidate.entries else {
@@ -266,7 +244,7 @@ public enum LedgerRecurringLedger {
             }
 
         case .update(let id, let destinationBookID):
-            guard let old = oldByID[id], let new = newByID[id], old.occurrences.isEmpty,
+            guard let old = oldByID[id], let new = newByID[id], old.consumedCount == 0, new.updatedAt >= old.updatedAt,
                   new.bookID == (destinationBookID ?? old.bookID),
                   candidate.schemaVersion == max(previous.schemaVersion, requiredSchemaVersion(for: new)),
                   sameNonRecurringContent(previous, candidate),
@@ -297,16 +275,8 @@ public enum LedgerRecurringLedger {
             expected.transfer = new.transfer
             expected.nextDueAt = new.nextDueAt
             if hasSemanticChanges(from: old, to: new) {
-                if new.nextDueAt != nil {
-                    guard new.pendingOccurrenceID != nil,
-                          new.pendingOccurrenceID != old.pendingOccurrenceID else {
-                        throw invalid("周期内容或重复规则变更后必须使旧确认令牌失效。")
-                    }
-                }
-            } else {
-                guard new.pendingOccurrenceID == old.pendingOccurrenceID else {
-                    throw invalid("周期内容未变化时不能替换待确认令牌。")
-                }
+                guard old.semanticRevision < Int.max else { throw invalid("周期修订已达上限。") }
+                expected.semanticRevision += 1
             }
             expected.pendingOccurrenceID = new.pendingOccurrenceID
             expected.updatedAt = new.updatedAt
@@ -314,21 +284,23 @@ public enum LedgerRecurringLedger {
                 throw invalid("周期编辑不能改动计划身份、创建时间、暂停状态或执行历史。")
             }
 
-        case .pause(let id):
+        case .pause(let id), .resume(let id, _, _):
             guard candidate.schemaVersion == previous.schemaVersion,
                   sameNonRecurringContent(previous, candidate),
                   let old = oldByID[id], let new = newByID[id],
-                  oldPlans.count == newPlans.count,
-                  newPlans.allSatisfy({ plan in plan.id == id || oldByID[plan.id] == plan }),
                   previous.entries == candidate.entries else {
                 throw invalid("暂停/继续操作不能改动其他计划或流水。")
             }
-            var expected = old
-            expected.isPaused = new.isPaused
-            expected.updatedAt = new.updatedAt
-            guard expected == new else { throw invalid("暂停/继续操作不能重写周期日期、金额或次数。") }
+            let context = context(in: previous, activeBookID: old.bookID)
+            let replay: [LedgerRecurringPlan]
+            if case .resume(_, let mode, let now) = action {
+                replay = try LedgerRecurringDomain.resume(planID: id, plans: oldPlans, context: context, now: now, mode: mode)
+            } else {
+                replay = try LedgerRecurringDomain.pause(planID: id, plans: oldPlans, context: context, now: new.updatedAt)
+            }
+            guard replay == newPlans else { throw invalid("暂停或恢复排期与操作不匹配。") }
 
-        case .post(let planID, let occurrenceID):
+        case .post(let planID, let occurrenceID, let postedAt, let revision, let rate, let source):
             guard candidate.schemaVersion == previous.schemaVersion,
                   sameNonRecurringContent(previous, candidate),
                   let oldPlan = oldByID[planID] else { throw invalid("待执行的周期计划不存在，或周期操作同时改动了其他账本资料。") }
@@ -344,16 +316,23 @@ public enum LedgerRecurringLedger {
             }
             let result: LedgerRecurringPostResult
             do {
-                guard let candidatePlan = newByID[planID] else { throw invalid("周期执行后找不到计划状态。") }
+                guard let candidatePlan = newByID[planID],
+                      candidatePlan.occurrences.count == oldPlan.completedCount + 1,
+                      let occurrence = candidatePlan.occurrences.last,
+                      occurrence.sequence == oldPlan.completedCount + 1,
+                      occurrence.id == occurrenceID, occurrenceID == oldPlan.pendingOccurrenceID,
+                      occurrence.entryID == addedEntry.id, occurrence.postedAt == postedAt,
+                      occurrence.postedAt == candidatePlan.updatedAt, postedAt >= oldPlan.updatedAt,
+                      occurrence.executionExchangeRate == rate, occurrence.rateSource == source else {
+                    throw invalid("周期执行与确认的期次、执行时间或汇率不一致。")
+                }
                 result = try LedgerRecurringDomain.postNext(
                     planID: planID,
-                    capturedOccurrenceID: occurrenceID,
+                    capturedOccurrenceID: occurrenceID, capturedRevision: revision,
                     plans: oldPlans,
                     context: context(in: previous, activeBookID: oldPlan.bookID),
-                    now: addedEntry.date,
-                    executionExchangeRate: candidatePlan.occurrences.last?.executionExchangeRate,
-                    generatedEntryID: addedEntry.id,
-                    nextPendingOccurrenceID: candidatePlan.pendingOccurrenceID ?? UUID()
+                    now: occurrence.postedAt,
+                    executionExchangeRate: rate, rateSource: source
                 )
             } catch { throw invalid(error.localizedDescription) }
             guard !result.wasIdempotentNoOp,
@@ -376,6 +355,7 @@ public enum LedgerRecurringLedger {
                 var detached = entry
                 detached.recurringPlanID = nil
                 detached.recurringOccurrenceID = nil
+                detached.recurringDayKey = nil
                 return detached
             }
             guard expectedEntries == candidate.entries else {
@@ -456,7 +436,8 @@ public enum LedgerRecurringLedger {
             entry.accountID == plan.accountID && entry.fromAccountID == transfer?.fromAccountID && entry.toAccountID == transfer?.toAccountID &&
             entry.categoryID == plan.categoryID && entry.currencyCode == (foreign?.currencyCode ?? LedgerRecurringDomain.supportedCurrencyCode) &&
             (transfer == nil || entry.category == EntryKind.transfer.defaultCategory) &&
-            entry.note == plan.note && entry.date == occurrence.postedAt &&
+            entry.note == plan.note && entry.date == occurrence.scheduledAt &&
+            entry.recurringDayKey == occurrence.scheduledDayKey &&
             entry.createdAt == occurrence.postedAt && entry.updatedAt == occurrence.postedAt &&
             entry.feeMinor == LedgerRecurringTransfer.postingMinor(transfer?.feeMinor ?? 0, foreign: foreign) && entry.feeAccountID == transfer?.feeAccountID &&
             entry.discountMinor == LedgerRecurringTransfer.postingMinor(transfer?.discountMinor ?? 0, foreign: foreign) && entry.discountAccountID == transfer?.discountAccountID &&

@@ -196,7 +196,7 @@
 "保留自定义分组顺序" = "Custom group order preserved";
 "使用默认分组顺序" = "Default group order";
 "附件" = "Attachments";
-"已保存的应用偏好随副本恢复。周期自动入账需在副本中重新开启。" = "The copy includes saved preferences. Enable automatic recurring entries again in the restored copy.";
+"已保存的应用偏好随副本恢复。恢复副本不启用周期自动补记。" = "The copy includes saved preferences. Automatic posting is disabled in restored copies.";
 "导出 Excel" = "Export to Excel";
 "导出本机账本主要流水、账户与账本信息。Excel 不能用于完整恢复。" = "Export entries, accounts, and book information from this Mac. Use a JSON backup for recovery.";
 "Excel 包含所有账本的主要流水、账户及账本信息，未加密。部分字段不导出。需要恢复数据时，请另存 JSON 备份。" = "The Excel file includes entries, accounts, and book information from all books. It omits some fields and is unencrypted. Save a JSON backup to restore your data later.";
@@ -290,7 +290,7 @@
 "添加周期方案后，可在此暂停、继续、修改或删除。" = "Add a recurring plan. You can pause, resume, edit, or delete it here.";
 "在此设备执行周期记账" = "Auto-Post on This Mac";
 "仅为当前账本启用。" = "Applies to the current book.";
-"仅当应用在前台时，自动入账当前账本当天到期的计划。漏期可手动确认。" = "Plans due today can post while the app is active. Post missed entries manually.";
+"应用在前台时，自动补齐所有已授权账本的到期账单，按计划日期记账。未授权时可手动入账。" = "While the app is active, due entries in all authorized books are posted on their scheduled dates. Other books support manual posting.";
 "分类不可用" = "Category Unavailable";
 "账户不可用" = "Account Unavailable";
 "已完成" = "Completed";
@@ -302,7 +302,7 @@
 "继续执行" = "Resume";
 "周期已继续。" = "Recurring plan resumed.";
 "周期已暂停。" = "Recurring plan paused.";
-"已入账的周期计划暂不可编辑。" = "A plan with posted entries cannot be edited.";
+"已有入账或跳期记录的计划暂不可编辑。" = "Plans with posted or skipped occurrences cannot be edited.";
 "编辑周期方案" = "Edit Recurring Plan";
 "周期名称" = "Plan Name";
 "点此设置" = "Set";
@@ -366,7 +366,7 @@
 "当前账本已变化，请重新打开周期表单。" = "The current book has changed. Reopen the recurring form.";
 "周期方案已删除。" = "Recurring plan deleted.";
 "周期计划已变化，请重新核对后确认入账。" = "The plan changed. Review it before posting.";
-"实际入账日期已变化，请重新确认。" = "The posting date changed. Review and confirm again.";
+"执行日期已变化，请重新确认。" = "The execution date changed. Review and confirm again.";
 "周期执行汇率已变化，请重新核对后确认入账。" = "The exchange rate changed. Review it before posting.";
 "周期本金折算后超出可保存范围。" = "The converted recurring principal is outside the amount range.";
 "手续费或优惠折算后超出可保存范围。" = "The converted fee or discount is outside the amount range.";
@@ -528,7 +528,7 @@
 "周期计划的原币金额、汇率与人民币金额不一致。" = "The recurring plan’s original amount, exchange rate, and CNY amount do not match.";
 "外币账户的周期支出暂不支持报销。" = "Recurring expenses from a foreign currency account cannot be marked for reimbursement.";
 "外币账户缺少有效的资产估值汇率。" = "The foreign currency account has no valid valuation rate.";
-"金额：%@；账户：%@；分类：%@；计划日期：%@；实际入账日期：%@。确认时将重新检查计划是否仍可入账。" = "Amount: %@ · Account: %@ · Category: %@ · Scheduled: %@ · Posting date: %@. The plan will be checked again before posting.";
+"金额：%@；账户：%@；分类：%@；记账日期：%@；执行日期：%@。确认时将重新检查计划是否仍可入账。" = "Amount: %@ · Account: %@ · Category: %@ · Posting date: %@ · Execution date: %@. The plan will be checked again before posting.";
 "确认入账下一笔，金额%@，账户%@，分类%@，计划日期%@" = "Post Next Entry, amount %@, account %@, category %@, scheduled %@";
 "每%@%@" = "Every %@ %@";
 "未设置星期" = "No Days Selected";

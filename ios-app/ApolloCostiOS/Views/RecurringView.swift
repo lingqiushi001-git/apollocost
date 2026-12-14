@@ -29,7 +29,20 @@ struct RecurringView: View {
                             set: { notice = store.setAutomaticRecurringExecution($0, bookID: book.id) }
                         )).disabled(!controller.canWrite(bookID: book.id))
                     } header: { Text(book.name) }
-                    footer: { Text("应用在前台且打开此账本时，自动入账当天到期的计划。历史漏期需逐次确认。") }
+                    footer: { Text("应用在前台时，自动补齐所有已授权账本的到期账单，按计划日期记账。未授权时可手动入账。") }
+                }
+                if let summary = store.recurringExecutionMessage {
+                    Section("自动补记") {
+                        Text(summary)
+                        ForEach(store.recurringFailures, id: \.planID) { failure in
+                            Text(store.recurringFailureDetail(failure)).font(.caption)
+                        }
+                        if store.recurringLimitReached {
+                            Button("继续补记") {
+                                controller.scanRecurring(continuing: true) { UIApplication.shared.applicationState == .active }
+                            }
+                        }
+                    }
                 }
                 Section("周期计划") {
                     if store.currentRecurringPlans.isEmpty {
@@ -82,7 +95,7 @@ private extension LedgerRecurringPlan {
         if isPaused { return "已暂停 · 已执行 \(completedCount) 次" }
         guard let due = nextDueAt else { return "已结束" }
         let date = RecurringSchedule.date(due, zoneID: timeZoneIdentifier)
-        if LedgerRecurringDomain.isOverdueForManualExecution(self, now: now) { return "\(date) 漏期 · 待确认" }
+        if LedgerRecurringDomain.isOverdueForManualExecution(self, now: now) { return "\(date) 已漏期" }
         if LedgerRecurringDomain.isDueForAutomaticExecution(self, now: now) { return "\(date) 当天到期" }
         return "下次 \(date)"
     }
@@ -95,6 +108,7 @@ struct RecurringDetailView: View {
     let planID: UUID
     @State private var editing = false
     @State private var deleting = false
+    @State private var resuming = false
     @State private var pending: RecurringConfirmation?
     @State private var confirmationError: String?
     @State private var posting = false
@@ -152,24 +166,37 @@ struct RecurringDetailView: View {
                         }
                         if !plan.isFinished {
                             Button(plan.isPaused ? "继续计划" : "暂停计划") {
-                                message = store.setRecurringPlanPaused(plan.id, paused: !plan.isPaused)
+                                if plan.isPaused && LedgerRecurringDomain.hasDueDate(plan, now: Date()) {
+                                    resuming = true
+                                } else {
+                                    message = store.setRecurringPlanPaused(plan.id, paused: !plan.isPaused)
+                                }
                             }
                         }
-                        Button("编辑计划") { editing = true }.disabled(plan.completedCount != 0)
+                        Button("编辑计划") { editing = true }.disabled(plan.consumedCount != 0)
                         Button("删除计划", role: .destructive) { deleting = true }
                     } footer: {
-                        if plan.completedCount > 0 { Text("此计划已有入账记录，金额和执行安排已锁定。") }
+                        if plan.consumedCount > 0 { Text("此计划已有入账或跳期记录，金额和执行安排已锁定。") }
                     }.disabled(!controller.canWrite(bookID: plan.bookID))
+                    if let skips = plan.skippedPeriods {
+                        Section("跳期记录") {
+                            ForEach(skips, id: \.firstDueAt) { skip in
+                                Text(RecurringSchedule.date(skip.firstDueAt, zoneID: plan.timeZoneIdentifier)
+                                    + " 至 " + RecurringSchedule.date(skip.lastDueAt, zoneID: plan.timeZoneIdentifier)
+                                    + " · 跳过 \(skip.skippedCount) 期")
+                            }
+                        }
+                    }
                     if !plan.occurrences.isEmpty {
                         Section("执行记录") {
                             ForEach(plan.occurrences.reversed()) { item in
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text("第 \(item.sequence) 次 · " + RecurringSchedule.date(item.scheduledAt, zoneID: plan.timeZoneIdentifier))
-                                    Text("入账于 " + RecurringSchedule.date(item.postedAt, zoneID: plan.timeZoneIdentifier, includeTime: true))
+                                    Text("执行于 " + RecurringSchedule.date(item.postedAt, zoneID: plan.timeZoneIdentifier, includeTime: true))
                                         .font(.caption).foregroundStyle(theme.muted)
-                                    if let rate = item.executionExchangeRate ?? plan.foreignAmount?.exchangeRate,
+                                    if let rate = item.executionExchangeRate,
                                        let amounts = plan.postingAmounts(at: rate) {
-                                        Text("\(Money.display(amounts.principal)) · 成交汇率 \(rate)").font(.caption).monospacedDigit()
+                                        Text("\(Money.display(amounts.principal)) · 执行参考汇率 \(rate) · \(item.rateSource?.rawValue ?? "")").font(.caption).monospacedDigit()
                                     }
                                 }.padding(.vertical, 2)
                             }
@@ -186,6 +213,11 @@ struct RecurringDetailView: View {
             }
         }
         .navigationTitle("周期计划详情").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("如何恢复暂停的周期计划？", isPresented: $resuming, titleVisibility: .visible) {
+            Button("补齐暂停期间到期账单") { resume(.catchUp) }
+            Button("从下一个未来到期日起续排") { resume(.skipToNextFuture) }
+            Button("取消", role: .cancel) {}
+        } message: { Text("跳过的期次计入次数上限，不生成流水。未授权账本需手动补记。") }
         .confirmationDialog("删除此周期计划？", isPresented: $deleting, titleVisibility: .visible) {
             Button("删除计划", role: .destructive) {
                 if let error = store.deleteRecurringPlan(planID) { message = error } else { dismiss() }
@@ -196,6 +228,13 @@ struct RecurringDetailView: View {
         .alert("周期记账", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("好", role: .cancel) { if plan == nil { dismiss() } }
         } message: { Text(message ?? "") }
+    }
+
+    private func resume(_ mode: LedgerRecurringResumeMode) {
+        message = store.setRecurringPlanPaused(planID, paused: false, mode: mode)
+        if message == nil, mode == .catchUp {
+            controller.scanRecurring { UIApplication.shared.applicationState == .active }
+        }
     }
 
     private func accountName(_ id: UUID?) -> String { id.map { store.accountName($0) } ?? "外部账户" }
@@ -224,8 +263,8 @@ struct RecurringDetailView: View {
         NavigationStack {
             LedgerForm {
                 Section(item.plan.name) {
-                    LabeledContent("计划执行日", value: RecurringSchedule.date(item.due, zoneID: item.plan.timeZoneIdentifier))
-                    LabeledContent("实际入账日", value: RecurringSchedule.date(Date(), zoneID: item.plan.timeZoneIdentifier))
+                    LabeledContent("记账日期", value: RecurringSchedule.date(item.due, zoneID: item.plan.timeZoneIdentifier))
+                    LabeledContent("本次执行日", value: RecurringSchedule.date(Date(), zoneID: item.plan.timeZoneIdentifier))
                     if let transfer = item.plan.transfer {
                         LabeledContent("转出", value: accountName(transfer.fromAccountID))
                         LabeledContent("转入", value: accountName(transfer.toAccountID))
@@ -266,7 +305,7 @@ struct RecurringDetailView: View {
             confirmationError = "计划状态已变化，请返回详情后重新核对待执行日期。"
             return
         }
-        if let error = store.postRecurringOccurrence(planID: current.id, capturedOccurrenceID: item.id,
+        if let error = store.postRecurringOccurrence(planID: current.id, capturedOccurrenceID: item.id, capturedRevision: item.plan.semanticRevision,
                                                      now: now, confirmedRate: item.rate) {
             confirmationError = error
         } else {

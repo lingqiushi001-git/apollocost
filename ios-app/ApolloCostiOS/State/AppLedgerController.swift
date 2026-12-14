@@ -127,6 +127,16 @@ final class AppLedgerController: ObservableObject {
         try LedgerStartup.openLocalStore(at: url) { throw CocoaError(.fileReadNoSuchFile) }
     }
 
+    func scanRecurring(continuing: Bool = false, isActive: @escaping @MainActor () -> Bool) {
+        guard !isViewingRestoredCopy, store.storageUsable else { return }
+        let selected = store
+        Task { @MainActor [weak self] in
+            await selected.runForegroundRecurringPlans(now: Date(), continuing: continuing) {
+                self?.store === selected && self?.isViewingRestoredCopy == false && isActive()
+            }
+        }
+    }
+
     private func switchSession(to next: Session) {
         changes?.cancel()
         session = next

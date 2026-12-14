@@ -75,6 +75,9 @@ import Combine
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     runForegroundRecurringPlans()
                 }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                    store.endRecurringForegroundSession()
+                }
                 .onReceive(recurringTimer) { _ in runForegroundRecurringPlans() }
                 .onReceive(store.$activeBookID.dropFirst().receive(on: RunLoop.main)) { _ in
                     runForegroundRecurringPlans()
@@ -90,7 +93,7 @@ import Combine
     }
 
     private func runForegroundRecurringPlans() {
-        guard NSApp.isActive else { return }
-        store.runDueRecurringPlans(now: ReplicaPreviewClock.now)
+        guard NSApp.isActive, !opensRestoredCopy else { return }
+        Task { await store.runForegroundRecurringPlans(now: ReplicaPreviewClock.now) { NSApp.isActive } }
     }
 }

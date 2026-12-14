@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 public enum LedgerRecurringCategoryKind: String, Codable {
     case expense
@@ -39,18 +40,39 @@ public enum LedgerRecurringAccountKind: String, Codable {
     }
 }
 
+public enum LedgerRecurringRateSource: String, Codable {
+    case custom = "自定义汇率"
+    case history = "账本历史流水"
+    case valuation = "账户估值"
+    case plan = "计划汇率"
+}
+
+public enum LedgerRecurringResumeMode: Equatable {
+    case catchUp, skipToNextFuture
+}
+
+public struct LedgerRecurringSkippedPeriod: Codable, Equatable {
+    public let firstDueAt: Date
+    public let lastDueAt: Date
+    public let skippedCount: Int
+    public let resumedAt: Date
+}
+
 public struct LedgerRecurringOccurrence: Codable, Identifiable, Equatable {
     public var id: UUID
     public var sequence: Int
     public var scheduledAt: Date
+    public var scheduledDayKey: String
+    public var rateSource: LedgerRecurringRateSource?
     public var postedAt: Date
     public var entryID: UUID
     public var executionExchangeRate: String? = nil
 
-    public init(id: UUID = UUID(), sequence: Int, scheduledAt: Date, postedAt: Date, entryID: UUID = UUID()) {
+    public init(id: UUID, sequence: Int, scheduledAt: Date, scheduledDayKey: String, postedAt: Date, entryID: UUID) {
         self.id = id
         self.sequence = sequence
         self.scheduledAt = scheduledAt
+        self.scheduledDayKey = scheduledDayKey
         self.postedAt = postedAt
         self.entryID = entryID
     }
@@ -126,10 +148,18 @@ public struct LedgerRecurringPlan: Codable, Identifiable, Equatable {
     public var foreignAmount: LedgerRecurringForeignAmount? = nil
     public var transfer: LedgerRecurringTransfer? = nil
 
+    public var semanticRevision = 0
+    public var skippedPeriods: [LedgerRecurringSkippedPeriod]?
+    public var consumedCount: Int {
+        (skippedPeriods ?? []).reduce(completedCount) { count, period in
+            let sum = count.addingReportingOverflow(period.skippedCount)
+            return sum.overflow || period.skippedCount <= 0 ? Int.max : sum.partialValue
+        }
+    }
     public var completedCount: Int { occurrences.count }
     public var effectiveRule: LedgerRecurringRule { rule ?? .daily(everyDays: intervalDays) }
     public var executionLimit: Int? { isUnlimited == true ? nil : totalOccurrences }
-    public var remainingLimit: Int? { executionLimit.map { max(0, $0 - completedCount) } }
+    public var remainingLimit: Int? { executionLimit.map { max(0, $0 - consumedCount) } }
     /// Finite compatibility value for existing consumers. Unlimited plans
     /// must use `remainingLimit` to distinguish “unlimited” from zero.
     public var remainingCount: Int { remainingLimit ?? 0 }
@@ -408,6 +438,26 @@ public enum LedgerRecurringDomain {
     public static let foreignTransferSchemaVersion = 35
     private static let maximumCalendarSearchDays = (maximumCalendarYear - minimumCalendarYear + 1) * 366
 
+    public static func dayKey(_ date: Date, calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d%02d%02d", parts.year!, parts.month!, parts.day!)
+    }
+
+    // UInt64 big-endian byte lengths, raw RFC UUID bytes, Gregorian ASCII day.
+    static func identity(planID: UUID, dayKey: String, entry: Bool = false) -> UUID {
+        let domain = entry ? "ApolloCost.recurring.entry.v1" : "ApolloCost.recurring.occurrence.v1"
+        var bytes = Data()
+        for field in [Data(domain.utf8), withUnsafeBytes(of: planID.uuid) { Data($0) }, Data(dayKey.utf8)] {
+            withUnsafeBytes(of: UInt64(field.count).bigEndian) { bytes.append(contentsOf: $0) }
+            bytes.append(field)
+        }
+        var b = Array(SHA256.hash(data: bytes).prefix(16))
+        b[6] = (b[6] & 0x0f) | 0x80
+        b[8] = (b[8] & 0x3f) | 0x80
+        return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+                           b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+    }
+
     public static func calendar(timeZoneIdentifier: String) throws -> Calendar {
         guard let timeZone = TimeZone(identifier: timeZoneIdentifier) else {
             throw LedgerRecurringDomainError.invalid("周期时区标识无效。")
@@ -487,7 +537,7 @@ public enum LedgerRecurringDomain {
             createdAt: persistedNow,
             updatedAt: persistedNow,
             nextDueAt: initialDue,
-            pendingOccurrenceID: initialDue == nil ? nil : UUID(),
+            pendingOccurrenceID: initialDue.map { identity(planID: draft.id, dayKey: dayKey($0, calendar: scheduleCalendar)) },
             rule: draft.rule,
             isUnlimited: draft.isUnlimited,
             isReimbursable: draft.isReimbursable == true ? true : nil,
@@ -589,52 +639,72 @@ public enum LedgerRecurringDomain {
 
             var expectedDue = try firstScheduledDate(rule: rule, startAt: plan.startAt,
                                                      endDate: expectedEndDate, calendar: scheduleCalendar)
-            var previousPostedAt = plan.createdAt
-            for (offset, occurrence) in plan.occurrences.enumerated() {
-                let (expectedSequence, sequenceOverflow) = offset.addingReportingOverflow(1)
-                guard !sequenceOverflow,
-                      let dueAt = expectedDue,
-                      occurrence.sequence == expectedSequence,
-                      occurrence.scheduledAt == dueAt,
-                      occurrence.id != plan.pendingOccurrenceID,
-                      occurrence.postedAt.timeIntervalSince1970.isFinite,
-                      occurrence.postedAt == (try normalizedValidDate(occurrence.postedAt, calendar: scheduleCalendar, label: "执行时间")),
-                      occurrence.postedAt >= occurrence.scheduledAt,
-                      occurrence.postedAt >= plan.createdAt,
-                      occurrence.postedAt >= previousPostedAt,
-                      occurrence.postedAt <= plan.updatedAt else {
-                    throw LedgerRecurringDomainError.reference("周期执行记录顺序、日期或时间不匹配。")
-                }
-                previousPostedAt = occurrence.postedAt
-                if let endDate = expectedEndDate,
-                   !isSameOrEarlierDay(occurrence.scheduledAt, than: endDate, calendar: scheduleCalendar) {
-                    throw LedgerRecurringDomainError.reference("周期执行日期超过结束日期。")
-                }
-                if offset + 1 < plan.occurrences.count {
-                    expectedDue = try nextScheduledDate(after: dueAt, startAt: plan.startAt,
-                        rule: rule, endDate: expectedEndDate, calendar: scheduleCalendar)
-                    guard let nextDue = expectedDue,
-                          nextDue == plan.occurrences[offset + 1].scheduledAt else {
-                        throw LedgerRecurringDomainError.reference("周期执行记录日期不连续。")
+            guard plan.semanticRevision >= 0, plan.skippedPeriods?.isEmpty != true else {
+                throw LedgerRecurringDomainError.invalid("周期修订或跳期记录无效。")
+            }
+            var previousTime = plan.createdAt
+            var consumed = 0
+            var skips = (plan.skippedPeriods ?? [])[...]
+            // Merge postings and audited skips against the original schedule. A skip
+            // must cover exactly the outstanding dates through the resume day.
+            for offset in 0...plan.occurrences.count {
+                while let skip = skips.first, let due = expectedDue, skip.firstDueAt == due {
+                    guard skip.resumedAt >= previousTime, skip.resumedAt <= plan.updatedAt,
+                          skip.resumedAt == (try normalizedValidDate(skip.resumedAt, calendar: scheduleCalendar, label: "恢复时间")),
+                          let span = try skipSpan(plan, from: due, consumed: consumed,
+                                                  now: skip.resumedAt, calendar: scheduleCalendar),
+                          span.record == skip else {
+                        throw LedgerRecurringDomainError.reference("周期跳过区间与恢复时间不匹配。")
                     }
+                    consumed += skip.skippedCount
+                    previousTime = skip.resumedAt
+                    expectedDue = span.next
+                    skips = skips.dropFirst()
                 }
+                if offset == plan.occurrences.count { break }
+                let occurrence = plan.occurrences[offset]
+                guard let due = expectedDue,
+                      occurrence.sequence == offset + 1,
+                      occurrence.scheduledAt == due,
+                      occurrence.scheduledDayKey == dayKey(due, calendar: scheduleCalendar),
+                      occurrence.id == identity(planID: plan.id, dayKey: occurrence.scheduledDayKey),
+                      occurrence.entryID == identity(planID: plan.id, dayKey: occurrence.scheduledDayKey, entry: true),
+                      occurrence.postedAt == (try normalizedValidDate(occurrence.postedAt, calendar: scheduleCalendar, label: "执行时间")),
+                      occurrence.postedAt >= due, occurrence.postedAt >= previousTime,
+                      occurrence.postedAt <= plan.updatedAt else {
+                    throw LedgerRecurringDomainError.reference("周期执行记录顺序、日期、标识或时间不匹配。")
+                }
+                previousTime = occurrence.postedAt
+                consumed += 1
+                expectedDue = try following(plan, after: due, consumed: consumed, calendar: scheduleCalendar)
             }
-
-            let expectedNextDue: Date?
-            if let limit = plan.executionLimit, plan.occurrences.count >= limit {
-                expectedNextDue = nil
-            } else if let latest = plan.occurrences.last {
-                expectedNextDue = try nextScheduledDate(after: latest.scheduledAt, startAt: plan.startAt,
-                    rule: rule, endDate: expectedEndDate, calendar: scheduleCalendar)
-            } else {
-                expectedNextDue = try firstScheduledDate(rule: rule, startAt: plan.startAt,
-                    endDate: expectedEndDate, calendar: scheduleCalendar)
-            }
-            guard plan.nextDueAt == expectedNextDue,
-                  (plan.nextDueAt == nil) == (plan.pendingOccurrenceID == nil) else {
-                throw LedgerRecurringDomainError.reference("周期下次日期与待执行编号不匹配。")
+            let expectedToken = expectedDue.map { identity(planID: plan.id, dayKey: dayKey($0, calendar: scheduleCalendar)) }
+            guard skips.isEmpty, plan.nextDueAt == expectedDue, plan.pendingOccurrenceID == expectedToken else {
+                throw LedgerRecurringDomainError.reference("周期跳期、下次日期与待执行编号不匹配。")
             }
         }
+    }
+
+    private static func following(_ plan: LedgerRecurringPlan, after due: Date, consumed: Int,
+                                  calendar: Calendar) throws -> Date? {
+        if let limit = plan.executionLimit, consumed >= limit { return nil }
+        return try nextScheduledDate(after: due, startAt: plan.startAt, rule: plan.effectiveRule,
+                                     endDate: plan.endDate, calendar: calendar)
+    }
+
+    private static func skipSpan(_ plan: LedgerRecurringPlan, from first: Date, consumed: Int,
+                                 now: Date, calendar: Calendar) throws -> (record: LedgerRecurringSkippedPeriod, next: Date?)? {
+        let today = calendar.startOfDay(for: now)
+        guard first <= today else { return nil }
+        var next: Date? = first
+        var count = 0
+        var last = first
+        while let due = next, due <= today {
+            last = due
+            count += 1
+            next = try following(plan, after: due, consumed: consumed + count, calendar: calendar)
+        }
+        return (.init(firstDueAt: first, lastDueAt: last, skippedCount: count, resumedAt: now), next)
     }
 
     public static func editUnexecutedPlan(
@@ -682,7 +752,7 @@ public enum LedgerRecurringDomain {
             throw LedgerRecurringDomainError.reference("周期计划不属于当前账本。")
         }
         let previous = plans[index]
-        guard previous.occurrences.isEmpty else { throw LedgerRecurringDomainError.editedAfterExecution }
+        guard previous.consumedCount == 0 else { throw LedgerRecurringDomainError.editedAfterExecution }
         guard draft.timeZoneIdentifier == previous.timeZoneIdentifier else {
             throw LedgerRecurringDomainError.invalid("周期时区已在创建时锁定。")
         }
@@ -724,11 +794,10 @@ public enum LedgerRecurringDomain {
             && replacement.tagIDs == previous.tagIDs
             && replacement.foreignAmount == previous.foreignAmount
             && replacement.transfer == previous.transfer
-        if sameMeaning {
-            replacement.pendingOccurrenceID = previous.pendingOccurrenceID
-        } else if replacement.nextDueAt != nil,
-                  replacement.pendingOccurrenceID == previous.pendingOccurrenceID {
-            replacement.pendingOccurrenceID = UUID()
+        replacement.semanticRevision = previous.semanticRevision
+        if !sameMeaning {
+            guard previous.semanticRevision < Int.max else { throw LedgerRecurringDomainError.invalid("周期修订已达上限。") }
+            replacement.semanticRevision += 1
         }
 
         var updated = otherPlans
@@ -750,9 +819,15 @@ public enum LedgerRecurringDomain {
         planID: UUID,
         plans: [LedgerRecurringPlan],
         context: LedgerRecurringContext,
-        now: Date
+        now: Date, mode: LedgerRecurringResumeMode = .catchUp
     ) throws -> [LedgerRecurringPlan] {
-        try changePauseState(planID: planID, paused: false, plans: plans, context: context, now: now)
+        try changePauseState(planID: planID, paused: false, plans: plans, context: context, now: now, mode: mode)
+    }
+
+    public static func hasDueDate(_ plan: LedgerRecurringPlan, now: Date) -> Bool {
+        guard let due = plan.nextDueAt, now.timeIntervalSince1970.isFinite, now >= due,
+              let calendar = try? calendar(timeZoneIdentifier: plan.timeZoneIdentifier) else { return false }
+        return due <= calendar.startOfDay(for: now)
     }
 
     public static func isOverdueForManualExecution(_ plan: LedgerRecurringPlan, now: Date) -> Bool {
@@ -772,25 +847,26 @@ public enum LedgerRecurringDomain {
     public static func postNext(
         planID: UUID,
         capturedOccurrenceID: UUID,
+        capturedRevision: Int = 0,
         plans: [LedgerRecurringPlan],
         context: LedgerRecurringContext,
         now: Date,
         executionExchangeRate: String? = nil,
-        generatedEntryID: UUID = UUID(),
-        nextPendingOccurrenceID: UUID = UUID()
+        rateSource: LedgerRecurringRateSource? = nil
     ) throws -> LedgerRecurringPostResult {
         try validateGraph(plans, context: context)
         guard let index = plans.firstIndex(where: { $0.id == planID }), plans[index].bookID == context.activeBookID else {
             throw LedgerRecurringDomainError.reference("周期计划不属于当前账本。")
         }
         let plan = plans[index]
+        guard capturedRevision == plan.semanticRevision else { throw LedgerRecurringDomainError.staleOccurrence }
         if let prior = plan.occurrences.first(where: { $0.id == capturedOccurrenceID }) {
             return LedgerRecurringPostResult(plans: plans, occurrence: prior, wasIdempotentNoOp: true)
         }
         guard plan.pendingOccurrenceID == capturedOccurrenceID else { throw LedgerRecurringDomainError.staleOccurrence }
         guard !plan.isPaused else { throw LedgerRecurringDomainError.paused }
         guard let dueAt = plan.nextDueAt,
-              plan.executionLimit.map({ plan.completedCount < $0 }) ?? true else {
+              plan.executionLimit.map({ plan.consumedCount < $0 }) ?? true else {
             throw LedgerRecurringDomainError.finished
         }
         let scheduleCalendar = try calendar(timeZoneIdentifier: plan.timeZoneIdentifier)
@@ -802,26 +878,22 @@ public enum LedgerRecurringDomain {
 
         let (sequence, sequenceOverflow) = plan.completedCount.addingReportingOverflow(1)
         guard !sequenceOverflow else { throw LedgerRecurringDomainError.invalid("周期执行序号超出支持范围。") }
+        let key = dayKey(dueAt, calendar: scheduleCalendar)
         var occurrence = LedgerRecurringOccurrence(
             id: capturedOccurrenceID,
             sequence: sequence,
-            scheduledAt: dueAt,
+            scheduledAt: dueAt, scheduledDayKey: key,
             postedAt: persistedNow,
-            entryID: generatedEntryID
+            entryID: identity(planID: planID, dayKey: key, entry: true)
         )
         var updatedPlans = plans
-        occurrence.executionExchangeRate = executionExchangeRate
+        occurrence.executionExchangeRate = executionExchangeRate ?? plan.foreignAmount?.exchangeRate
+        occurrence.rateSource = rateSource ?? (plan.foreignAmount == nil ? nil : .plan)
         updatedPlans[index].occurrences.append(occurrence)
         updatedPlans[index].updatedAt = persistedNow
-        if let limit = plan.executionLimit, updatedPlans[index].occurrences.count >= limit {
-            updatedPlans[index].nextDueAt = nil
-            updatedPlans[index].pendingOccurrenceID = nil
-        } else {
-            let nextDue = try nextScheduledDate(after: dueAt, startAt: plan.startAt,
-                rule: plan.effectiveRule, endDate: plan.endDate, calendar: scheduleCalendar)
-            updatedPlans[index].nextDueAt = nextDue
-            updatedPlans[index].pendingOccurrenceID = nextDue == nil ? nil : nextPendingOccurrenceID
-        }
+        let next = try following(plan, after: dueAt, consumed: plan.consumedCount + 1, calendar: scheduleCalendar)
+        updatedPlans[index].nextDueAt = next
+        updatedPlans[index].pendingOccurrenceID = next.map { identity(planID: planID, dayKey: dayKey($0, calendar: scheduleCalendar)) }
         try validateGraph(updatedPlans, context: context)
         return LedgerRecurringPostResult(plans: updatedPlans, occurrence: occurrence, wasIdempotentNoOp: false)
     }
@@ -831,7 +903,7 @@ public enum LedgerRecurringDomain {
         paused: Bool,
         plans: [LedgerRecurringPlan],
         context: LedgerRecurringContext,
-        now: Date
+        now: Date, mode: LedgerRecurringResumeMode = .catchUp
     ) throws -> [LedgerRecurringPlan] {
         try validateGraph(plans, context: context)
         guard let index = plans.firstIndex(where: { $0.id == planID }), plans[index].bookID == context.activeBookID else {
@@ -842,6 +914,14 @@ public enum LedgerRecurringDomain {
         let persistedNow = try normalizedMutationDate(now, after: plans[index].updatedAt,
                                                       calendar: scheduleCalendar, label: "修改时间")
         var updated = plans
+        let plan = plans[index]
+        guard plan.isPaused != paused else { throw LedgerRecurringDomainError.invalid("周期暂停状态已变化。") }
+        if !paused, mode == .skipToNextFuture, let first = plan.nextDueAt,
+           let span = try skipSpan(plan, from: first, consumed: plan.consumedCount, now: persistedNow, calendar: scheduleCalendar) {
+            updated[index].skippedPeriods = (plan.skippedPeriods ?? []) + [span.record]
+            updated[index].nextDueAt = span.next
+            updated[index].pendingOccurrenceID = span.next.map { identity(planID: planID, dayKey: dayKey($0, calendar: scheduleCalendar)) }
+        }
         updated[index].isPaused = paused
         updated[index].updatedAt = persistedNow
         try validateGraph(updated, context: context)

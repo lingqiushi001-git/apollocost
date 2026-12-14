@@ -41,12 +41,13 @@ struct ReplicaRecurringPlanSummary: Identifiable, Equatable {
     var remainingCount: Int
     var nextDate: Date?
     var nextOccurrenceToken: UUID?
+    var semanticRevision: Int
     var timeZoneIdentifier: String? = TimeZone.current.identifier
     var isPaused: Bool
     var rule: LedgerRecurringRule? = nil
     var isUnlimited: Bool = false
     var endDate: Date? = nil
-    var completedCount: Int = 0
+    var consumedCount: Int = 0
     var isReimbursable: Bool? = nil
     var excludeFromIncomeExpense: Bool? = nil
     var excludeFromBudget: Bool? = nil
@@ -84,6 +85,7 @@ private enum ReplicaRecurringAmountRole: Hashable {
 private struct ReplicaRecurringPendingConfirmation: Equatable {
     var planID: UUID
     var token: UUID
+    var revision: Int
     var amountMinor: Int64
     var foreignAmount: LedgerRecurringForeignAmount?
     var accountName: String
@@ -126,9 +128,9 @@ struct ReplicaRecurringView: View {
     let onCreate: (ReplicaRecurringDraft) -> String?
     let onUpdate: (_ id: UUID, _ draft: ReplicaRecurringDraft) -> String?
     let onPause: (_ id: UUID) -> String?
-    let onResume: (_ id: UUID) -> String?
+    let onResume: (_ id: UUID, _ mode: LedgerRecurringResumeMode) -> String?
     let onDelete: (_ id: UUID) -> String?
-    let onConfirmOccurrence: (_ planID: UUID, _ token: UUID, _ confirmedAt: Date, _ confirmedRate: String?) async -> String?
+    let onConfirmOccurrence: (_ planID: UUID, _ token: UUID, _ revision: Int, _ confirmedAt: Date, _ confirmedRate: String?) async -> String?
     var embedded = false
 
     @Environment(\.colorScheme) private var colorScheme
@@ -239,6 +241,13 @@ struct ReplicaRecurringView: View {
                     } message: { Text(interface[state.notice ?? ""]) }
             } else { standardPage }
         }
+            .confirmationDialog("如何恢复暂停的周期计划？", isPresented: Binding(
+                get: { state.pendingResume != nil }, set: { if !$0 { state.pendingResume = nil } }
+            ), titleVisibility: .visible, presenting: state.pendingResume) { plan in
+                Button("补齐暂停期间到期账单") { state.notice = onResume(plan.id, .catchUp) }
+                Button("从下一个未来到期日起续排") { state.notice = onResume(plan.id, .skipToNextFuture) }
+                Button("取消", role: .cancel) {}
+            } message: { _ in Text("跳过的期次计入次数上限，不生成流水。未授权账本需手动补记。") }
             .confirmationDialog(
                 state.pendingOccurrence == nil ? interface["确定删除此周期？"] : interface["确认入账下一笔？"],
                 isPresented: Binding(
@@ -257,18 +266,29 @@ struct ReplicaRecurringView: View {
                 }
             } message: {
                 if let pending = state.pendingOccurrence {
-                    Text(interface.format("金额：%@；账户：%@；分类：%@；计划日期：%@；实际入账日期：%@。确认时将重新检查计划是否仍可入账。",
-                        pending.executionAmountText,
-                        pending.accountName, pending.categoryName,
-                        dateOnly(pending.planDate, timeZoneIdentifier: pending.timeZoneIdentifier),
-                        dateOnly(pending.actualDate, timeZoneIdentifier: pending.timeZoneIdentifier)) +
-                        (pending.executionRate.map { "\n" + interface["汇率"] + " " + $0 } ?? "") +
-                        (pending.extrasSummary.map { "\n" + $0 } ?? ""))
+                    Text(confirmationText(pending))
                 } else {
                     Text(interface["仅删除周期计划；已经入账的账单会保留。"])
                 }
             }
         .preference(key: ReplicaSettingsPresentationKey.self, value: embedded && (state.page != .manager || state.notice != nil || state.pendingDeleteID != nil || state.pendingOccurrence != nil))
+    }
+
+    private func confirmationText(_ pending: ReplicaRecurringPendingConfirmation) -> String {
+        let details = interface.format("金额：%@；账户：%@；分类：%@；记账日期：%@；执行日期：%@。确认时将重新检查计划是否仍可入账。",
+            pending.executionAmountText, pending.accountName, pending.categoryName,
+            dateOnly(pending.planDate, timeZoneIdentifier: pending.timeZoneIdentifier),
+            dateOnly(pending.actualDate, timeZoneIdentifier: pending.timeZoneIdentifier))
+        let rate = pending.executionRate.map { interface["汇率"] + " " + $0 }
+        return [details, rate, pending.extrasSummary].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    private func historyText(_ occurrence: LedgerRecurringOccurrence) -> String {
+        var text = occurrence.scheduledDayKey + " · 执行于 " + occurrence.postedAt.formatted()
+        if let rate = occurrence.executionExchangeRate, let source = occurrence.rateSource {
+            text += " · \(source.rawValue) \(rate)"
+        }
+        return text
     }
 
     private var standardPage: some View {
@@ -365,14 +385,28 @@ struct ReplicaRecurringView: View {
             Toggle(interface["在此设备执行周期记账"], isOn: binding)
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                .disabled(bookID == nil)
+                .disabled(bookID == nil || LedgerBackupRestore.isRestoredCopy(store.fileURL))
                 .help(interface["仅为当前账本启用。"])
-            Text(interface["仅当应用在前台时，自动入账当前账本当天到期的计划。漏期可手动确认。"])
+            Text(interface["应用在前台时，自动补齐所有已授权账本的到期账单，按计划日期记账。未授权时可手动入账。"])
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if isEnabled, let error = store.recurringExecutionMessage {
-                Text(error).font(.system(size: 10)).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
+            if let error = store.recurringExecutionMessage {
+                HStack {
+                    Text(error).font(.caption).foregroundStyle(.orange)
+                    if store.recurringLimitReached {
+                        Button("继续补记") {
+                            Task { await store.runForegroundRecurringPlans(now: ReplicaPreviewClock.now, continuing: true) { NSApp.isActive } }
+                        }
+                    }
+                }
+                if !store.recurringFailures.isEmpty {
+                    DisclosureGroup("查看失败明细") {
+                        ForEach(store.recurringFailures, id: \.planID) { failure in
+                            Text(store.recurringFailureDetail(failure)).font(.caption)
+                        }
+                    }
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -420,6 +454,18 @@ struct ReplicaRecurringView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+            if let source = store.currentRecurringPlans.first(where: { $0.id == plan.id }), source.consumedCount > 0 {
+                DisclosureGroup("执行记录") {
+                    ForEach(source.occurrences.reversed()) { occurrence in
+                        Text(historyText(occurrence))
+                    }
+                    ForEach(source.skippedPeriods ?? [], id: \.firstDueAt) { period in
+                        Text(dateOnly(period.firstDueAt, timeZoneIdentifier: source.timeZoneIdentifier)
+                            + " 至 " + dateOnly(period.lastDueAt, timeZoneIdentifier: source.timeZoneIdentifier)
+                            + " · 跳过 \(period.skippedCount) 期")
+                    }
+                }.font(.caption)
+            }
             if canConfirm {
                 Button(interface["确认入账下一笔"]) { beginOccurrenceConfirmation(plan) }
                     .font(.system(size: 10, weight: .semibold))
@@ -444,15 +490,22 @@ struct ReplicaRecurringView: View {
         .accessibilityLabel(accessibilityText)
         .contextMenu {
             if plan.isPaused {
-                Button(interface["继续执行"]) { runAction(onResume, id: plan.id, success: interface["周期已继续。"]) }
+                Button(interface["继续执行"]) {
+                    guard let current = store.currentRecurringPlans.first(where: { $0.id == plan.id }) else { return }
+                    if LedgerRecurringDomain.hasDueDate(current, now: ReplicaPreviewClock.now) {
+                        state.pendingResume = current
+                    } else {
+                        state.notice = onResume(plan.id, .catchUp)
+                    }
+                }
                     .disabled(isFinished(plan))
             } else {
                 Button(interface["暂停执行"]) { runAction(onPause, id: plan.id, success: interface["周期已暂停。"]) }
                     .disabled(isFinished(plan))
             }
             Button(interface["编辑"]) { beginEdit(plan) }
-                .disabled(plan.completedCount > 0)
-                .help(plan.completedCount > 0 ? interface["已入账的周期计划暂不可编辑。"] : interface["编辑周期方案"])
+                .disabled(plan.consumedCount > 0)
+                .help(plan.consumedCount > 0 ? interface["已有入账或跳期记录的计划暂不可编辑。"] : interface["编辑周期方案"])
             Button(interface["删除"], role: .destructive) { state.pendingDeleteID = plan.id }
         }
     }
@@ -1253,8 +1306,8 @@ struct ReplicaRecurringView: View {
     }
 
     private func beginEdit(_ plan: ReplicaRecurringPlanSummary) {
-        guard plan.completedCount == 0 else {
-            state.notice = interface["已入账的周期计划暂不可编辑。"]
+        guard plan.consumedCount == 0 else {
+            state.notice = interface["已有入账或跳期记录的计划暂不可编辑。"]
             return
         }
         state.beginEdit(plan)
@@ -1497,7 +1550,7 @@ struct ReplicaRecurringView: View {
 
     private func beginOccurrenceConfirmation(_ plan: ReplicaRecurringPlanSummary) {
         guard isOccurrenceDue(plan), let token = plan.nextOccurrenceToken, let planDate = plan.nextDate else { return }
-        let executionRate = plan.foreignAmount.map { store.recurringExecutionRate($0, bookID: plan.bookID) }
+        let executionRate = plan.foreignAmount.map { store.recurringExecutionRate($0, bookID: plan.bookID, now: ReplicaPreviewClock.now) }
         let executionForeign = plan.foreignAmount?.usingRate(executionRate)
         guard let principal = LedgerRecurringTransfer.postingMinor(executionForeign?.originalMinor ?? plan.amountMinor,
                                                                    foreign: executionForeign) else {
@@ -1513,7 +1566,7 @@ struct ReplicaRecurringView: View {
         }
         state.pendingOccurrence = ReplicaRecurringPendingConfirmation(
             planID: plan.id,
-            token: token,
+            token: token, revision: plan.semanticRevision,
             amountMinor: plan.amountMinor,
             foreignAmount: plan.foreignAmount,
             accountName: planAccountName(plan),
@@ -1533,7 +1586,7 @@ struct ReplicaRecurringView: View {
         let confirmedAt = ReplicaPreviewClock.now
         guard let current = currentPlans.first(where: { $0.id == pending.planID }),
               isOccurrenceDue(current),
-              current.nextOccurrenceToken == pending.token,
+              current.nextOccurrenceToken == pending.token, current.semanticRevision == pending.revision,
               current.amountMinor == pending.amountMinor,
               current.foreignAmount == pending.foreignAmount,
               current.transfer == pending.transfer,
@@ -1545,13 +1598,13 @@ struct ReplicaRecurringView: View {
         guard dateOnly(confirmedAt, timeZoneIdentifier: pending.timeZoneIdentifier)
                 == dateOnly(pending.actualDate, timeZoneIdentifier: pending.timeZoneIdentifier) else {
             state.pendingOccurrence = nil
-            state.notice = interface["实际入账日期已变化，请重新确认。"]
+            state.notice = interface["执行日期已变化，请重新确认。"]
             return
         }
         state.pendingOccurrence = nil
         state.isConfirmingOccurrence = true
         Task { @MainActor in
-            let error = await onConfirmOccurrence(pending.planID, pending.token, confirmedAt, pending.executionRate)
+            let error = await onConfirmOccurrence(pending.planID, pending.token, pending.revision, confirmedAt, pending.executionRate)
             state.isConfirmingOccurrence = false
             state.notice = error.map { interface[$0] } ?? interface["本期周期账单已入账。"]
         }
@@ -1598,6 +1651,7 @@ private enum ReplicaRecurringCadence: Int, CaseIterable, Equatable {
     @Published var originatingBookID: UUID?
     @Published var bookID: UUID?
     @Published var name = ""
+    @Published var pendingResume: LedgerRecurringPlan?
     @Published var kind = LedgerRecurringEntryKind.expense
     @Published var amounts: [ReplicaRecurringAmountRole: Int64] = [:]
     @Published var currencyCode: String?

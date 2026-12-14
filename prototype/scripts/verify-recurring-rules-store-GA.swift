@@ -79,18 +79,18 @@ private enum GARuleStoreFailure: Error { case failed(String, passed: Int) }
         // the prior daily test matrix. Every GA action must leave it unchanged.
         var legacyDraft = draft(name: "GA保留旧每日计划", amount: 75, start: date(2026, 10, 31))
         legacyDraft.totalOccurrences = 2
-        try check(store.createRecurringPlan(legacyDraft, now: date(2026, 10, 1)) == nil, "legacy nil-field daily plan creates in schema14")
+        try check(store.createRecurringPlan(legacyDraft, now: date(2026, 10, 1)) == nil, "legacy nil-field daily plan creates in schema45")
         let legacyID = store.currentRecurringPlans[0].id
         let legacyToken = store.currentRecurringPlans[0].pendingOccurrenceID!
         try check(store.postRecurringOccurrence(planID: legacyID, capturedOccurrenceID: legacyToken,
             now: date(2026, 10, 31, 9)) == nil, "legacy fixture has one real owned historical row")
         try check(store.setRecurringPlanPaused(legacyID, paused: true, now: date(2026, 10, 31, 10)) == nil,
             "legacy pending daily sentinel can remain paused during GA work")
-        let baseline14 = try read(ledgerURL)
-        let legacyPlan = baseline14.recurringPlans!.first { $0.id == legacyID }!
-        let legacyEntry = baseline14.entries.first { $0.recurringPlanID == legacyID }!
-        try check(baseline14.schemaVersion == 14 && legacyPlan.rule == nil && legacyPlan.isUnlimited == nil &&
-            legacyPlan.remainingCount == 1, "old daily representation remains schema14 with nil extension fields")
+        let baseline45 = try read(ledgerURL)
+        let legacyPlan = baseline45.recurringPlans!.first { $0.id == legacyID }!
+        let legacyEntry = baseline45.entries.first { $0.recurringPlanID == legacyID }!
+        try check(baseline45.schemaVersion == 45 && legacyPlan.rule == nil && legacyPlan.isUnlimited == nil &&
+            legacyPlan.remainingCount == 1, "old daily representation remains schema45 with nil extension fields")
         func legacyUnchanged(_ url: URL, _ label: String) throws {
             let document = try read(url)
             try check(document.recurringPlans?.first { $0.id == legacyID } == legacyPlan &&
@@ -98,27 +98,27 @@ private enum GARuleStoreFailure: Error { case failed(String, passed: Int) }
                 document.entries.first { $0.id == ordinary.id } == ordinary, label)
         }
 
-        // Legacy-only edits keep14; an encoding-only equivalent upgrade gets15
+        // Legacy-only edits keep45; an encoding-only equivalent upgrade keeps45
         // without invalidating a semantically identical pending confirmation.
         let equivalentURL = root.appendingPathComponent("equivalent-upgrade.json")
-        try LedgerPersistence(fileURL: equivalentURL).save(baseline14)
+        try LedgerPersistence(fileURL: equivalentURL).save(baseline45)
         let equivalentStore = LedgerStore(fileURL: equivalentURL, preferences: preferences())
         var equivalentDraft = draft(name: "GA旧未执行编辑", amount: 90, start: date(2026, 12, 20))
-        try check(equivalentStore.createRecurringPlan(equivalentDraft, now: now) == nil, "new legacy daily plan still uses14")
+        try check(equivalentStore.createRecurringPlan(equivalentDraft, now: now) == nil, "new legacy daily plan still uses45")
         let equivalentID = equivalentStore.currentRecurringPlans.first { $0.id != legacyID }!.id
         equivalentDraft.id = equivalentID
         equivalentDraft.name = "GA旧名称已修改"
         try check(equivalentStore.updateRecurringPlan(equivalentDraft, now: now.addingTimeInterval(1)) == nil &&
-            (try read(equivalentURL)).schemaVersion == 14, "legacy finite name edit does not force15")
+            (try read(equivalentURL)).schemaVersion == 45, "legacy finite name edit retains v45")
         let equivalentToken = equivalentStore.currentRecurringPlans.first { $0.id == equivalentID }!.pendingOccurrenceID
         equivalentDraft.rule = .daily(everyDays: 1)
         equivalentDraft.isUnlimited = false
         try check(equivalentStore.updateRecurringPlan(equivalentDraft, now: now.addingTimeInterval(2)) == nil,
             "equivalent explicit daily/finite encoding upgrades safely")
         let equivalentDocument = try read(equivalentURL)
-        try check(equivalentDocument.schemaVersion == 15 &&
+        try check(equivalentDocument.schemaVersion == 45 &&
             equivalentDocument.recurringPlans!.first { $0.id == equivalentID }!.pendingOccurrenceID == equivalentToken,
-            "14-to15 representation-only update preserves pending token")
+            "v45 representation-only update preserves pending token")
         try legacyUnchanged(equivalentURL, "equivalent upgrade preserves old daily graph and ordinary history")
 
         var weekly = draft(name: "GA每周虚构", amount: 100, start: date(2026, 12, 14, 11))
@@ -128,12 +128,12 @@ private enum GARuleStoreFailure: Error { case failed(String, passed: Int) }
         let weeklyID = store.currentRecurringPlans.first { $0.id != legacyID }!.id
         let createdWeekly = store.currentRecurringPlans.first { $0.id == weeklyID }!
         let createdDocument = try read(ledgerURL)
-        try check(createdDocument.schemaVersion == 15 && createdWeekly.nextDueAt == date(2026, 12, 15),
-            "weekly Tuesday/Friday next date is persisted under schema15")
-        try check(createdDocument.entries == baseline14.entries && store.balanceMinor(for: cash.id) == 99_870,
+        try check(createdDocument.schemaVersion == 45 && createdWeekly.nextDueAt == date(2026, 12, 15),
+            "weekly Tuesday/Friday next date is persisted under schema45")
+        try check(createdDocument.entries == baseline45.entries && store.balanceMinor(for: cash.id) == 99_870,
             "future weekly create makes no transaction or balance change")
-        try check(try manager.contentsOfDirectory(atPath: root.path).contains { $0.hasPrefix("ledger.before-recurring-rules-") },
-            "14-to15 Store transition creates a before-recurring-rules protection copy")
+        try check(try manager.contentsOfDirectory(atPath: root.path).contains { $0.hasPrefix("ledger.before-recurring-v45-") },
+            "v45 Store transition creates a before-recurring-v45 protection copy")
         try legacyUnchanged(ledgerURL, "weekly creation preserves legacy graph and owned history")
 
         // Exercise persistence guards with valid surrounding graphs, rather than
@@ -150,9 +150,9 @@ private enum GARuleStoreFailure: Error { case failed(String, passed: Int) }
         }
         var invalid = createdDocument
         invalid.schemaVersion = 14
-        try rejectedSave(previous: baseline14, candidate: invalid, action: .create(weeklyID), label: "new fields cannot be written under14")
-        invalid = createdDocument; invalid.schemaVersion = 16
-        try rejectedSave(previous: baseline14, candidate: invalid, action: .create(weeklyID), label: "create cannot make an unrelated schema jump")
+        try rejectedSave(previous: baseline45, candidate: invalid, action: .create(weeklyID), label: "new fields cannot be written under14")
+        invalid = createdDocument; invalid.schemaVersion = 46
+        try rejectedSave(previous: baseline45, candidate: invalid, action: .create(weeklyID), label: "create cannot make an unrelated schema jump")
         invalid = createdDocument
         invalid.recurringPlans![invalid.recurringPlans!.firstIndex { $0.id == weeklyID }!].pendingOccurrenceID = UUID()
         try rejectedSave(previous: createdDocument, candidate: invalid, action: .update(weeklyID), label: "semantic no-op cannot rotate pending token")
@@ -172,7 +172,7 @@ private enum GARuleStoreFailure: Error { case failed(String, passed: Int) }
         try rejectedSave(previous: createdDocument, candidate: invalid, action: .update(weeklyID), label: "update cannot secretly perform pause action")
 
         try check(store.setRecurringPlanPaused(weeklyID, paused: true, now: now.addingTimeInterval(3)) == nil,
-            "schema15 weekly plan pauses")
+            "schema45 weekly plan pauses")
         let paused = store.currentRecurringPlans.first { $0.id == weeklyID }!
         let staleToken = paused.pendingOccurrenceID!
         weekly.id = weeklyID
@@ -191,18 +191,18 @@ private enum GARuleStoreFailure: Error { case failed(String, passed: Int) }
         try check(monthly.id == paused.id && monthly.bookID == paused.bookID && monthly.createdAt == paused.createdAt && monthly.isPaused,
             "full edit preserves identity/book/creation/pause state")
         try check(monthly.accountID == bank.id && monthly.categoryID == otherCategory.id && monthly.note == weekly.note &&
-            monthly.amountMinor == 200 && monthly.pendingOccurrenceID != staleToken && monthly.nextDueAt == date(2026, 12, 15),
+            monthly.amountMinor == 200 && monthly.pendingOccurrenceID == staleToken && monthly.semanticRevision == paused.semanticRevision + 1 && monthly.nextDueAt == date(2026, 12, 15),
             "full edit publishes new fields/derived due and rotates confirmation token")
-        try check(try read(ledgerURL).schemaVersion == 15, "editing15 never downgrades schema")
+        try check(try read(ledgerURL).schemaVersion == 45, "editing v45 never downgrades schema")
         try check(store.setRecurringPlanPaused(weeklyID, paused: false, now: now.addingTimeInterval(5)) == nil,
-            "monthly plan resumes without downgrading15")
+            "monthly plan resumes without downgrading v45")
         let beforeStale = (try Data(contentsOf: ledgerURL), try state(store))
         try check(store.postRecurringOccurrence(planID: weeklyID, capturedOccurrenceID: staleToken,
             now: date(2026, 12, 15, 9)) != nil, "stale pre-edit token cannot post into changed account/category")
         try check(try Data(contentsOf: ledgerURL) == beforeStale.0 && state(store) == beforeStale.1,
             "stale confirmation rejection keeps disk and published state exact")
         let token = store.currentRecurringPlans.first { $0.id == weeklyID }!.pendingOccurrenceID!
-        try check(store.postRecurringOccurrence(planID: weeklyID, capturedOccurrenceID: token,
+        try check(store.postRecurringOccurrence(planID: weeklyID, capturedOccurrenceID: token, capturedRevision: monthly.semanticRevision,
             now: date(2026, 12, 15, 9).addingTimeInterval(0.625)) == nil, "monthly occurrence posts through real Store persistence")
         let posted = store.entries.first { $0.recurringPlanID == weeklyID }!
         let afterMonthlyPost = store.currentRecurringPlans.first { $0.id == weeklyID }!
@@ -211,7 +211,7 @@ private enum GARuleStoreFailure: Error { case failed(String, passed: Int) }
         try check(afterMonthlyPost.nextDueAt == date(2026, 12, 31) && afterMonthlyPost.remainingLimit == 3 && store.balanceMinor(for: bank.id) == 49_800,
             "monthly last-day member advances toDec31 and affects only edited account")
         let beforeDuplicate = (try Data(contentsOf: ledgerURL), try state(store))
-        try check(store.postRecurringOccurrence(planID: weeklyID, capturedOccurrenceID: token,
+        try check(store.postRecurringOccurrence(planID: weeklyID, capturedOccurrenceID: token, capturedRevision: monthly.semanticRevision,
             now: date(2026, 12, 15, 10)) != nil, "duplicate completed token reports a no-op")
         try check(try Data(contentsOf: ledgerURL) == beforeDuplicate.0 && state(store) == beforeDuplicate.1,
             "duplicate token creates no repeated row or state change")
@@ -235,13 +235,13 @@ private enum GARuleStoreFailure: Error { case failed(String, passed: Int) }
         try check(store.updateRecurringPlan(unlimited, now: now.addingTimeInterval(6)) == nil, "unexecuted unlimited daily plan can become weekly")
         let unlimitedReady = store.currentRecurringPlans.first { $0.id == unlimitedID }!
         try check(unlimitedReady.totalOccurrences == 0 && unlimitedReady.remainingLimit == nil &&
-            unlimitedReady.pendingOccurrenceID != unlimitedOldToken, "unlimited representation and rule-edit token are persisted")
-        try check(store.postRecurringOccurrence(planID: unlimitedID, capturedOccurrenceID: unlimitedReady.pendingOccurrenceID!,
+            unlimitedReady.pendingOccurrenceID == unlimitedOldToken && unlimitedReady.semanticRevision == 1, "unlimited representation and rule-edit token are persisted")
+        try check(store.postRecurringOccurrence(planID: unlimitedID, capturedOccurrenceID: unlimitedReady.pendingOccurrenceID!, capturedRevision: unlimitedReady.semanticRevision,
             now: date(2026, 12, 14, 8)) == nil, "unlimited weekly first occurrence posts")
         let lastUnlimited = store.currentRecurringPlans.first { $0.id == unlimitedID }!
         try check(lastUnlimited.nextDueAt == date(2026, 12, 16) && lastUnlimited.remainingLimit == nil,
             "unlimited weekly skips Tuesday without inventing remaining count")
-        try check(store.postRecurringOccurrence(planID: unlimitedID, capturedOccurrenceID: lastUnlimited.pendingOccurrenceID!,
+        try check(store.postRecurringOccurrence(planID: unlimitedID, capturedOccurrenceID: lastUnlimited.pendingOccurrenceID!, capturedRevision: lastUnlimited.semanticRevision,
             now: date(2026, 12, 16, 8)) == nil, "unlimited weekly end-date occurrence posts")
         let ended = store.currentRecurringPlans.first { $0.id == unlimitedID }!
         try check(ended.isFinished && ended.nextDueAt == nil && ended.pendingOccurrenceID == nil && ended.remainingLimit == nil &&
@@ -274,7 +274,7 @@ private enum GARuleStoreFailure: Error { case failed(String, passed: Int) }
         store = LedgerStore(fileURL: ledgerURL, preferences: prefs)
         try check(try encode(store.currentRecurringPlans.sorted { $0.id.uuidString < $1.id.uuidString }) ==
             encode(beforeReload.recurringPlans!.sorted { $0.id.uuidString < $1.id.uuidString }), "fresh Store reload preserves all rule kinds, limits, IDs and history")
-        try check(try read(ledgerURL).schemaVersion == 15, "reload preserves schema15")
+        try check(try read(ledgerURL).schemaVersion == 45, "reload preserves schema45")
         try legacyUnchanged(ledgerURL, "final reload retains legacy daily graph and owned history exact")
         print("PASS: \(checks) isolated GA recurring-rule Store and transition checks")
     }

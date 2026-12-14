@@ -129,10 +129,10 @@ private struct LedgerRecurringSheet: View {
                 categoryID: plan.categoryID, note: plan.note,
                 startDate: plan.startAt, totalCount: plan.totalOccurrences,
                 remainingCount: plan.remainingCount, nextDate: plan.nextDueAt,
-                nextOccurrenceToken: plan.pendingOccurrenceID,
+                nextOccurrenceToken: plan.pendingOccurrenceID, semanticRevision: plan.semanticRevision,
                 timeZoneIdentifier: plan.timeZoneIdentifier, isPaused: plan.isPaused,
                 rule: plan.effectiveRule, isUnlimited: plan.isUnlimited == true,
-                endDate: plan.endDate, completedCount: plan.completedCount,
+                endDate: plan.endDate, consumedCount: plan.consumedCount,
                 isReimbursable: plan.isReimbursable,
                 excludeFromIncomeExpense: plan.excludeFromIncomeExpense,
                 excludeFromBudget: plan.excludeFromBudget, tagIDs: plan.tagIDs,
@@ -181,11 +181,17 @@ private struct LedgerRecurringSheet: View {
                 return store.updateRecurringPlan(value, now: ReplicaPreviewClock.now, originatingBookID: draft.originatingBookID)
             },
             onPause: { store.setRecurringPlanPaused($0, paused: true, now: ReplicaPreviewClock.now) },
-            onResume: { store.setRecurringPlanPaused($0, paused: false, now: ReplicaPreviewClock.now) },
+            onResume: { id, mode in
+                let error = store.setRecurringPlanPaused(id, paused: false, now: ReplicaPreviewClock.now, mode: mode)
+                if error == nil, mode == .catchUp {
+                    Task { await store.runForegroundRecurringPlans(now: ReplicaPreviewClock.now) { NSApp.isActive } }
+                }
+                return error
+            },
             onDelete: { store.deleteRecurringPlan($0) },
-            onConfirmOccurrence: { planID, token, confirmedAt, confirmedRate in
+            onConfirmOccurrence: { planID, token, revision, confirmedAt, confirmedRate in
                 await MainActor.run {
-                    store.postRecurringOccurrence(planID: planID, capturedOccurrenceID: token, now: confirmedAt, confirmedRate: confirmedRate)
+                    store.postRecurringOccurrence(planID: planID, capturedOccurrenceID: token, capturedRevision: revision, now: confirmedAt, confirmedRate: confirmedRate)
                 }
             },
             embedded: embedded
@@ -996,7 +1002,7 @@ struct LedgerView: View {
     private func dailyReminderBanner(minute: Int) -> some View {
         TimelineView(.everyMinute) { context in
             let skipAfterEntry = settingsRecordPreferences.values.skipsDailyReminderAfterEntry == true
-            let dates = skipAfterEntry ? store.entries.filter { [.expense, .income, .transfer].contains($0.kind) }.map(\.date) : []
+            let dates = skipAfterEntry ? store.entries.filter { [.expense, .income, .transfer].contains($0.kind) }.map(\.accountingDate) : []
             if store.activeBookID != nil,
                LedgerForegroundReminder.isDue(minute: minute,
                     dismissedDay: settingsRecordPreferences.values.dailyReminderDismissedDay,
@@ -1695,7 +1701,7 @@ struct LedgerView: View {
         let size = ByteCountFormatter.string(fromByteCount: Int64(preview.attachmentBytes), countStyle: .file)
         let groups = interface[preview.includesGroupOrder ? "保留自定义分组顺序" : "使用默认分组顺序"]
         return interface["附件"] + " \(preview.attachmentCount) (\(size)) · " + groups + "\n"
-            + interface["已保存的应用偏好随副本恢复。周期自动入账需在副本中重新开启。"]
+            + interface["已保存的应用偏好随副本恢复。恢复副本不启用周期自动补记。"]
     }
 
     private var preferenceSaveFailureHint: String {
@@ -1825,7 +1831,20 @@ struct LedgerView: View {
                 selectedContent
             }
         } else {
-            selectedContent
+            selectedContent.safeAreaInset(edge: .top, spacing: 0) {
+                if viewState.selection == .overview, let message = store.recurringExecutionMessage {
+                    HStack {
+                        Label(message, systemImage: "calendar.badge.exclamationmark").foregroundStyle(.orange)
+                        Spacer()
+                        Button("查看周期计划") { viewState.auxiliarySheet = .recurring }
+                        if store.recurringLimitReached {
+                            Button("继续补记") {
+                                Task { await store.runForegroundRecurringPlans(now: ReplicaPreviewClock.now, continuing: true) { NSApp.isActive } }
+                            }
+                        }
+                    }.padding(.horizontal, 20).padding(.vertical, 8).background(.bar)
+                }
+            }
         }
     }
 
@@ -2416,7 +2435,7 @@ struct OverviewEntryDetail: View {
                             detailRow("账本", store.activeBook?.name ?? "账本", last: true, action: entry.isReimbursementAdjustment || entry.isReimbursementReceipt || isPlanManagedEntry ? nil : { state.field = .books(entry) })
                         }.padding(.bottom, foreignExpenseAppearance ? 0.5 : ordinaryIncome || entry.relatedLoanAccountID != nil ? 1 : 0).background(detailCardBackground, in: RoundedRectangle(cornerRadius: 22))
                         VStack(spacing: 0) {
-                            detailRow("时间", recordPreferences.values.preciseTime ? entry.date.formatted(.dateTime.year().month(.wide).day()) + " " + LedgerClockDisplay.clock(entry.date, uses24Hours: recordPreferences.values.uses24HourTime ?? true) : entry.date.formatted(.dateTime.year().month(.wide).day()), action: allowsEditing || allowsReceiptFieldEditing ? { state.pendingDate = entry.date; state.fieldError = nil; state.field = .date(inlineDraft(entry)) } : nil)
+                            detailRow("时间", recordPreferences.values.preciseTime ? entry.accountingDate.formatted(.dateTime.year().month(.wide).day()) + " " + LedgerClockDisplay.clock(entry.accountingDate, uses24Hours: recordPreferences.values.uses24HourTime ?? true) : entry.accountingDate.formatted(.dateTime.year().month(.wide).day()), action: allowsEditing || allowsReceiptFieldEditing ? { state.pendingDate = entry.accountingDate; state.fieldError = nil; state.field = .date(inlineDraft(entry)) } : nil)
                             amountRow(entry, action: allowsEditing || allowsReceiptFieldEditing ? { openAmount(entry) } : nil)
                             if entry.isReimbursementReceipt {
                                 detailRow("沿用原凭证规则", entry.reimbursementAllocationSnapshot?.policy.ruleDescription ?? "历史顺序分配")
@@ -3737,9 +3756,9 @@ private struct ReimbursementManagementView: View {
         return store.overviewEntries.filter { entry in
             LedgerReimbursementDisplayOptions.matchesManagementRow(entry, completed: state.completed,
                 query: state.query, remaining: { store.remainingReimbursementMinor(for: entry.id) })
-        }.sorted { $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date > $1.date }
+        }.sorted { $0.accountingDate == $1.accountingDate ? $0.id.uuidString < $1.id.uuidString : $0.accountingDate > $1.accountingDate }
     }
-    private var months: [Date] { Array(Set(rows.map { Calendar.current.dateInterval(of: .month, for: $0.date)!.start })).sorted(by: >) }
+    private var months: [Date] { Array(Set(rows.map { Calendar.current.dateInterval(of: .month, for: $0.accountingDate)!.start })).sorted(by: >) }
     private var writableRows: [LedgerEntry] { rows.filter(canSelect) }
     private var selectedRows: [LedgerEntry] { writableRows.filter { state.selected.contains($0.id) } }
     private var selectedAmount: Int64 { selectedRows.reduce(0) { addAmount($0, amount($1)) } }
@@ -3776,7 +3795,7 @@ private struct ReimbursementManagementView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(months, id: \.self) { month in
-                            let items = rows.filter { Calendar.current.isDate($0.date, equalTo: month, toGranularity: .month) }
+                            let items = rows.filter { Calendar.current.isDate($0.accountingDate, equalTo: month, toGranularity: .month) }
                             HStack(spacing: 8) {
                                 let eligible = items.filter(canSelect)
                                 checkButton(selected: state.selectedMonths.contains(month), label: interface["选择"] + monthText(month)) {
@@ -3852,7 +3871,7 @@ private struct ReimbursementManagementView: View {
                         Text(moneyDisplay.amount(entry.amountMinor)).font(.system(size: 34, weight: .semibold))
                         Text(entry.category)
                         Text(bookName(for: entry) + " · " + accountName(for: entry))
-                        Text(dateText(entry.date))
+                        Text(dateText(entry.accountingDate))
                         if !entry.note.isEmpty { Text(entry.note) }
                         if let book = store.books.first(where: { $0.id == entry.bookID }), !book.isArchived,
                            !state.completed, !entry.isRecurringOwned, !entry.isInstallmentOwned {
@@ -3919,7 +3938,7 @@ private struct ReimbursementManagementView: View {
             }.disabled(!canSelect(entry)).offset(y: -8)
             Button { state.detailIdentity = entry.claimListIdentity } label: {
                 HStack(spacing: 5) {
-                    VStack(alignment: .leading, spacing: 3) { Text((entry.isSplitGroupMember ? "组合付款 · " : "") + entry.category).font(.system(size: 13, weight: .semibold));Text(shortDate(entry.date) + (entry.note.isEmpty ? "" : " · " + entry.note)).font(.system(size: 10.5)).foregroundStyle(secondary).lineLimit(1) }
+                    VStack(alignment: .leading, spacing: 3) { Text((entry.isSplitGroupMember ? "组合付款 · " : "") + entry.category).font(.system(size: 13, weight: .semibold));Text(shortDate(entry.accountingDate) + (entry.note.isEmpty ? "" : " · " + entry.note)).font(.system(size: 10.5)).foregroundStyle(secondary).lineLimit(1) }
                     Spacer(minLength: 4)
                     VStack(alignment: .trailing, spacing: 3) { Text(moneyDisplay.amount(amount(entry))).font(.system(size: 14));Text(state.scopedBookIDs == nil ? accountName(for: entry) : bookName(for: entry) + " · " + accountName(for: entry)).font(.system(size: 10.5)).foregroundStyle(secondary).lineLimit(1) }
                 }
@@ -3933,14 +3952,14 @@ private struct ReimbursementManagementView: View {
         let removes = month.map { state.selectedMonths.contains($0) } ?? ids.allSatisfy { state.selected.contains($0) }
         if removes { state.selected.subtract(ids) } else { state.selected.formUnion(ids) }
         if let month { if removes { state.selectedMonths.remove(month) } else { state.selectedMonths.insert(month) } }
-        else { for entry in rows where ids.contains(entry.id) { if let month = Calendar.current.dateInterval(of: .month, for: entry.date)?.start { state.selectedMonths.remove(month) } } }
+        else { for entry in rows where ids.contains(entry.id) { if let month = Calendar.current.dateInterval(of: .month, for: entry.accountingDate)?.start { state.selectedMonths.remove(month) } } }
         state.allSelected = false;state.customAmount = nil
     }
     private func toggleAll() {
         state.allSelected.toggle()
         state.selected = state.allSelected ? Set(writableRows.map(\.id)) : []
         state.selectedMonths = state.allSelected
-            ? Set(writableRows.compactMap { Calendar.current.dateInterval(of: .month, for: $0.date)?.start }) : []
+            ? Set(writableRows.compactMap { Calendar.current.dateInterval(of: .month, for: $0.accountingDate)?.start }) : []
         state.customAmount = nil
     }
     private func finish() { if let close { close() } else { dismiss() } }
@@ -4276,8 +4295,8 @@ private struct EntryListView: View {
 
     private var dayGroups: [EntryDayGroup] {
         let calendar = Calendar.current
-        return Dictionary(grouping: filteredEntries) { calendar.startOfDay(for: $0.date) }
-            .map { EntryDayGroup(date: $0.key, entries: $0.value.sorted { $0.date > $1.date }) }
+        return Dictionary(grouping: filteredEntries) { calendar.startOfDay(for: $0.accountingDate) }
+            .map { EntryDayGroup(date: $0.key, entries: $0.value.sorted { $0.accountingDate > $1.accountingDate }) }
             .sorted { $0.date > $1.date }
     }
 
@@ -4825,7 +4844,7 @@ private struct EntryRow: View {
                         .background(tint.opacity(0.10), in: Capsule())
                 }
                 HStack(spacing: 6) {
-                    Text(LedgerClockDisplay.clock(entry.date, uses24Hours: clockPreferences.uses24Hours))
+                    Text(LedgerClockDisplay.clock(entry.accountingDate, uses24Hours: clockPreferences.uses24Hours))
                     if !entry.note.isEmpty { Text("· \(entry.note)").lineLimit(1) }
                     if entry.kind == .expense || entry.kind == .income || entry.kind == .refund || entry.kind == .balanceAdjustment {
                         Text("· \(entry.kind == .expense ? expenseAccountLabel : store.accountName(entry.accountID))").lineLimit(1)

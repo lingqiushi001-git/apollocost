@@ -164,7 +164,11 @@ private struct LedgerRootView: View {
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
             }
         }
-        .onChange(of: scenePhase) { _, _ in runRecurringIfActive() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { controller.store.endRecurringForegroundSession() }
+            if phase == .active { runRecurringIfActive() }
+        }
+        .onChange(of: controller.store.automaticallyExecutingRecurringBooks) { _, _ in runRecurringIfActive() }
         .onChange(of: controller.store.activeBookID) { _, _ in runRecurringIfActive() }
         .onChange(of: assetsEnabled) { _, enabled in
             if !enabled, selection == .asset { selection = .book }
@@ -173,7 +177,7 @@ private struct LedgerRootView: View {
 
     private func runRecurringIfActive() {
         guard scenePhase == .active, !controller.isViewingRestoredCopy else { return }
-        controller.store.runDueRecurringPlans(now: Date())
+        controller.scanRecurring { UIApplication.shared.applicationState == .active }
     }
 
     private var canPresentDraft: Bool {
@@ -364,7 +368,7 @@ private struct RestoredLedgerPreview: View {
         let selectedBookID = bookID ?? controller.store.activeBookID
         let books = document.books
         let accounts = document.accounts.filter { $0.bookID == selectedBookID }
-        let entries = document.entries.filter { $0.bookID == selectedBookID }.sorted { $0.date > $1.date }
+        let entries = document.entries.filter { $0.bookID == selectedBookID }.sorted { $0.accountingDate > $1.accountingDate }
         LedgerForm {
             if !books.isEmpty {
                 Picker("账本", selection: Binding(get: { selectedBookID }, set: { bookID = $0 })) {
@@ -385,7 +389,7 @@ private struct RestoredLedgerPreview: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(entry.category.isEmpty ? entry.kind.title : entry.category)
                             if !entry.note.isEmpty { Text(entry.note) }
-                            Text(entry.date.formatted(date: .abbreviated, time: .shortened))
+                            Text(entry.accountingDate.formatted(date: .abbreviated, time: .shortened))
                                 .font(.caption).foregroundStyle(theme.muted)
                         }
                     }
