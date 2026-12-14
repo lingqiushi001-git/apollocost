@@ -104,6 +104,7 @@ let package = Package(
                 "LedgerRefundConversion.swift",
                 "LedgerReimbursementAllocation.swift",
                 "LedgerSplitGroup.swift",
+                "LedgerSplitGroupSyncMerge.swift",
                 "LedgerReimbursementDisplay.swift",
                 "LedgerScreenshotRecognition.swift",
                 "LedgerScreenshotSession.swift",
