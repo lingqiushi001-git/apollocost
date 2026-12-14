@@ -685,8 +685,8 @@ public enum LedgerRecurringDomain {
         }
     }
 
-    private static func following(_ plan: LedgerRecurringPlan, after due: Date, consumed: Int,
-                                  calendar: Calendar) throws -> Date? {
+    static func following(_ plan: LedgerRecurringPlan, after due: Date, consumed: Int,
+                          calendar: Calendar) throws -> Date? {
         if let limit = plan.executionLimit, consumed >= limit { return nil }
         return try nextScheduledDate(after: due, startAt: plan.startAt, rule: plan.effectiveRule,
                                      endDate: plan.endDate, calendar: calendar)
@@ -955,8 +955,8 @@ public enum LedgerRecurringDomain {
         }
     }
 
-    private static func firstScheduledDate(rule: LedgerRecurringRule, startAt: Date,
-                                           endDate: Date?, calendar: Calendar) throws -> Date? {
+    static func firstScheduledDate(rule: LedgerRecurringRule, startAt: Date,
+                                   endDate: Date?, calendar: Calendar) throws -> Date? {
         try searchScheduledDate(onOrAfter: calendar.startOfDay(for: startAt),
                                 startAt: startAt, rule: rule, endDate: endDate,
                                 calendar: calendar)

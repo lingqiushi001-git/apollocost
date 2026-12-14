@@ -100,6 +100,7 @@ let package = Package(
                 "LedgerRecordDateStyle.swift",
                 "LedgerRecurring.swift",
                 "LedgerRecurringLedger.swift",
+                "LedgerRecurringSyncMerge.swift",
                 "LedgerRefundConversion.swift",
                 "LedgerReimbursementAllocation.swift",
                 "LedgerSplitGroup.swift",
