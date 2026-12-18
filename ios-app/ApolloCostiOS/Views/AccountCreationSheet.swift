@@ -5,7 +5,6 @@ struct AccountCreationSheet: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
-    @AppStorage(AssetPreferences.ownerKey) private var ownerEnabled = false
     @State private var openingBookID: UUID?
     @State private var step = Step.type
     @State private var type: LedgerAccountType?
@@ -27,7 +26,7 @@ struct AccountCreationSheet: View {
                 case .details:
                     if let type, let openingBookID {
                         AccountFields(type: type, bank: bank, openingBookID: openingBookID,
-                                      allowsOwnerChoice: AssetPreferences.ownerOptions(store: controller.store, enabled: ownerEnabled).isEffective,
+                                      allowsOwnerChoice: AssetPreferences.ownerOptions(store: controller.store, enabled: controller.store.recordPreferencesSnapshot.assetOwnerBookEnabled ?? false).isEffective,
                                       saved: { dismiss() })
                     }
                 }

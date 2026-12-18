@@ -130,7 +130,7 @@ struct PersonalizationSettingsView: View {
                 RecordTimeSettingsControls(settings: settings)
                 Picker(label("分类选择样式", "Category selection"), selection: Binding(
                     get: { LedgerIOSQuickRecordPolicy.usesInlineCategories(values: settings.values) },
-                    set: { value in settings.save { $0.iosInlineCategories = value; $0.inlineCategories = value } }
+                    set: { value in settings.save { $0.iosInlineCategories = value } }
                 )) {
                     Text(label("原地展开", "Inline")).tag(true)
                     Text(label("弹窗样式", "Sheet")).tag(false)
@@ -162,14 +162,6 @@ struct PersonalizationSettingsView: View {
             }
             Section(label("导航与选项条", "Navigation and options")) {
                 NavigationLink(label("自定义底部导航栏", "Customize bottom dock")) { IOSDockCustomizationView() }
-                Toggle(label("在导航中显示存钱", "Show savings in navigation"),
-                       isOn: settings.binding(\.savingsEnabled, default: false))
-                Picker(label("记账按钮样式", "Record button placement"),
-                       selection: settings.binding(\.recordEntryInNavigation, default: false)) {
-                    Text(label("浮动按钮", "Floating button")).tag(false)
-                    Text(label("放置侧栏", "In navigation")).tag(true)
-                }
-                NavigationLink(label("底部导航排序", "Reorder bottom navigation")) { MainNavigationOrderEditor() }
                 Picker(label("记账选项条", "Record options bar"), selection: settings.binding(\.recordOptionsStyle, default: 1)) {
                     Text(label("标准样式", "Standard")).tag(1)
                     Text(label("简洁样式", "Compact")).tag(0)
@@ -232,11 +224,10 @@ struct IOSDockCustomizationView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
-    @AppStorage(AssetPreferences.enabledKey) private var legacyAssetsEnabled = true
     @State private var error: String?
 
     private var settings: LedgerSettingsAccess { .init(store: controller.store, error: $error) }
-    private var assetsEnabled: Bool { settings.values.assetsEnabled ?? legacyAssetsEnabled }
+    private var assetsEnabled: Bool { settings.values.assetsEnabled ?? true }
 
     var body: some View {
         let config = LedgerIOSDockConfiguration.resolve(values: settings.values, assetsEnabled: assetsEnabled)
@@ -281,8 +272,6 @@ struct IOSDockCustomizationView: View {
                         $0.iosDockOrder = nil
                         $0.iosDockVisibleItems = nil
                         $0.iosDockAssistantPlacement = nil
-                        $0.savingsEnabled = false
-                        $0.recordEntryInNavigation = false
                     }
                 }
                 .listRowBackground(theme.card)
@@ -414,75 +403,6 @@ struct IOSDockCustomizationView: View {
     }
 }
 
-private struct MainNavigationOrderEditor: View {
-    @EnvironmentObject private var controller: AppLedgerController
-    @Environment(\.ledgerTheme) private var theme
-    @Environment(\.locale) private var locale
-    @State private var error: String?
-
-    var body: some View {
-        let settings = LedgerSettingsAccess(store: controller.store, error: $error)
-        let order = LedgerMainNavigationOrder.normalized(settings.values.mainNavigationOrder)
-        List {
-            Section {
-                ForEach(order) { role in
-                    Label(roleTitle(role), systemImage: symbol(role)).listRowBackground(theme.card)
-                }
-                .onMove { indices, destination in
-                    var proposed = order
-                    proposed.move(fromOffsets: indices, toOffset: destination)
-                    commit(settings, expected: order, proposed: proposed)
-                }
-            } footer: {
-                Text(ledgerLocalized(locale,
-                    "已开启的角色按此顺序排列。前三个显示在底栏，其余可从「更多」打开。",
-                    "Enabled roles follow this order. The first three appear in the dock. Open More for the rest."))
-            }
-            Section {
-                Button(ledgerLocalized(locale, "恢复默认顺序", "Reset order")) {
-                    commit(settings, expected: order, proposed: LedgerMainNavigationOrder.localCompatibilityOrder)
-                }.listRowBackground(theme.card)
-            }
-        }
-        .environment(\.editMode, .constant(.active))
-        .scrollContentBackground(.hidden)
-        .background(theme.background)
-        .navigationTitle(ledgerLocalized(locale, "底部导航排序", "Reorder bottom navigation"))
-        .navigationBarTitleDisplayMode(.inline)
-        .ledgerSettingsError($error)
-    }
-
-    private func commit(_ settings: LedgerSettingsAccess, expected: [LedgerMainNavigationRole], proposed: [LedgerMainNavigationRole]) {
-        let result = LedgerMainNavigationOrder.commit(expected: expected, proposed: proposed, sameScope: true,
-            readCurrent: { settings.values.mainNavigationOrder }, write: { ids in
-                settings.save { $0.mainNavigationOrder = ids }
-            })
-        if let message = result.errorMessage, error == nil { error = message }
-    }
-
-    private func roleTitle(_ role: LedgerMainNavigationRole) -> String {
-        let english: String
-        switch role {
-        case .book: english = "Ledger"
-        case .trend: english = "Statistics"
-        case .asset: english = "Assets"
-        case .saving: english = "Savings"
-        case .add: english = "Record"
-        }
-        return ledgerLocalized(locale, role.title, english)
-    }
-
-    private func symbol(_ role: LedgerMainNavigationRole) -> String {
-        switch role {
-        case .book: "book.closed"
-        case .trend: "chart.bar.xaxis"
-        case .asset: "wallet.bifold"
-        case .saving: "yensign.circle"
-        case .add: "plus.circle"
-        }
-    }
-}
-
 private struct RecordOptionOrderEditor: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
@@ -547,11 +467,6 @@ func ledgerRecordAccountChoices(store: LedgerStore, bookID: UUID?, selectedID: U
 struct AssetSettingsView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.locale) private var locale
-    @AppStorage(AssetPreferences.enabledKey) private var legacyEnabled = true
-    @AppStorage(AssetPreferences.cutoffKey) private var legacyCutoff = true
-    @AppStorage(AssetPreferences.ownerKey) private var legacyOwner = false
-    @AppStorage(AssetPreferences.borrowedKey) private var legacyBorrowed = true
-    @AppStorage(AssetPreferences.lentKey) private var legacyLent = true
     @State private var error: String?
 
     private var settings: LedgerSettingsAccess { .init(store: controller.store, error: $error) }
@@ -559,7 +474,7 @@ struct AssetSettingsView: View {
     var body: some View {
         LedgerForm {
             Section {
-                Toggle(label("开启资产", "Enable assets"), isOn: mirrored(\.assetsEnabled, fallback: legacyEnabled))
+                Toggle(label("开启资产", "Enable assets"), isOn: settings.binding(\.assetsEnabled, default: true))
                 Toggle(label("漏选账户提醒", "Remind me to choose an account"), isOn: settings.binding(\.remindsAccount))
             }
             Section(label("记账账户", "Recording accounts")) {
@@ -575,7 +490,7 @@ struct AssetSettingsView: View {
             }
             Section(label("资产与账单显示", "Assets and transactions")) {
                 Toggle(label("金额仅统计至今日", "Only count transactions through today"),
-                       isOn: mirrored(\.assetsOnlyThroughToday, fallback: legacyCutoff))
+                       isOn: settings.binding(\.assetsOnlyThroughToday, default: true))
                 Toggle(label("显示隐藏账户及账单", "Show hidden accounts and transactions"), isOn: Binding(
                     get: { controller.store.showsHiddenAccountsAndBills },
                     set: { value in
@@ -588,14 +503,13 @@ struct AssetSettingsView: View {
                 Toggle(label("显示本期信用卡账单", "Show current credit card bill"),
                        isOn: settings.binding(\.showsCurrentCreditBill, default: true))
                 Toggle(label("显示借款入口", "Show borrowing shortcuts"),
-                       isOn: mirrored(\.showsBorrowShortcuts, fallback: legacyBorrowed || legacyLent))
+                       isOn: settings.binding(\.showsBorrowShortcuts, default: true))
                 Toggle(label("允许账户选择归属账本", "Allow account ownership by ledger"),
-                       isOn: mirrored(\.assetOwnerBookEnabled, fallback: legacyOwner))
+                       isOn: settings.binding(\.assetOwnerBookEnabled, default: false))
             }
         }
         .navigationTitle(label("资产设置", "Asset settings"))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { Self.syncLegacyDefaults(settings.values) }
         .ledgerSettingsError($error)
     }
 
@@ -624,28 +538,6 @@ struct AssetSettingsView: View {
             ForEach(accounts) { account in
                 Text(account.name + " · " + account.currencyCode).tag(Optional(account.id))
             }
-        }
-    }
-
-    private func mirrored(_ key: WritableKeyPath<LedgerLocalPreferenceSnapshot.RecordValues, Bool?>, fallback: Bool) -> Binding<Bool> {
-        Binding(get: { settings.values[keyPath: key] ?? fallback }, set: { value in
-            if settings.save({ $0[keyPath: key] = value }) { Self.syncLegacyDefaults(settings.values) }
-        })
-    }
-
-    /// Existing asset screens read these AppStorage values. The ledger snapshot
-    /// carries the same choices across backup and restore.
-    static func syncLegacyDefaults(_ values: LedgerLocalPreferenceSnapshot.RecordValues) {
-        let defaults = UserDefaults.standard
-        let mirrors = [
-            (AssetPreferences.enabledKey, values.assetsEnabled),
-            (AssetPreferences.cutoffKey, values.assetsOnlyThroughToday),
-            (AssetPreferences.ownerKey, values.assetOwnerBookEnabled),
-            (AssetPreferences.borrowedKey, values.showsBorrowShortcuts.map { $0 && (values.showBorrowedInAssets ?? true) } ?? values.showBorrowedInAssets),
-            (AssetPreferences.lentKey, values.showsBorrowShortcuts.map { $0 && (values.showLentInAssets ?? true) } ?? values.showLentInAssets),
-        ]
-        for (key, value) in mirrors {
-            if let value, defaults.object(forKey: key) as? Bool != value { defaults.set(value, forKey: key) }
         }
     }
 

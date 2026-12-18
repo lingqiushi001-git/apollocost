@@ -1492,12 +1492,14 @@ public enum LedgerScreenshotRowStatus {
             updated.screenshotImportReceipts = []
         }
         do {
+            let label: String?
             if storedDocument.schemaVersion < requiredVersion {
-                let label = requiredVersion == LedgerSavingsPlan.associatedAccountSchemaVersion
+                label = requiredVersion == LedgerSavingsPlan.associatedAccountSchemaVersion
                     ? "before-savings-account-link" : "before-savings-plans"
-                _ = try persistence.createBackup(label: label)
+            } else {
+                label = nil
             }
-            try persistence.save(updated)
+            try persistence.save(updated, backupLabel: label)
         } catch { throw LedgerSavingsPlan.SavingsError.saveFailed(error.localizedDescription) }
         storedDocument = updated
         books = updated.books.sorted { $0.sortOrder < $1.sortOrder }
@@ -1764,6 +1766,17 @@ public enum LedgerScreenshotRowStatus {
             return Money.boundedMinor(result)
         }
         return (rounded(totals.income), rounded(totals.expense), rounded(totals.income - totals.expense), days)
+    }
+
+    public func homeSummaryTotals(from start: Date, to end: Date, calendar: Calendar = .current) -> (income: Int64, expense: Int64, netBalance: Int64) {
+        let totals = incomeExpenseStatistics(from: start, to: end, calendar: calendar)
+        return (totals.income, totals.expense, Money.saturatedSubtract(totals.income, totals.expense))
+    }
+
+    public func dailyIncomeExpenseSummary(for date: Date, calendar: Calendar = .current) -> DailyIncomeExpenseSummary? {
+        guard let interval = calendar.dateInterval(of: .day, for: date) else { return nil }
+        let totals = incomeExpenseStatistics(from: interval.start, to: interval.end, calendar: calendar)
+        return DailyIncomeExpenseSummary(start: interval.start, end: interval.end, income: totals.income, expense: totals.expense)
     }
 
     public func dailyIncomeExpenseSummaries(for date: Date, calendar: Calendar = .current) -> [DailyIncomeExpenseSummary] {
@@ -4616,20 +4629,53 @@ public enum LedgerScreenshotRowStatus {
                 return "含退款、报销、费用、优惠、组合付款或外币的账单暂不能切换类型。"
             }
         }
-        if let existing, !editingGroup, existing.kind == .expense {
-            let related = entries.filter { $0.isClaimIncome(for: existing.id) }
-            if !related.isEmpty || existing.reimbursementAmountMinor > 0 {
-                guard !related.isEmpty, !draft.isSplitPayment, draft.isReimbursable,
-                      existing.accountID == draft.accountID, existing.date == draft.date,
-                      existing.currencyCode == effectiveCurrency, existing.exchangeRate == draft.exchangeRate,
-                      related.allSatisfy({ $0.reimbursementAllocationSnapshot?.matches($0) == true }),
-                      let preview, preview == expenseEditPreview(draft) else {
-                    return "已有报销凭证，请保留原账户、日期和币种并确认改价预览。"
+        if let existing, existing.kind == .expense {
+            if editingGroup {
+                let groupMembers = draft.splitSnapshot
+                let groupIDs = Set(groupMembers.map(\.id))
+                let related = entries.filter { !$0.claimSourceIDs.isDisjoint(with: groupIDs) }
+                let claimedMembers = groupMembers.filter { member in
+                    member.reimbursementAmountMinor > 0 || entries.contains { $0.isClaimIncome(for: member.id) }
                 }
-            }
-            if entries.contains(where: { $0.kind == .refund && $0.sourceExpenseID == existing.id &&
-                Calendar.current.startOfDay(for: $0.date) < Calendar.current.startOfDay(for: draft.date) }) {
-                return "原支出日期不能晚于退款日。"
+                if !related.isEmpty || !claimedMembers.isEmpty {
+                    let preservesAccounts: Bool = if draft.isSplitPayment {
+                        claimedMembers.allSatisfy { claimed in
+                            draft.splitLines.contains { $0.id == claimed.id && $0.accountID == claimed.accountID }
+                        }
+                    } else {
+                        claimedMembers.count <= 1 && (claimedMembers.first.map { $0.accountID == draft.accountID } ?? true)
+                    }
+                    guard !related.isEmpty, effectiveCurrency == "CNY",
+                          groupMembers.allSatisfy({ $0.date == draft.date }),
+                          preservesAccounts,
+                          related.allSatisfy({ $0.reimbursementAllocationSnapshot?.matches($0) == true }) else {
+                        return "已有报销凭证，请保留原账户、日期和币种并确认改价预览。"
+                    }
+                    if let expectedPreview = expenseEditPreview(draft) {
+                        guard let preview, preview == expectedPreview else {
+                            return "已有报销凭证，请保留原账户、日期和币种并确认改价预览。"
+                        }
+                    }
+                }
+                if entries.contains(where: { $0.kind == .refund && groupIDs.contains($0.sourceExpenseID ?? UUID()) &&
+                    Calendar.current.startOfDay(for: $0.date) < Calendar.current.startOfDay(for: draft.date) }) {
+                    return "原支出日期不能晚于退款日。"
+                }
+            } else {
+                let related = entries.filter { $0.isClaimIncome(for: existing.id) }
+                if !related.isEmpty || existing.reimbursementAmountMinor > 0 {
+                    guard !related.isEmpty, !draft.isSplitPayment, draft.isReimbursable,
+                          existing.accountID == draft.accountID, existing.date == draft.date,
+                          existing.currencyCode == effectiveCurrency, existing.exchangeRate == draft.exchangeRate,
+                          related.allSatisfy({ $0.reimbursementAllocationSnapshot?.matches($0) == true }),
+                          let preview, preview == expenseEditPreview(draft) else {
+                        return "已有报销凭证，请保留原账户、日期和币种并确认改价预览。"
+                    }
+                }
+                if entries.contains(where: { $0.kind == .refund && $0.sourceExpenseID == existing.id &&
+                    Calendar.current.startOfDay(for: $0.date) < Calendar.current.startOfDay(for: draft.date) }) {
+                    return "原支出日期不能晚于退款日。"
+                }
             }
         }
         if let existing, existing.kind == .income, existing.sourceExpenseID != nil {
@@ -5045,6 +5091,51 @@ public enum LedgerScreenshotRowStatus {
 
 
     public var assetGroups: [LedgerAssetGroup] { (storedDocument.assetGroups ?? []).sorted { $0.sortOrder < $1.sortOrder } }
+
+    public func filteredAssetDisplayAccounts(
+        options: LedgerAssetOwnerOptions,
+        showsBorrowed: Bool = true,
+        showsLent: Bool = true
+    ) -> [LedgerAccount] {
+        assetDisplayAccounts(options: options).filter {
+            switch $0.displayType.id {
+            case "借入": return showsBorrowed
+            case "借出": return showsLent
+            default: return true
+            }
+        }
+    }
+
+    public func assetGroupBaseTotalMinor(
+        for accounts: [LedgerAccount],
+        options: LedgerAssetOwnerOptions,
+        asOf cutoff: Date?
+    ) -> Int64? {
+        var total: Int64 = 0
+        for account in accounts where account.includesInAssets != false {
+            guard let value = assetDisplayBaseBalanceMinor(for: account.id, options: options, asOf: cutoff) else { return nil }
+            let sum = total.addingReportingOverflow(value)
+            guard !sum.overflow else { return nil }
+            total = sum.partialValue
+        }
+        return total
+    }
+
+    public func withCurrentPersistenceSnapshot<T>(exclusive: Bool = false, _ access: (LedgerDocument) throws -> T) throws -> T {
+        guard storageUsable else {
+            throw NSError(domain: "ApolloCost.Persistence", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "账本读取失败，无法导出。"])
+        }
+        return try persistence.withCurrentSnapshot(exclusive: exclusive) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let document = try decoder.decode(LedgerDocument.self, from: Data(contentsOf: fileURL))
+            guard (LedgerDocument.baseSchemaVersion...LedgerDocument.currentSchemaVersion).contains(document.schemaVersion) else {
+                throw LedgerPersistence.PersistenceError.unsupportedSchema(document.schemaVersion)
+            }
+            return try access(document)
+        }
+    }
 
     public func assetGroupKey(for account: LedgerAccount) -> String {
         if let id = account.assetGroupID, assetGroups.contains(where: { $0.id == id }) { return id.uuidString }

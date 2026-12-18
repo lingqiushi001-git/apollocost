@@ -717,6 +717,7 @@ struct CompleteLocalBackupCheck {
         try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 
+    @discardableResult
     private static func expectThrows(_ label: String, _ operation: () throws -> Void) -> Bool {
         do {
             try operation()

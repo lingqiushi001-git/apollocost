@@ -27,20 +27,33 @@ cp -R "$project_dir/Resources/ReferenceCatalog" "$app_path/Contents/Resources/"
 mkdir -p "$app_path/Contents/Resources/en.lproj"
 cp "$project_dir/Resources/en.lproj/ApolloInterface.strings" "$app_path/Contents/Resources/en.lproj/"
 
+missing_core_sources=()
+while IFS= read -r core_file; do
+  if ! grep -Fq "Sources/$core_file" "$script_dir/build.sh"; then
+    missing_core_sources+=("$core_file")
+  fi
+done < <(sed -n '/sources: \[/,/^            \]/p' "$project_dir/Package.swift" | sed -n 's/.*"\([^"]*\.swift\)".*/\1/p')
+if (( ${#missing_core_sources[@]} > 0 )); then
+  print -u2 "build.sh is missing Package.swift Core files: ${missing_core_sources[*]}"
+  exit 1
+fi
+
 xcrun swiftc \
   -parse-as-library \
   -module-cache-path "$module_cache" \
-  -target arm64-apple-macos13.0 \
+  -target arm64-apple-macos14.0 \
   "$project_dir/Sources/LedgerInstallment.swift" \
   "$project_dir/Sources/LedgerInstallmentLedger.swift" \
-  "$project_dir/Sources/LedgerRecurring.swift" "$project_dir/Sources/LedgerRecurringLedger.swift" "$project_dir/Sources/FinanceModels.swift" \
+  "$project_dir/Sources/LedgerRecurring.swift" "$project_dir/Sources/LedgerRecurringLedger.swift" "$project_dir/Sources/LedgerRecurringSyncMerge.swift" "$project_dir/Sources/FinanceModels.swift" \
   "$project_dir/Sources/LedgerExternalEntryURL.swift" \
   "$project_dir/Sources/ExternalEntryURLCoordinator.swift" \
   "$project_dir/Sources/LedgerRecordCurrencyPreferences.swift" "$project_dir/Sources/LedgerRefundConversion.swift" "$project_dir/Sources/LedgerCurrency.swift" "$project_dir/Sources/LedgerModels.swift" \
   "$project_dir/Sources/LedgerBackupAssets.swift" \
   "$project_dir/Sources/LedgerBackupGroupOrder.swift" \
   "$project_dir/Sources/LedgerReimbursementAllocation.swift" \
+  "$project_dir/Sources/LedgerReimbursementSyncMerge.swift" \
   "$project_dir/Sources/LedgerSplitGroup.swift" \
+  "$project_dir/Sources/LedgerSplitGroupSyncMerge.swift" \
   "$project_dir/Sources/LedgerLocalPreferences.swift" \
   "$project_dir/Sources/LedgerIOSPreferences.swift" \
   "$project_dir/Sources/LedgerShareFormatter.swift" \
@@ -55,7 +68,11 @@ xcrun swiftc \
   "$project_dir/Sources/LedgerImportDecision.swift" \
   "$project_dir/Sources/LedgerWechatFile.swift" \
   "$project_dir/Sources/LedgerAttachments.swift" \
-  "$project_dir/Sources/LedgerStore.swift" "$project_dir"/Sources/LedgerStore+*.swift \
+  "$project_dir/Sources/LedgerStore.swift" \
+  "$project_dir/Sources/LedgerStore+BatchOperations.swift" \
+  "$project_dir/Sources/LedgerStore+Installments.swift" \
+  "$project_dir/Sources/LedgerStore+Recurring.swift" \
+  "$project_dir/Sources/LedgerStore+Templates.swift" \
   "$project_dir/Sources/LedgerStatistics.swift" \
   "$project_dir/Sources/LedgerPriceSearchPolicy.swift" \
   "$project_dir/Sources/LedgerSearch.swift" \
@@ -146,7 +163,7 @@ cat > "$app_path/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>0.3.4</string>
 <key>CFBundleShortVersionString</key><string>0.3.4</string>
-<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

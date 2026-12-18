@@ -103,4 +103,20 @@ public enum LedgerBackupGroupOrderCodec {
             throw LedgerBackupGroupOrderError.tooManyBytes(count)
         }
     }
+
+    public static func loadIfPresent(
+        fromFileAt url: URL,
+        allowedDefaultGroupKeys: Set<String> = Set(LedgerAccountType.groups + ["投资账户", "借贷账户"])
+    ) throws -> LedgerBackupGroupOrderSnapshot? {
+        var metadata = stat()
+        guard url.path.withCString({ lstat($0, &metadata) }) == 0 else {
+            let code = errno
+            if code == ENOENT { return nil }
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        guard metadata.st_mode & S_IFMT == S_IFREG, metadata.st_size <= Int64(maximumBytes) else {
+            throw LedgerBackupGroupOrderError.tooManyBytes(Int(clamping: metadata.st_size))
+        }
+        return try decode(Data(contentsOf: url), allowedDefaultGroupKeys: allowedDefaultGroupKeys)
+    }
 }

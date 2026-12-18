@@ -266,7 +266,7 @@ struct CategoryStatsDetailView: View {
         let expanded = Binding(get: { !foldedDays.contains(day.id) }, set: {
             if $0 { foldedDays.remove(day.id) } else { foldedDays.insert(day.id) }
         })
-        let amount = day.rows.reduce(Int64(0)) { $0 + ($1.contribution(in: data?.category)?.amount ?? 0) }
+        let amount = Money.saturatedSum(day.rows.compactMap { $0.contribution(in: data?.category)?.amount })
         return DisclosureGroup(isExpanded: expanded) {
             categoryRows(day.rows, document: document)
         } label: {

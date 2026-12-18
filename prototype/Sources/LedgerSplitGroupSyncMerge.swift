@@ -190,7 +190,7 @@ public struct LedgerSplitGroupSyncStaging {
         }
         var candidate = document
         let existing = Dictionary(grouping: document.entries, by: \.id)
-        for row in ordered + batch.linkedEntries.values.sorted(by: { $0.id < $1.id }) {
+        for row in ordered + batch.linkedEntries.values.sorted(by: { $0.id.uuidString < $1.id.uuidString }) {
             if let prior = existing[row.id] {
                 guard prior == [row] else { return .conflict(.init(.conflictingRecord(row.id), groupID: id)) }
             } else {
@@ -290,7 +290,7 @@ public enum LedgerSplitGroupSyncMerge {
             var result = a.rows
             var audits: [LedgerSplitGroupSyncMergeAudit] = []
             var paths = Set<String>()
-            for id in ids.sorted() {
+            for id in ids.sorted(by: { $0.uuidString < $1.uuidString }) {
                 current = id
                 let keys = Set(graphs.flatMap { ($0.groups[id] ?? []).map(\.id) })
                 guard !keys.isEmpty else { continue }
@@ -336,7 +336,7 @@ public enum LedgerSplitGroupSyncMerge {
         rows.map {
             var row = $0
             row.updatedAt = row.createdAt
-            row.tagIDs = Array(Set(row.tagIDs)).sorted()
+            row.tagIDs = Array(Set(row.tagIDs)).sorted { $0.uuidString < $1.uuidString }
             return row
         }
     }

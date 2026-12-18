@@ -170,17 +170,14 @@ extension View {
 private struct LedgerPresentationPreferences: ViewModifier {
     @ObservedObject var store: LedgerStore
     @Environment(\.colorScheme) private var systemScheme
-    @AppStorage("ios.palette") private var palette = LedgerPalette.celadon
-    @AppStorage("ios.dark") private var legacyDark = false
-    @AppStorage("ios.semantic") private var legacyMode = LedgerColorMode.redExpense
     @State private var iconAppearance = LedgerSystemIconAppearance()
 
     func body(content: Content) -> some View {
         let values = store.recordPreferencesSnapshot
-        let scheme = values.appearance.flatMap(LedgerAppearanceMode.init(rawValue:))?.colorScheme
-        let effectiveScheme = values.appearance == nil && legacyDark ? .dark : scheme
+        let palette = values.iosPaletteID.flatMap(LedgerPalette.init(rawValue:)) ?? .celadon
+        let effectiveScheme = values.appearance.flatMap(LedgerAppearanceMode.init(rawValue:))?.colorScheme
         let dark = (effectiveScheme ?? systemScheme) == .dark
-        let mode = values.incomeExpenseColorMode.flatMap(LedgerColorMode.init(rawValue:)) ?? legacyMode
+        let mode = values.incomeExpenseColorMode.flatMap(LedgerColorMode.init(rawValue:)) ?? .redExpense
         let appearance = LedgerAppearanceOptions(incomeExpenseColorMode: mode.rawValue,
                                                  colorsBillAmounts: values.colorsBillAmounts ?? true,
                                                  categoryStatisticsIconColorMode: values.categoryStatisticsIconColorMode ?? 0)
@@ -200,7 +197,6 @@ private struct LedgerPresentationPreferences: ViewModifier {
             .foregroundStyle(theme.text)
             .tint(theme.accentText)
             .onChange(of: values, initial: true) { _, current in
-                AssetSettingsView.syncLegacyDefaults(current)
                 iconAppearance = LedgerSystemIconAppearance(storage: store.preferences, style: current.systemIconStyle)
             }
             .onReceive(NotificationCenter.default.publisher(for: .ledgerLocalPreferenceStorageChanged,

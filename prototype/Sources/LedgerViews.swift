@@ -847,7 +847,7 @@ struct LedgerView: View {
         }
     }
 
-    var body: some View {
+    private var lifecycleBoundContent: some View {
         routedContent
         .onAppear {
             viewState.preferenceMessage = LedgerPreferenceContext.active.lastErrorMessage == nil ? nil : preferenceSaveFailureHint
@@ -921,6 +921,10 @@ struct LedgerView: View {
         .onChange(of: viewState.copiedEntryRoute?.id) { routeID in
             updateLocalSheetOwnership()
         }
+    }
+
+    private var eventBoundContent: some View {
+        lifecycleBoundContent
         .onReceive(NotificationCenter.default.publisher(for: .ledgerLocalPreferenceStorageChanged).receive(on: RunLoop.main)) { notification in
             guard let source = notification.object as? any LedgerPreferenceStorage,
                   (source as AnyObject) === (LedgerPreferenceContext.active as AnyObject) else { return }
@@ -947,6 +951,10 @@ struct LedgerView: View {
                 ExternalEntryURLMessagePresenter.show(message)
             }
         }
+    }
+
+    var body: some View {
+        eventBoundContent
         .confirmationDialog(
             "删除这笔流水？",
             isPresented: Binding(
@@ -2191,6 +2199,17 @@ private struct OverviewMonthDashboard: View {
     }
 }
 
+private enum PendingSplitConfirmation {
+    case split(lines: [EntrySplitDraft], total: Int64, expected: LedgerEntry, preview: LedgerStore.ExpenseEditPreview)
+    case single(accountID: UUID?, expected: LedgerEntry, preview: LedgerStore.ExpenseEditPreview)
+
+    var message: String {
+        switch self {
+        case .split(_, _, _, let preview), .single(_, _, let preview): return preview.text
+        }
+    }
+}
+
 private enum DetailField {
     case receiptAmount(LedgerEntry, LedgerStore.ReimbursementSelection)
     case category(LedgerEntry), moveCategory(UUID, LedgerEntry), amount(EntryDraft), date(EntryDraft), account(String, EntryDraft), splitAccounts(expected: LedgerEntry)
@@ -2214,6 +2233,7 @@ private enum DetailField {
     @Published var refreshID = UUID()
     var receiptSelection: LedgerStore.ReimbursementSelection?
     @Published var field: DetailField?
+    @Published var pendingSplitConfirmation: PendingSplitConfirmation?
     @Published var pendingDate = Date()
     @Published var fieldError: String?
 }
@@ -2687,11 +2707,21 @@ struct OverviewEntryDetail: View {
                     case .splitAccounts(let expected):
                         ReplicaSplitAccountsPanel(store: store, lines: store.makeDraft(kind: .expense, editing: expected.id).splitLines,
                             close: { state.field = nil }, add: { state.showsAccounts = true }, confirm: { lines, total in
+                                if let message = assetCommitUnavailableMessage { return message }
+                                if let preview = store.splitPaymentEditPreview(lines, total: total, confirming: expected) {
+                                    state.pendingSplitConfirmation = .split(lines: lines, total: total, expected: expected, preview: preview)
+                                    return nil
+                                }
                                 if let error = commitAssetChange({ store.updateSplitPayment(lines, total: total, confirming: expected) }) {
                                     return error
                                 }
                                 state.field = nil; state.refreshID = UUID(); return nil
                             }, selectSingle: { id in
+                                if let message = assetCommitUnavailableMessage { return message }
+                                if let preview = store.switchSplitPaymentToSingleAccountPreview(id, confirming: expected) {
+                                    state.pendingSplitConfirmation = .single(accountID: id, expected: expected, preview: preview)
+                                    return nil
+                                }
                                 if let error = commitAssetChange({ store.switchSplitPaymentToSingleAccount(id, confirming: expected) }) {
                                     return error
                                 }
@@ -2840,6 +2870,23 @@ struct OverviewEntryDetail: View {
                     }
                 }
             }
+        }
+        .alert("原账单已退款或报销，是否继续修改？", isPresented: Binding(get: { state.pendingSplitConfirmation != nil }, set: { if !$0 { state.pendingSplitConfirmation = nil } })) {
+            Button("取消", role: .cancel) { state.pendingSplitConfirmation = nil }
+            Button("确认修改") {
+                guard let confirmation = state.pendingSplitConfirmation else { return }
+                state.pendingSplitConfirmation = nil
+                let error: String? = switch confirmation {
+                case .split(let lines, let total, let expected, let preview):
+                    commitAssetChange { store.updateSplitPayment(lines, total: total, confirming: expected, preview: preview) }
+                case .single(let accountID, let expected, let preview):
+                    commitAssetChange { store.switchSplitPaymentToSingleAccount(accountID, confirming: expected, preview: preview) }
+                }
+                if let error { state.detailError = error }
+                else { state.field = nil; state.refreshID = UUID() }
+            }
+        } message: {
+            Text(state.pendingSplitConfirmation?.message ?? "")
         }
         .confirmationDialog("是否确定删除该条数据", isPresented: $state.showsDelete, titleVisibility: .visible) {
             if let entry, entry.isSplitGroupMember {

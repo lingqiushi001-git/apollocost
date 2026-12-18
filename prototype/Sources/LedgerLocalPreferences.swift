@@ -230,6 +230,9 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         public var homeSummaryPrimaryMetric: String? = nil
         public var showsHomePendingReimbursement: Bool? = nil
         public var iosInlineCategories: Bool? = nil
+        public var hidesAssetAmounts: Bool? = nil
+        public var iosPaletteID: String? = nil
+        public var statisticsColorsBalance: Bool? = nil
 
         public init(
             automaticRemarks: Bool = true,
@@ -542,6 +545,10 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         }
         if let style = values.recordOptionsStyle, !(0...1).contains(style) {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "recordOptionsStyle")
+        }
+        if let paletteID = values.iosPaletteID,
+           !["celadon", "cobalt", "warmtea", "graphite"].contains(paletteID) {
+            throw SnapshotError(code: .invalidRecordPreferences, detail: "iosPaletteID")
         }
         if let font = values.recordNumberFontID,
            !["ICDIN-Bold", "Menlo-Bold", "Verdana-Bold", "TrebuchetMS-Bold", "ArialRoundedMTBold", "AppleSDGothicNeo-Bold", "Chalkduster", "ChalkboardSE-Bold"].contains(font) {

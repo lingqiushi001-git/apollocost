@@ -2,12 +2,6 @@ import ApolloCostCore
 import SwiftUI
 
 enum AssetPreferences {
-    static let enabledKey = "ios.assets.enabled"
-    static let cutoffKey = "ios.assets.asOfToday"
-    static let ownerKey = "ios.assets.ownerDisplay"
-    static let borrowedKey = "ios.showBorrowedInAssets"
-    static let lentKey = "ios.showLentInAssets"
-
     @MainActor static func ownerOptions(store: LedgerStore, enabled: Bool) -> LedgerAssetOwnerOptions {
         LedgerAssetOwnerOptions(isMultiBookEnabled: store.books.count > 1, ownerSelectionEnabled: enabled)
     }
@@ -16,11 +10,6 @@ enum AssetPreferences {
 struct AssetsView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
-    @AppStorage("ios.hideAssets") private var hidden = false
-    @AppStorage(AssetPreferences.cutoffKey) private var asOfToday = true
-    @AppStorage(AssetPreferences.ownerKey) private var ownerEnabled = false
-    @AppStorage(AssetPreferences.borrowedKey) private var showBorrowed = true
-    @AppStorage(AssetPreferences.lentKey) private var showLent = true
     private enum Route: Hashable { case borrowed, lent, groups, archived, recordOrder }
     @State private var path: [Route] = []
     @State private var collapsed: Set<String> = []
@@ -28,8 +17,19 @@ struct AssetsView: View {
     @State private var add = false
     @State private var rates = false
     @State private var planSheet: PlanDestination?
+    @State private var preferenceError: String?
 
     private var store: LedgerStore { controller.store }
+    private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
+    private var hidden: Bool { preferences.hidesAssetAmounts ?? false }
+    private var asOfToday: Bool { preferences.assetsOnlyThroughToday ?? true }
+    private var ownerEnabled: Bool { preferences.assetOwnerBookEnabled ?? false }
+    private var showBorrowed: Bool {
+        (preferences.showsBorrowShortcuts ?? true) && (preferences.showBorrowedInAssets ?? true)
+    }
+    private var showLent: Bool {
+        (preferences.showsBorrowShortcuts ?? true) && (preferences.showLentInAssets ?? true)
+    }
     private var ownerOptions: LedgerAssetOwnerOptions {
         AssetPreferences.ownerOptions(store: store, enabled: ownerEnabled)
     }
@@ -38,13 +38,11 @@ struct AssetsView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 let cutoff = LedgerAssetsUIPolicy.currentDisplayCutoff(onlyThroughToday: asOfToday, now: today)
-                let accounts = store.assetDisplayAccounts(options: ownerOptions).filter {
-                    switch $0.displayType.id {
-                    case "借入": return showBorrowed
-                    case "借出": return showLent
-                    default: return true
-                    }
-                }
+                let accounts = store.filteredAssetDisplayAccounts(
+                    options: ownerOptions,
+                    showsBorrowed: showBorrowed,
+                    showsLent: showLent
+                )
                 let groups = Dictionary(grouping: accounts, by: store.assetGroupKey(for:))
                 LazyVStack(alignment: .leading, spacing: 14) {
                     summary(cutoff: cutoff)
@@ -89,7 +87,12 @@ struct AssetsView: View {
                         Divider()
                         Button { add = true } label: { Label("开户引导", systemImage: "plus") }
                         Button { rates = true } label: { Label("汇率", systemImage: "globe") }
-                        if store.books.count > 1 { Toggle("按归属账本展示", isOn: $ownerEnabled) }
+                        if store.books.count > 1 {
+                            Toggle("按归属账本展示", isOn: Binding(
+                                get: { ownerEnabled },
+                                set: { value in preferenceError = store.updateRecordPreferences { $0.assetOwnerBookEnabled = value } }
+                            ))
+                        }
                         Toggle("显示隐藏账户与账单", isOn: Binding(get: { store.showsHiddenAccountsAndBills },
                                                           set: store.setShowsHiddenAccountsAndBills))
                     } label: { Image(systemName: "ellipsis.circle") }
@@ -102,6 +105,11 @@ struct AssetsView: View {
         .sheet(isPresented: $add) { AccountCreationSheet() }
         .sheet(item: $planSheet) { $0.destination }
         .sheet(isPresented: $rates) { CurrencySettingsView() }
+        .alert("设置未保存", isPresented: Binding(get: { preferenceError != nil }, set: { if !$0 { preferenceError = nil } })) {
+            Button("好", role: .cancel) { preferenceError = nil }
+        } message: {
+            Text(preferenceError ?? "")
+        }
     }
 
     @ViewBuilder private var bookSelector: some View {
@@ -127,7 +135,9 @@ struct AssetsView: View {
             HStack {
                 Text("净资产折合 CNY").font(.subheadline).foregroundStyle(theme.muted)
                 Spacer()
-                Button { hidden.toggle() } label: {
+                Button {
+                    preferenceError = store.updateRecordPreferences { $0.hidesAssetAmounts = !hidden }
+                } label: {
                     Image(systemName: hidden ? "eye.slash" : "eye").frame(minWidth: 44, minHeight: 44)
                 }.accessibilityLabel(hidden ? "显示资产金额" : "隐藏资产金额")
             }
@@ -139,7 +149,10 @@ struct AssetsView: View {
             }
             if totals == nil { Text("资产估值暂不可用").foregroundStyle(theme.muted).font(.caption) }
             Divider()
-            Toggle("仅统计至今日", isOn: $asOfToday).font(.subheadline)
+            Toggle("仅统计至今日", isOn: Binding(
+                get: { asOfToday },
+                set: { value in preferenceError = store.updateRecordPreferences { $0.assetsOnlyThroughToday = value } }
+            )).font(.subheadline)
         }.ledgerCard(radius: 22)
     }
 
@@ -206,14 +219,7 @@ struct AssetsView: View {
     }
 
     private func groupBalance(_ accounts: [LedgerAccount], cutoff: Date?) -> Int64? {
-        var total: Int64 = 0
-        for account in accounts where account.includesInAssets != false {
-            guard let value = store.assetDisplayBaseBalanceMinor(for: account.id, options: ownerOptions, asOf: cutoff) else { return nil }
-            let sum = total.addingReportingOverflow(value)
-            guard !sum.overflow else { return nil }
-            total = sum.partialValue
-        }
-        return total
+        store.assetGroupBaseTotalMinor(for: accounts, options: ownerOptions, asOf: cutoff)
     }
 
     private func metadata(_ account: LedgerAccount) -> String {

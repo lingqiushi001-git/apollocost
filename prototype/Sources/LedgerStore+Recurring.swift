@@ -156,9 +156,9 @@ extension LedgerStore {
                 ? LedgerRecurringDomain.pause(planID: id, plans: plans, context: context, now: now)
                 : LedgerRecurringDomain.resume(planID: id, plans: plans, context: context, now: now, mode: mode)
             document.recurringPlans = updated
-            document.schemaVersion = max(document.schemaVersion, LedgerDocument.wave2RulesSchemaVersion)
+            let backupLabel = prepareRecurringSchema(in: &document)
             if let error = recurringCandidateError(document) { return error }
-            try persistence.save(document, recurringAction: paused ? .pause(current.id) : .resume(current.id, mode, now))
+            try persistence.save(document, recurringAction: paused ? .pause(current.id) : .resume(current.id, mode, now), backupLabel: backupLabel)
             storedDocument = document
             books = document.books.sorted { $0.sortOrder < $1.sortOrder }
             publishRecurringPlans()
@@ -296,14 +296,14 @@ extension LedgerStore {
         entry.recurringDayKey = occurrence.scheduledDayKey
         document.entries.append(entry)
         document.recurringPlans = result.plans
-        document.schemaVersion = max(document.schemaVersion, LedgerDocument.wave2RulesSchemaVersion)
+        let backupLabel = prepareRecurringSchema(in: &document)
         guard updatedPlan.nextDueAt.map({ $0 > occurrence.scheduledAt }) ?? true else { return "周期日期没有推进。" }
         try LedgerRecurringLedger.validate(document)
         if let error = LedgerAccountValuation.validationError(in: document) { return error }
         guard accountDocumentFitsAssetTotals(document) else { return "账户余额或资产合计超出支持范围。" }
         try persistence.save(document, recurringAction: .post(planID: planID, occurrenceID: capturedOccurrenceID,
             postedAt: Date(timeIntervalSince1970: floor(now.timeIntervalSince1970)), revision: capturedRevision,
-            rate: quote?.rate, source: quote?.source), validatingCompanion: {
+            rate: quote?.rate, source: quote?.source), backupLabel: backupLabel, validatingCompanion: {
                 try (preferences as? LedgerFilePreferences)?.verifyRevisionTokenUnderDirectoryLock(preferenceRevision)
             })
         storedDocument = document
@@ -553,10 +553,10 @@ extension LedgerStore {
             document.entries[index].recurringOccurrenceID = nil
             document.entries[index].recurringDayKey = nil
         }
-        document.schemaVersion = max(document.schemaVersion, LedgerDocument.wave2RulesSchemaVersion)
+        let backupLabel = prepareRecurringSchema(in: &document)
         if let error = recurringCandidateError(document) { return error }
         do {
-            try persistence.save(document, recurringAction: .delete(id))
+            try persistence.save(document, recurringAction: .delete(id), backupLabel: backupLabel)
             storedDocument = document
             books = document.books.sorted { $0.sortOrder < $1.sortOrder }
             publishActiveBook(activeBookID)

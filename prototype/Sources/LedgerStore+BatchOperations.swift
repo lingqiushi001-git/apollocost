@@ -217,15 +217,33 @@ extension LedgerStore {
         } catch { return "批量修改货币失败：" + error.localizedDescription }
     }
 
-    public func updateSplitPayment(_ lines: [EntrySplitDraft], total: Int64, confirming expected: LedgerEntry) -> String? {
+    public func splitPaymentEditPreview(_ lines: [EntrySplitDraft], total: Int64, confirming expected: LedgerEntry) -> ExpenseEditPreview? {
+        guard splitPaymentEditError(confirming: expected) == nil else { return nil }
+        let draft = makeDraft(kind: .expense, editing: expected.id)
+        if lines == draft.splitLines, Money.parseMinorUnits(draft.amountText) == total { return nil }
+        guard draft.applySplitPayment(lines, total: total) == nil else { return nil }
+        return expenseEditPreview(draft)
+    }
+
+    public func switchSplitPaymentToSingleAccountPreview(_ accountID: UUID?, confirming expected: LedgerEntry) -> ExpenseEditPreview? {
+        guard splitPaymentEditError(confirming: expected) == nil, let accountID else { return nil }
+        let draft = makeDraft(kind: .expense, editing: expected.id)
+        draft.isSplitPayment = false
+        draft.splitLines = []
+        draft.discountAccountID = accountID
+        selectRecordAccount(accountID, draft: draft)
+        return expenseEditPreview(draft)
+    }
+
+    public func updateSplitPayment(_ lines: [EntrySplitDraft], total: Int64, confirming expected: LedgerEntry, preview: ExpenseEditPreview? = nil) -> String? {
         if let error = splitPaymentEditError(confirming: expected) { return error }
         let draft = makeDraft(kind: .expense, editing: expected.id)
         if lines == draft.splitLines, Money.parseMinorUnits(draft.amountText) == total { return confirmCurrentLedgerRevision() }
         if let error = draft.applySplitPayment(lines, total: total) { return error }
-        return save(draft)
+        return save(draft, confirming: preview)
     }
 
-    public func switchSplitPaymentToSingleAccount(_ accountID: UUID?, confirming expected: LedgerEntry) -> String? {
+    public func switchSplitPaymentToSingleAccount(_ accountID: UUID?, confirming expected: LedgerEntry, preview: ExpenseEditPreview? = nil) -> String? {
         if let error = splitPaymentEditError(confirming: expected) { return error }
         let draft = makeDraft(kind: .expense, editing: expected.id)
         guard let accountID else { return "请选择保留的付款账户。" }
@@ -233,7 +251,7 @@ extension LedgerStore {
         draft.splitLines = []
         draft.discountAccountID = accountID
         selectRecordAccount(accountID, draft: draft)
-        return save(draft)
+        return save(draft, confirming: preview)
     }
 
     func splitPaymentEditError(confirming expected: LedgerEntry) -> String? {

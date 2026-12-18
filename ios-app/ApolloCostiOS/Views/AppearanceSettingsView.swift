@@ -8,9 +8,6 @@ struct AppearanceSettingsView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
-    @AppStorage("ios.palette") private var palette = LedgerPalette.celadon
-    @AppStorage("ios.dark") private var legacyDark = false
-    @AppStorage("ios.semantic") private var legacyMode = LedgerColorMode.redExpense
     @State private var error: String?
 
     private var settings: LedgerSettingsAccess { .init(store: controller.store, error: $error) }
@@ -23,7 +20,7 @@ struct AppearanceSettingsView: View {
                     Text(label("浅色模式", "Light")).tag(LedgerAppearanceMode.light)
                     Text(label("深色模式", "Dark")).tag(LedgerAppearanceMode.dark)
                 }
-                Picker(label("主题配色", "Color theme"), selection: $palette) {
+                Picker(label("主题配色", "Color theme"), selection: palette) {
                     ForEach(LedgerPalette.allCases) { option in
                         Label(paletteTitle(option), systemImage: "circle.fill")
                             .foregroundStyle(LedgerTheme(palette: option, dark: theme.dark, mode: .redExpense).accentText)
@@ -64,19 +61,25 @@ struct AppearanceSettingsView: View {
 
     private var appearance: Binding<LedgerAppearanceMode> {
         Binding {
-            settings.values.appearance.flatMap(LedgerAppearanceMode.init(rawValue:)) ?? (legacyDark ? .dark : .system)
+            settings.values.appearance.flatMap(LedgerAppearanceMode.init(rawValue:)) ?? .system
         } set: { mode in
-            if settings.save({ $0.appearance = mode.rawValue }) {
-                legacyDark = mode == .dark
-            }
+            settings.save { $0.appearance = mode.rawValue }
+        }
+    }
+
+    private var palette: Binding<LedgerPalette> {
+        Binding {
+            settings.values.iosPaletteID.flatMap(LedgerPalette.init(rawValue:)) ?? .celadon
+        } set: { option in
+            settings.save { $0.iosPaletteID = option.rawValue }
         }
     }
 
     private var semanticMode: Binding<LedgerColorMode> {
         Binding {
-            settings.values.incomeExpenseColorMode.flatMap(LedgerColorMode.init(rawValue:)) ?? legacyMode
+            settings.values.incomeExpenseColorMode.flatMap(LedgerColorMode.init(rawValue:)) ?? .redExpense
         } set: { mode in
-            if settings.save({ $0.incomeExpenseColorMode = mode.rawValue }) { legacyMode = mode }
+            settings.save { $0.incomeExpenseColorMode = mode.rawValue }
         }
     }
 
@@ -98,7 +101,6 @@ private struct NumberFontSettingsView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
-    @AppStorage("ios.recordNumberFontID") private var legacyFont = "ICDIN-Bold"
     @State private var error: String?
 
     var body: some View {
@@ -116,7 +118,7 @@ private struct NumberFontSettingsView: View {
             Section {
                 ForEach(LedgerNumberFontSpec.all) { spec in
                     Button {
-                        if settings.save({ $0.recordNumberFontID = spec.id }) { legacyFont = spec.id }
+                        settings.save { $0.recordNumberFontID = spec.id }
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 5) {

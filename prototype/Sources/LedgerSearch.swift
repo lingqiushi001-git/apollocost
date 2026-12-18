@@ -304,6 +304,40 @@ public enum LedgerSearchEngine {
     }
     public static func isBatchSelectable(_ entry: LedgerEntry) -> Bool { entry.kind != .refund }
 
+    public static func matchesTransferComponent(
+        query: String,
+        sideTitle: String,
+        accountName: String,
+        toAccountKind: LedgerAccountKind?,
+        entry: LedgerEntry,
+        amountMinor: Int64,
+        originalComponentMinor: Int64?,
+        isFee: Bool,
+        fuzzyAmountSearch: Bool
+    ) -> Bool {
+        switch query {
+        case "", "全部", "转账": return true
+        case "仅支出": return isFee
+        case "仅收入": return !isFee
+        case "退款", "报销": return false
+        case "优惠": return !isFee
+        case "不计收支": return entry.excludeFromIncomeExpense
+        case "不计预算": return entry.excludeFromBudget
+        case "包含图片": return !entry.attachmentPaths.isEmpty
+        case "不包含图片": return entry.attachmentPaths.isEmpty
+        case "不包含账户": return (isFee ? entry.feeAccountID : entry.discountAccountID) == nil
+        case "还款": return toAccountKind == .credit
+        default:
+            if let priceQuery = LedgerPriceSearchPolicy.query(query),
+               let price = LedgerPriceSearchPolicy.resolveTransferPrincipal(originalComponentMinor ?? amountMinor),
+               LedgerPriceSearchPolicy.matches(price, query: priceQuery, fuzzy: fuzzyAmountSearch) {
+                return true
+            }
+            return [sideTitle, entry.note, accountName]
+                .contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+    }
+
     public static func filter(_ document: LedgerDocument, using filter: LedgerSearchFilter, asOf date: Date, calendar: Calendar = .current, showsHidden: Bool = false, incomeComponents: Bool = false, refundIncomeProjection: Bool = false, fuzzyAmountSearch: Bool = false, periodRules: LedgerPeriodRules = .init()) -> [LedgerEntry] {
         guard filter.validationMessage == nil else { return [] }
         let accountNames = Dictionary(document.accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })

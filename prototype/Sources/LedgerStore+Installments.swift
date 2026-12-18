@@ -192,10 +192,9 @@ extension LedgerStore {
         document.schemaVersion = max(document.schemaVersion, requiredSchemaVersion)
         if let error = installmentCandidateError(document) { return error }
         do {
-            if document.schemaVersion >= 24 && storedDocument.schemaVersion < 24 {
-                _ = try persistence.createBackup(label: "before-installment-metadata")
-            }
-            try persistence.save(document)
+            let backupLabel: String? = (document.schemaVersion >= 24 && storedDocument.schemaVersion < 24)
+                ? "before-installment-metadata" : nil
+            try persistence.save(document, backupLabel: backupLabel)
             storedDocument = document
             books = document.books.sorted { $0.sortOrder < $1.sortOrder }
             publishActiveBook(activeBookID)
@@ -257,26 +256,29 @@ extension LedgerStore {
             let requiredVersion = LedgerInstallmentLedger.requiredSchemaVersion(for: plan)
             document.schemaVersion = max(document.schemaVersion, requiredVersion)
             if let error = installmentCandidateError(document) { return error }
+            let backupLabel: String?
             if requiredVersion >= 24 && storedDocument.schemaVersion < 24 {
-                _ = try persistence.createBackup(label: "before-installment-metadata")
+                backupLabel = "before-installment-metadata"
             } else if requiredVersion >= 23 && storedDocument.schemaVersion < 23 {
-                _ = try persistence.createBackup(label: "before-installment-lifecycle")
+                backupLabel = "before-installment-lifecycle"
             } else if requiredVersion >= 22 && storedDocument.schemaVersion < 22 {
-                _ = try persistence.createBackup(label: "before-installment-debt-modes")
+                backupLabel = "before-installment-debt-modes"
             } else if requiredVersion >= 21 && storedDocument.schemaVersion < 21 {
-                _ = try persistence.createBackup(label: "before-installment-start")
+                backupLabel = "before-installment-start"
             } else if requiredVersion >= 20 && storedDocument.schemaVersion < 20 {
-                _ = try persistence.createBackup(label: "before-installment-milles")
+                backupLabel = "before-installment-milles"
             } else if requiredVersion >= 19 && storedDocument.schemaVersion < 19 {
-                _ = try persistence.createBackup(label: "before-installment-precision")
+                backupLabel = "before-installment-precision"
             } else if requiredVersion >= 17 && storedDocument.schemaVersion < 17 {
-                _ = try persistence.createBackup(label: "before-installment-interest")
+                backupLabel = "before-installment-interest"
             } else if requiredVersion >= 16 && storedDocument.schemaVersion < 16 {
-                _ = try persistence.createBackup(label: "before-installment-rules")
+                backupLabel = "before-installment-rules"
             } else if storedDocument.schemaVersion < 13 {
-                _ = try persistence.createBackup(label: "before-installment-plans")
+                backupLabel = "before-installment-plans"
+            } else {
+                backupLabel = nil
             }
-            try persistence.save(document)
+            try persistence.save(document, backupLabel: backupLabel)
             storedDocument = document
             books = document.books.sorted { $0.sortOrder < $1.sortOrder }
             return nil
@@ -341,14 +343,12 @@ extension LedgerStore {
             )
             if let error = installmentCandidateError(document) { return error }
 
-            if document.schemaVersion >= 24 && storedDocument.schemaVersion < 24 {
-                _ = try persistence.createBackup(label: "before-installment-metadata")
-            } else if document.schemaVersion >= 25 && storedDocument.schemaVersion < 25 {
-                _ = try persistence.createBackup(label: "before-installment-metadata")
-            }
+            let backupLabel: String? = (document.schemaVersion >= 24 && storedDocument.schemaVersion < 24)
+                || (document.schemaVersion >= 25 && storedDocument.schemaVersion < 25)
+                ? "before-installment-metadata" : nil
             try persistence.save(document, allowingLifecycleAction: .updateUnpostedMetadata(
                 planID: current.id, expectedPlan: current
-            ))
+            ), backupLabel: backupLabel)
             storedDocument = document
             books = document.books.sorted { $0.sortOrder < $1.sortOrder }
             publishActiveBook(activeBookID)
@@ -401,14 +401,12 @@ extension LedgerStore {
                 LedgerInstallmentLedger.requiredSchemaVersion(for: document)
             )
             if let error = installmentCandidateError(document) { return error }
-            if document.schemaVersion >= 24 && storedDocument.schemaVersion < 24 {
-                _ = try persistence.createBackup(label: "before-installment-metadata")
-            } else if document.schemaVersion >= 25 && storedDocument.schemaVersion < 25 {
-                _ = try persistence.createBackup(label: "before-installment-metadata")
-            }
+            let backupLabel: String? = (document.schemaVersion >= 24 && storedDocument.schemaVersion < 24)
+                || (document.schemaVersion >= 25 && storedDocument.schemaVersion < 25)
+                ? "before-installment-metadata" : nil
             try persistence.save(document, allowingLifecycleAction: .updateUnpostedNote(
                 planID: current.id, expectedPlan: current
-            ))
+            ), backupLabel: backupLabel)
             storedDocument = document
             books = document.books.sorted { $0.sortOrder < $1.sortOrder }
             publishActiveBook(activeBookID)
@@ -494,14 +492,17 @@ extension LedgerStore {
             let requiredVersion = LedgerInstallmentLedger.requiredSchemaVersion(for: updatedPlan)
             document.schemaVersion = max(document.schemaVersion, requiredVersion)
             if let error = installmentCandidateError(document) { return error }
+            let backupLabel: String?
             if requiredVersion >= 19 && storedDocument.schemaVersion < 19 {
-                _ = try persistence.createBackup(label: "before-installment-precision")
+                backupLabel = "before-installment-precision"
             } else if requiredVersion >= 17 && storedDocument.schemaVersion < 17 {
-                _ = try persistence.createBackup(label: "before-installment-interest")
+                backupLabel = "before-installment-interest"
             } else if requiredVersion >= 16 && storedDocument.schemaVersion < 16 {
-                _ = try persistence.createBackup(label: "before-installment-rules")
+                backupLabel = "before-installment-rules"
+            } else {
+                backupLabel = nil
             }
-            try persistence.save(document, allowingUnpostedInstallmentSettingsUpdate: planID)
+            try persistence.save(document, allowingUnpostedInstallmentSettingsUpdate: planID, backupLabel: backupLabel)
             storedDocument = document
             books = document.books.sorted { $0.sortOrder < $1.sortOrder }
             publishActiveBook(activeBookID)
@@ -590,24 +591,28 @@ extension LedgerStore {
             let requiredVersion = LedgerInstallmentLedger.requiredSchemaVersion(for: updatedPlan)
             document.schemaVersion = max(document.schemaVersion, requiredVersion)
             if let error = installmentCandidateError(document) { return error }
+            let backupLabel: String?
             if requiredVersion >= 23 && storedDocument.schemaVersion < 23 {
-                _ = try persistence.createBackup(label: "before-installment-lifecycle")
+                backupLabel = "before-installment-lifecycle"
             } else if requiredVersion >= 22 && storedDocument.schemaVersion < 22 {
-                _ = try persistence.createBackup(label: "before-installment-debt-modes")
+                backupLabel = "before-installment-debt-modes"
             } else if requiredVersion >= 21 && storedDocument.schemaVersion < 21 {
-                _ = try persistence.createBackup(label: "before-installment-start")
+                backupLabel = "before-installment-start"
             } else if requiredVersion >= 20 && storedDocument.schemaVersion < 20 {
-                _ = try persistence.createBackup(label: "before-installment-milles")
+                backupLabel = "before-installment-milles"
             } else if requiredVersion >= 19 && storedDocument.schemaVersion < 19 {
-                _ = try persistence.createBackup(label: "before-installment-precision")
+                backupLabel = "before-installment-precision"
             } else if requiredVersion >= 17 && storedDocument.schemaVersion < 17 {
-                _ = try persistence.createBackup(label: "before-installment-interest")
+                backupLabel = "before-installment-interest"
             } else if requiredVersion >= 16 && storedDocument.schemaVersion < 16 {
-                _ = try persistence.createBackup(label: "before-installment-rules")
+                backupLabel = "before-installment-rules"
+            } else {
+                backupLabel = nil
             }
             try persistence.save(
                 document,
-                allowingLifecycleAction: .replaceUnpostedCore(planID: oldPlan.id, expectedPlan: oldPlan)
+                allowingLifecycleAction: .replaceUnpostedCore(planID: oldPlan.id, expectedPlan: oldPlan),
+                backupLabel: backupLabel
             )
             storedDocument = document
             books = document.books.sorted { $0.sortOrder < $1.sortOrder }
@@ -662,10 +667,9 @@ extension LedgerStore {
             document.schemaVersion = max(document.schemaVersion,
                                          LedgerInstallmentLedger.requiredSchemaVersion(for: updatedPlan))
             if let error = installmentCandidateError(document) { return error }
-            if document.schemaVersion >= 23 && storedDocument.schemaVersion < 23 {
-                _ = try persistence.createBackup(label: "before-installment-lifecycle")
-            }
-            try persistence.save(document, allowingLifecycleAction: .close(planID: planID))
+            let backupLabel = (document.schemaVersion >= 23 && storedDocument.schemaVersion < 23)
+                ? "before-installment-lifecycle" : nil
+            try persistence.save(document, allowingLifecycleAction: .close(planID: planID), backupLabel: backupLabel)
             storedDocument = document
             books = document.books.sorted { $0.sortOrder < $1.sortOrder }
             publishActiveBook(activeBookID)
@@ -730,10 +734,9 @@ extension LedgerStore {
             document.schemaVersion = max(document.schemaVersion,
                                          LedgerInstallmentLedger.requiredSchemaVersion(for: updatedPlan))
             if let error = installmentCandidateError(document) { return error }
-            if document.schemaVersion >= 23 && storedDocument.schemaVersion < 23 {
-                _ = try persistence.createBackup(label: "before-installment-lifecycle")
-            }
-            try persistence.save(document, allowingLifecycleAction: action)
+            let backupLabel = (document.schemaVersion >= 23 && storedDocument.schemaVersion < 23)
+                ? "before-installment-lifecycle" : nil
+            try persistence.save(document, allowingLifecycleAction: action, backupLabel: backupLabel)
             storedDocument = document
             books = document.books.sorted { $0.sortOrder < $1.sortOrder }
             publishActiveBook(activeBookID)

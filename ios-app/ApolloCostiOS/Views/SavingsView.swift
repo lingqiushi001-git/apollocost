@@ -253,12 +253,6 @@ private struct SavingsViewEditor: View {
                                                accountID: accountID, expectedBookID: request.bookID)
             case .movement(let plan, let direction):
                 guard store.savingsPlans.contains(plan) else { throw LedgerSavingsPlan.SavingsError.planChanged }
-                guard let minor = Money.parseMinorUnits(amount), minor > 0 else {
-                    throw LedgerSavingsPlan.SavingsError.invalidAmount
-                }
-                if direction == .withdrawal, let balance = plan.balanceMinor, minor > balance {
-                    throw LedgerSavingsPlan.SavingsError.insufficientFunds
-                }
                 try store.recordSavingsMovement(planID: plan.id, direction: direction, amountText: amount, expectedBookID: request.bookID)
             }
             dismiss()

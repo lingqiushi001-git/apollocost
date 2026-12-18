@@ -68,7 +68,6 @@ private struct LedgerRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
-    @AppStorage(AssetPreferences.enabledKey) private var legacyAssetsEnabled = true
     @ObservedObject var externalURLs: ExternalEntryURLCoordinator
     @Binding var linkMessage: String?
     @State private var activeTab: LedgerIOSDockItem = .book
@@ -82,7 +81,7 @@ private struct LedgerRootView: View {
     @State private var ownerID = UUID()
 
     private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { controller.store.recordPreferencesSnapshot }
-    private var assetsEnabled: Bool { preferences.assetsEnabled ?? legacyAssetsEnabled }
+    private var assetsEnabled: Bool { preferences.assetsEnabled ?? true }
     private var dockConfig: LedgerIOSDockConfiguration {
         LedgerIOSDockConfiguration.resolve(values: preferences, assetsEnabled: assetsEnabled)
     }

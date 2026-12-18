@@ -101,7 +101,7 @@ private struct ClaimGraph {
             if row.kind == .refund {
                 guard let id = row.sourceExpenseID, let source = rows[id], source.kind == .expense,
                       !source.isReimbursementAdjustment, source.bookID == book, row.amountMinor > 0, row.accountID != nil,
-                      Calendar.current.startOfDay(for: row.date) >= Calendar.current.startOfDay(for: source.date)
+                      LedgerSplitGroup.isValidPersistedRefundDate(refundDate: row.date, sourceDate: source.date)
                 else { throw invalid }
                 refunds[id, default: []].append(row)
             }
@@ -247,7 +247,7 @@ public enum LedgerReimbursementSyncMerge {
             var categories = [UUID: LedgerCategory]()
             var audits = [LedgerReimbursementSyncMergeAudit]()
             var sources = [UUID: LedgerEntry]()
-            for id in ids.sorted() {
+            for id in ids.sorted(by: { $0.uuidString < $1.uuidString }) {
                 guard let left = a.rows[id], let right = b.rows[id],
                       sourceFacts(left) == sourceFacts(right),
                       (a.refunds[id] ?? []).sorted(by: byID) == (b.refunds[id] ?? []).sorted(by: byID),
@@ -307,7 +307,7 @@ public enum LedgerReimbursementSyncMerge {
             candidate.entries = local.entries.filter { !$0.isReimbursementReceipt && !$0.isReimbursementAdjustment }
                 .map { sources[$0.id] ?? $0 } + records.values.sorted(by: byID)
             let system = categories.filter { $0.value.isReimbursementSystemCategory == true }
-            candidate.categories = local.categories.filter { system[$0.id] == nil } + system.values.sorted { $0.id < $1.id }
+            candidate.categories = local.categories.filter { system[$0.id] == nil } + system.values.sorted { $0.id.uuidString < $1.id.uuidString }
             candidate.requireAllocationSchema()
             _ = try ClaimGraph(candidate)
             do {
@@ -324,7 +324,7 @@ public enum LedgerReimbursementSyncMerge {
         }
     }
 
-    private static func byID(_ a: LedgerEntry, _ b: LedgerEntry) -> Bool { a.id < b.id }
+    private static func byID(_ a: LedgerEntry, _ b: LedgerEntry) -> Bool { a.id.uuidString < b.id.uuidString }
 
     private static func sourceFacts(_ source: LedgerEntry) -> LedgerEntry {
         var row = source

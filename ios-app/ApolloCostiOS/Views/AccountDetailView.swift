@@ -6,9 +6,6 @@ struct AccountDetailView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(AssetPreferences.ownerKey) private var ownerEnabled = false
-    @AppStorage(AssetPreferences.cutoffKey) private var throughToday = true
-    @AppStorage("ios.hideAssets") private var amountsHidden = false
     @State private var bookAtOpening: UUID?
     @State private var inScopeAtOpening = false
     @State private var unbilled = false
@@ -21,6 +18,10 @@ struct AccountDetailView: View {
     @State private var error: String?
 
     private var store: LedgerStore { controller.store }
+    private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
+    private var ownerEnabled: Bool { preferences.assetOwnerBookEnabled ?? false }
+    private var throughToday: Bool { preferences.assetsOnlyThroughToday ?? true }
+    private var amountsHidden: Bool { preferences.hidesAssetAmounts ?? false }
     private var owners: LedgerAssetOwnerOptions { AssetPreferences.ownerOptions(store: store, enabled: ownerEnabled) }
     private var cutoff: Date? { LedgerAssetsUIPolicy.currentDisplayCutoff(onlyThroughToday: throughToday, now: Date()) }
     private var account: LedgerAccount? { store.assetDisplayAccount(id: accountID, options: owners) }
@@ -90,7 +91,7 @@ struct AccountDetailView: View {
     private func summary(_ account: LedgerAccount) -> some View {
         let balance = store.assetDisplayBalanceMinor(for: accountID, options: owners, asOf: cutoff)
         let debt = account.kind == .credit
-        let shown = debt ? balance.flatMap { $0 == Int64.min ? nil : max(0, -$0) } : balance
+        let shown = debt ? CreditBillingCalendar.creditDisplayDebtMinor(from: balance) : balance
         return Section {
             VStack(alignment: .leading, spacing: 7) {
                 Text(debt ? "当前欠款" : "账户余额").font(.subheadline).foregroundStyle(theme.muted)
@@ -148,24 +149,13 @@ struct AccountDetailView: View {
     }
 
     private func statementRows(_ rows: [LedgerStore.AccountLedgerRow], account: LedgerAccount, asOf now: Date) -> [LedgerStore.AccountLedgerRow] {
-        let calendar = CreditBillingCalendar()
-        guard account.kind == .credit,
-              let closed = calendar.latestClosedStatement(account: account, asOf: now),
-              let openMonth = calendar.statementMonth(containing: now, account: account),
-              let period = calendar.interval(statementMonth: openMonth, account: account) else {
-            let end = cutoff
-            return rows.filter { row in end.map { row.entry.accountingDate < $0 } ?? true }
-        }
-        if unbilled {
-            return rows.filter { $0.entry.accountingDate >= period.start && $0.entry.accountingDate < period.end && $0.entry.accountingDate <= now }
-        }
-        return rows.filter { $0.entry.accountingDate < closed.interval.end }
+        CreditBillingCalendar().filterStatementItems(rows, date: \.entry.accountingDate, account: account, unbilled: unbilled, cutoff: cutoff, asOf: now)
     }
 
     private func transactions(_ account: LedgerAccount, rows: [LedgerStore.AccountLedgerRow]) -> some View {
+        let billing = CreditBillingCalendar()
         let grouped = Dictionary(grouping: rows) { row in
-            CreditBillingCalendar().statementMonth(containing: row.entry.accountingDate, account: account)
-                ?? Calendar.current.dateInterval(of: .month, for: row.entry.accountingDate)?.start ?? row.entry.accountingDate
+            billing.statementMonthOrCalendarMonth(for: row.entry.accountingDate, account: account)
         }
         return Section(account.kind == .credit ? "账单周期流水" : "账户流水") {
             if grouped.isEmpty { Text("暂无流水").foregroundStyle(theme.muted) }

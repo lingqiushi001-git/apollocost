@@ -241,6 +241,39 @@ public struct CreditBillingCalendar {
         guard let due = nextDueDate(account: account, asOf: now), let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: due).day else { return nil }
         return days == 0 ? "今天还款" : "\(days)天后还款"
     }
+
+    public static func creditDisplayDebtMinor(from balance: Int64?) -> Int64? {
+        balance.flatMap { $0 == Int64.min ? nil : max(0, -$0) }
+    }
+
+    public func statementMonthOrCalendarMonth(for date: Date, account: LedgerAccount) -> Date {
+        statementMonth(containing: date, account: account)
+            ?? calendar.dateInterval(of: .month, for: date)?.start
+            ?? date
+    }
+
+    public func filterStatementItems<T>(
+        _ items: [T],
+        date: (T) -> Date,
+        account: LedgerAccount,
+        unbilled: Bool,
+        cutoff: Date?,
+        asOf now: Date = Date()
+    ) -> [T] {
+        guard account.kind == .credit,
+              let closed = latestClosedStatement(account: account, asOf: now),
+              let openMonth = statementMonth(containing: now, account: account),
+              let period = interval(statementMonth: openMonth, account: account) else {
+            return items.filter { item in cutoff.map { date(item) < $0 } ?? true }
+        }
+        if unbilled {
+            return items.filter {
+                let d = date($0)
+                return d >= period.start && d < period.end && d <= now
+            }
+        }
+        return items.filter { date($0) < closed.interval.end }
+    }
 }
 
 public struct LedgerAccount: Codable, Identifiable, Equatable {
@@ -861,6 +894,29 @@ enum LedgerSheet: Identifiable {
 }
 
 public enum Money {
+    public static func safeSubtract(_ lhs: Int64, _ rhs: Int64) -> Int64? {
+        let result = lhs.subtractingReportingOverflow(rhs)
+        return result.overflow ? nil : result.partialValue
+    }
+
+    public static func saturatedSubtract(_ lhs: Int64, _ rhs: Int64) -> Int64 {
+        boundedMinor(Decimal(lhs) - Decimal(rhs))
+    }
+
+    public static func safeSum<S: Sequence>(_ values: S) -> Int64? where S.Element == Int64 {
+        var total: Int64 = 0
+        for value in values {
+            let next = total.addingReportingOverflow(value)
+            guard !next.overflow else { return nil }
+            total = next.partialValue
+        }
+        return total
+    }
+
+    public static func saturatedSum<S: Sequence>(_ values: S) -> Int64 where S.Element == Int64 {
+        boundedMinor(values.reduce(Decimal(0)) { $0 + Decimal($1) })
+    }
+
     public static func boundedMinor(_ minor: Decimal) -> Int64 {
         let bounded = min(Decimal(Int64.max), max(Decimal(Int64.min), minor))
         return NSDecimalNumber(decimal: bounded).int64Value

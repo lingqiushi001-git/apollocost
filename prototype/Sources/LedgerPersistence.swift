@@ -1056,7 +1056,15 @@ public final class LedgerPersistence {
         let directory = fileURL.deletingLastPathComponent()
         if allowSeeding { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
 
-        guard let data = try readCurrentData() else {
+        let initialData: Data? = if FileManager.default.fileExists(atPath: directory.path) {
+            try LedgerDirectoryLock.withLock(at: directory, exclusive: false) {
+                try readCurrentData()
+            }
+        } else {
+            nil
+        }
+
+        guard let data = initialData else {
             guard allowSeeding else { throw CocoaError(.fileReadNoSuchFile) }
             loadedRevision = .missing
             var document = try seed()
@@ -1085,7 +1093,6 @@ public final class LedgerPersistence {
         loadedRevision = Revision(data)
 
         if document.schemaVersion < LedgerDocument.baseSchemaVersion {
-            try createBackup(beforeMigrating: document.schemaVersion, originalData: data)
             document.migrateToCurrentSchema()
             try save(document)
         }
@@ -1169,7 +1176,12 @@ public final class LedgerPersistence {
                 try validateCompanionReferences(from: previous, to: durableCandidate)
                 previousImages = Set(previous.entries.flatMap(\.attachmentPaths))
             }
-            if let backupLabel { _ = try createBackup(label: backupLabel) }
+            if let backupLabel {
+                _ = try createBackup(label: backupLabel)
+            } else if let previous = previousLedger, let existingData, !replacingEntireLedger,
+                      previous.schemaVersion < durableCandidate.schemaVersion {
+                try createBackup(beforeMigrating: previous.schemaVersion, originalData: existingData)
+            }
             try data.write(to: fileURL, options: .atomic)
             loadedRevision = Revision(data)
             // Keep the exclusive revision lock through the post-commit unlink.
@@ -1268,7 +1280,7 @@ public final class LedgerPersistence {
         }
     }
 
-    func createBackup(label: String) throws -> URL {
+    private func createBackup(label: String) throws -> URL {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             throw CocoaError(.fileNoSuchFile)
         }

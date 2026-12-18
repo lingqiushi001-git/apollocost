@@ -365,25 +365,17 @@ struct LedgerSearchView: View {
     private func matchesTransferComponent(_ row: TransactionRow, direction: EntryKind,
                                           priceQuery: LedgerPriceSearchPolicy.Query?, fuzzy: Bool) -> Bool {
         let entry = row.entry
-        switch query {
-        case "", "全部", "转账": return true
-        case "仅支出": return direction == .expense
-        case "仅收入": return direction == .income
-        case "退款", "报销": return false
-        case "优惠": return row.side == .discount
-        case "不计收支": return entry.excludeFromIncomeExpense
-        case "不计预算": return entry.excludeFromBudget
-        case "包含图片": return !entry.attachmentPaths.isEmpty
-        case "不包含图片": return entry.attachmentPaths.isEmpty
-        case "不包含账户": return row.accountID == nil
-        case "还款": return store.accountForHistoricalDisplay(entry.toAccountID)?.kind == .credit
-        default:
-            let original = row.side == .fee ? entry.originalFeeMinor : entry.originalDiscountMinor
-            if let priceQuery, let price = LedgerPriceSearchPolicy.resolveTransferPrincipal(original ?? rowAmount(row)),
-               LedgerPriceSearchPolicy.matches(price, query: priceQuery, fuzzy: fuzzy) { return true }
-            return [row.side.title, entry.note, store.accountName(row.accountID)]
-                .contains { $0.localizedCaseInsensitiveContains(query) }
-        }
+        return LedgerSearchEngine.matchesTransferComponent(
+            query: query,
+            sideTitle: row.side.title,
+            accountName: store.accountName(row.accountID),
+            toAccountKind: store.accountForHistoricalDisplay(entry.toAccountID)?.kind,
+            entry: entry,
+            amountMinor: rowAmount(row),
+            originalComponentMinor: row.side == .fee ? entry.originalFeeMinor : entry.originalDiscountMinor,
+            isFee: row.side == .fee,
+            fuzzyAmountSearch: fuzzy
+        )
     }
 
     private func rowAmount(_ row: TransactionRow) -> Int64 {

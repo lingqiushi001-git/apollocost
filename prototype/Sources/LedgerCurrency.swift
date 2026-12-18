@@ -20,44 +20,157 @@ public struct LedgerTransferCalculation: Identifiable, Equatable {
     public let explanation: String
 
     public init?(_ entry: LedgerEntry, accountID: UUID, currency: String) {
-        guard entry.kind == .transfer, let leg = entry.foreignTransfer,
-              let from = entry.fromAccountID, let to = entry.toAccountID, from != to,
-              accountID == from || accountID == to else { return nil }
-        id = entry.id
-        sourceCurrency = leg.sourceCurrencyCode ?? entry.currencyCode
-        sourceMinor = leg.sourceAmountMinor ?? entry.originalAmountMinor ?? entry.amountMinor
-        destinationCurrency = leg.destinationCurrencyCode
-        destinationMinor = leg.destinationAmountMinor
-        accountCurrency = currency
-        guard currency == (accountID == from ? sourceCurrency : destinationCurrency),
-              sourceMinor > 0, destinationMinor > 0 else { return nil }
-        accountChange = accountID == from ? -sourceMinor : destinationMinor
-        let reverse = leg.hasSourceSnapshot
-        let input = reverse ? destinationMinor : sourceMinor
-        let output = reverse ? sourceMinor : destinationMinor
-        let inputCode = reverse ? destinationCurrency : sourceCurrency
-        let outputCode = reverse ? sourceCurrency : destinationCurrency
-        guard let rate = reverse ? leg.sourceRate : leg.destinationRate,
-              LedgerCurrency.convert(input, rate: rate) == output,
-              let multiplier = Decimal(string: rate, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
-        lockedRate = rate
-        let lhs = LedgerCurrency.display(input, code: inputCode)
-        let rhs = LedgerCurrency.display(output, code: outputCode)
-        // Show division only for an exact reciprocal. Never recompute the posting with a rounded inverse.
-        let inverse = Decimal(1) / multiplier
-        if inputCode == "CNY", inverse * multiplier == 1, NSDecimalNumber(decimal: inverse).stringValue.count <= 10 {
-            formula = "\(lhs) ÷ \(inverse) = \(rhs)"
+        if entry.kind == .transfer {
+            guard let leg = entry.foreignTransfer,
+                  let from = entry.fromAccountID, let to = entry.toAccountID, from != to,
+                  accountID == from || accountID == to else { return nil }
+            id = entry.id
+            sourceCurrency = leg.sourceCurrencyCode ?? entry.currencyCode
+            sourceMinor = leg.sourceAmountMinor ?? entry.originalAmountMinor ?? entry.amountMinor
+            destinationCurrency = leg.destinationCurrencyCode
+            destinationMinor = leg.destinationAmountMinor
+            accountCurrency = currency
+            guard currency == (accountID == from ? sourceCurrency : destinationCurrency),
+                  sourceMinor > 0, destinationMinor > 0 else { return nil }
+            accountChange = accountID == from ? -sourceMinor : destinationMinor
+            let reverse = leg.hasSourceSnapshot
+            let input = reverse ? destinationMinor : sourceMinor
+            let output = reverse ? sourceMinor : destinationMinor
+            let inputCode = reverse ? destinationCurrency : sourceCurrency
+            let outputCode = reverse ? sourceCurrency : destinationCurrency
+            guard let rate = reverse ? leg.sourceRate : leg.destinationRate,
+                  LedgerCurrency.convert(input, rate: rate) == output,
+                  let multiplier = Decimal(string: rate, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+            lockedRate = rate
+            let lhs = LedgerCurrency.display(input, code: inputCode)
+            let rhs = LedgerCurrency.display(output, code: outputCode)
+            // Show division only for an exact reciprocal. Never recompute the posting with a rounded inverse.
+            let inverse = Decimal(1) / multiplier
+            if inputCode == "CNY", inverse * multiplier == 1, NSDecimalNumber(decimal: inverse).stringValue.count <= 10 {
+                formula = "\(lhs) ÷ \(inverse) = \(rhs)"
+            } else {
+                formula = "\(lhs) × \(multiplier) = \(rhs)"
+            }
+            var lines = ["转出 \(LedgerCurrency.display(sourceMinor, code: sourceCurrency)) → 转入 \(LedgerCurrency.display(destinationMinor, code: destinationCurrency))",
+                         "锁定汇率 1 \(inputCode) = \(rate) \(outputCode)", formula]
+            if reverse { lines.append("按还款金额反算转出账户扣款。") }
+            if sourceCurrency != "CNY", destinationCurrency != "CNY", let base = entry.exchangeRate {
+                lines.append("账本折算 \(lhs) × \(base) = \(LedgerCurrency.display(entry.amountMinor, code: "CNY"))")
+            }
+            lines.append("按交易时的汇率快照折算，分别四舍五入到分。")
+            explanation = lines.joined(separator: "\n")
+            return
+        }
+
+        guard entry.accountID == accountID, [.expense, .income, .refund].contains(entry.kind) else { return nil }
+
+        if entry.kind == .refund, let fx = entry.importedRefundFX {
+            guard fx.sourceAmountMinor > 0 else { return nil }
+            let change: Int64
+            if let posting = entry.thirdCurrencyRefundPosting, posting.accountCurrency == currency {
+                change = posting.roundedAccountMinor
+            } else if currency == fx.sourceCurrencyCode {
+                change = fx.sourceAmountMinor
+            } else if currency == "CNY" {
+                change = entry.amountMinor
+            } else {
+                return nil
+            }
+            id = entry.id
+            sourceCurrency = fx.sourceCurrencyCode
+            sourceMinor = fx.sourceAmountMinor
+            destinationCurrency = "CNY"
+            destinationMinor = entry.amountMinor
+            accountCurrency = currency
+            accountChange = change
+            lockedRate = fx.rateToCNY
+            let lhs = LedgerCurrency.display(fx.sourceAmountMinor, code: fx.sourceCurrencyCode)
+            let rhs = LedgerCurrency.display(entry.amountMinor, code: "CNY")
+            formula = "\(lhs) × \(fx.rateToCNY) = \(rhs)"
+            var lines = ["外币退款 \(lhs) → 折算本位币 \(rhs)", "锁定汇率 1 \(fx.sourceCurrencyCode) = \(fx.rateToCNY) CNY", formula]
+            if let posting = entry.thirdCurrencyRefundPosting {
+                lines.append("第三币种账户入账 \(LedgerCurrency.display(posting.roundedAccountMinor, code: posting.accountCurrency))（1 \(posting.accountCurrency) = \(posting.accountRateToCNY) CNY）")
+            }
+            lines.append("按退款时的汇率快照折算，历史账单不随新汇率变化。")
+            explanation = lines.joined(separator: "\n")
+            return
+        }
+
+        if entry.kind == .refund, let cross = entry.crossCurrencyRefund {
+            let change: Int64
+            if let posting = entry.thirdCurrencyRefundPosting, posting.accountCurrency == currency {
+                change = posting.roundedAccountMinor
+            } else if currency == entry.currencyCode && entry.currencyCode != "CNY" {
+                change = entry.originalAmountMinor ?? cross.roundedTargetMinor
+            } else if currency == "CNY" {
+                change = entry.amountMinor
+            } else {
+                return nil
+            }
+            id = entry.id
+            sourceCurrency = cross.sourceCurrency
+            sourceMinor = cross.sourceMinor
+            destinationCurrency = cross.targetCurrency
+            destinationMinor = cross.roundedTargetMinor
+            accountCurrency = currency
+            accountChange = change
+            let isTargetCNY = cross.targetCurrency == "CNY"
+            lockedRate = isTargetCNY ? cross.sourceRateToCNY : cross.targetRateToCNY
+            let lhs = LedgerCurrency.display(cross.sourceMinor, code: cross.sourceCurrency)
+            let rhs = LedgerCurrency.display(cross.roundedTargetMinor, code: cross.targetCurrency)
+            if isTargetCNY {
+                formula = "\(lhs) × \(cross.sourceRateToCNY) = \(rhs)"
+            } else if cross.sourceCurrency == "CNY" {
+                formula = "\(lhs) ÷ \(cross.targetRateToCNY) ≈ \(rhs)"
+            } else {
+                formula = "\(lhs) × \(cross.sourceRateToCNY) ÷ \(cross.targetRateToCNY) ≈ \(rhs)"
+            }
+            var lines = ["跨币退款 \(lhs) → 冲抵原支出币种 \(rhs)", formula]
+            if cross.sourceCurrency != "CNY" {
+                lines.append("源币报价：1 \(cross.sourceCurrency) = \(cross.sourceRateToCNY) CNY")
+            }
+            if cross.targetCurrency != "CNY" {
+                lines.append("目标币报价：1 \(cross.targetCurrency) = \(cross.targetRateToCNY) CNY（本位币折算 \(LedgerCurrency.display(cross.baseMinor, code: "CNY"))）")
+            }
+            if let posting = entry.thirdCurrencyRefundPosting {
+                lines.append("到账账户（\(posting.accountCurrency)）入账 \(LedgerCurrency.display(posting.roundedAccountMinor, code: posting.accountCurrency))（1 \(posting.accountCurrency) = \(posting.accountRateToCNY) CNY）")
+            }
+            lines.append("按退款时的汇率快照折算，历史账单不随新汇率变化。")
+            explanation = lines.joined(separator: "\n")
+            return
+        }
+
+        guard entry.currencyCode != "CNY",
+              let original = entry.originalAmountMinor, original > 0,
+              let rate = entry.exchangeRate else { return nil }
+        let signedOriginal = original - (entry.originalDiscountMinor ?? 0)
+        let change: Int64
+        if currency == entry.currencyCode {
+            change = entry.kind == .expense ? -signedOriginal : signedOriginal
+        } else if currency == "CNY" {
+            let base = entry.kind == .expense ? entry.expensePaidMinor : entry.amountMinor
+            change = entry.kind == .expense ? -base : base
         } else {
-            formula = "\(lhs) × \(multiplier) = \(rhs)"
+            return nil
         }
-        var lines = ["转出 \(LedgerCurrency.display(sourceMinor, code: sourceCurrency)) → 转入 \(LedgerCurrency.display(destinationMinor, code: destinationCurrency))",
-                     "锁定汇率 1 \(inputCode) = \(rate) \(outputCode)", formula]
-        if reverse { lines.append("按还款金额反算转出账户扣款。") }
-        if sourceCurrency != "CNY", destinationCurrency != "CNY", let base = entry.exchangeRate {
-            lines.append("账本折算 \(lhs) × \(base) = \(LedgerCurrency.display(entry.amountMinor, code: "CNY"))")
-        }
-        lines.append("按交易时的汇率快照折算，分别四舍五入到分。")
-        explanation = lines.joined(separator: "\n")
+        id = entry.id
+        sourceCurrency = entry.currencyCode
+        sourceMinor = original
+        destinationCurrency = "CNY"
+        destinationMinor = entry.amountMinor
+        accountCurrency = currency
+        accountChange = change
+        lockedRate = rate
+        let lhs = LedgerCurrency.display(original, code: entry.currencyCode)
+        let rhs = LedgerCurrency.display(entry.amountMinor, code: "CNY")
+        formula = "\(lhs) × \(rate) = \(rhs)"
+        let kindLabel = entry.kind == .refund ? "外币退款" : entry.kind == .income ? "外币收入" : "外币支出"
+        explanation = [
+            "\(kindLabel) \(lhs) → 折算本位币 \(rhs)",
+            "锁定汇率 1 \(entry.currencyCode) = \(rate) CNY",
+            formula,
+            "按交易时的汇率快照折算，历史账单不随新汇率变化。"
+        ].joined(separator: "\n")
     }
 }
 

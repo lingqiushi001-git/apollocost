@@ -17,6 +17,12 @@ public struct LedgerSplitGroup: Identifiable {
     }
     public var hitLabel: String { "组合付款 · 命中 \(members.count)/\(accountCount) 户" }
 
+    /// Deterministic timezone-independent persisted refund date check.
+    /// Allows same-day clock differences up to 24h while blocking prior-day refunds regardless of device TimeZone.
+    public static func isValidPersistedRefundDate(refundDate: Date, sourceDate: Date) -> Bool {
+        Int64(floor(refundDate.timeIntervalSince1970)) > Int64(floor(sourceDate.timeIntervalSince1970)) - 86_400
+    }
+
     static func validate(_ entries: [LedgerEntry]) throws {
         func invalid(_ message: String) -> DecodingError {
             .dataCorrupted(.init(codingPath: [], debugDescription: "组合付款" + message))
@@ -61,7 +67,7 @@ public struct LedgerSplitGroup: Identifiable {
             for id in sources {
                 guard let member = byID[id]?.first, member.isSplitGroupMember else { continue }
                 guard row.bookID == member.bookID, row.kind == .refund || row.isReimbursementReceipt,
-                      row.kind == .refund ? Calendar.current.startOfDay(for: row.date) >= Calendar.current.startOfDay(for: member.date) : row.date >= member.date
+                      row.kind == .refund ? isValidPersistedRefundDate(refundDate: row.date, sourceDate: member.date) : row.date >= member.date
                 else { throw invalid("关联凭证账本或日期无效") }
             }
         }

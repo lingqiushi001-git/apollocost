@@ -108,9 +108,6 @@ struct StatsView: View {
     @Environment(\.verticalSizeClass) var verticalSizeClass
     @Environment(\.calendar) private var calendar
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(AssetPreferences.cutoffKey) var asOfToday = true
-    @AppStorage(AssetPreferences.ownerKey) private var ownerEnabled = false
-    @AppStorage("ios.statistics.colorsBalance") var colorsBalance = true
 
     @State var cycle = StatisticsCycle.month
     @State var date = Date()
@@ -140,6 +137,9 @@ struct StatsView: View {
 
     var store: LedgerStore { controller.store }
     var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
+    var asOfToday: Bool { preferences.assetsOnlyThroughToday ?? true }
+    private var ownerEnabled: Bool { preferences.assetOwnerBookEnabled ?? false }
+    var colorsBalance: Bool { preferences.statisticsColorsBalance ?? true }
     var display: LedgerStatisticsDisplayOptions {
         LedgerStatisticsDisplayOptions(allowsCustomStatisticsRange: preferences.allowsCustomStatisticsRange ?? true,
                                        showsNonConsumptionPeriods: preferences.showsNonConsumptionPeriods ?? false)
@@ -189,7 +189,7 @@ struct StatsView: View {
             case .budgets: BudgetCenterView(date: cycle.isRange ? controller.month : date)
             case .filters: StatisticsFilterSheet(scope: $scope, document: store.searchDocument,
                                                  showsHidden: store.showsHiddenAccountsAndBills)
-            case .order: StatisticsSettingsSheet(colorsBalance: $colorsBalance)
+            case .order: StatisticsSettingsSheet()
             case .reimbursements: ReimbursementCenterView(statisticsScope: scope, pendingIdentities: pendingIdentities)
             case .date: dateSheet
             case .bills: if let billRoute { StatisticsBillListView(route: billRoute) }

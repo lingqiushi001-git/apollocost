@@ -84,3 +84,84 @@ public enum LedgerExcelExporter {
         return xml + "</sheetData><autoFilter ref=\"A1:\(lastColumn)\(rows.count)\"/></worksheet>"
     }
 }
+
+extension LedgerDocument {
+    /// Produces a self-contained export scope using a fixed-point transitive closure
+    /// for single-entry exports (closing over split groups, refunds, claim receipts, and adjustments).
+    public func scopedForExport(bookID: UUID?, interval: DateInterval?, entryID: UUID?) -> LedgerDocument {
+        guard bookID != nil || interval != nil || entryID != nil else { return self }
+
+        let filteredEntries: [LedgerEntry]
+        if let entryID {
+            let candidates = entries.filter { $0.id == entryID && (bookID == nil || $0.bookID == bookID) }
+            if let target = candidates.first {
+                let scopedBookID = target.bookID
+                let bookEntries = entries.filter { $0.bookID == scopedBookID }
+                var relatedIDs: Set<UUID> = [target.id]
+                var relatedGroups: Set<UUID> = []
+                if let groupID = target.splitGroupID { relatedGroups.insert(groupID) }
+
+                var previousCount = 0
+                var previousGroupCount = 0
+                while relatedIDs.count != previousCount || relatedGroups.count != previousGroupCount {
+                    previousCount = relatedIDs.count
+                    previousGroupCount = relatedGroups.count
+                    for entry in bookEntries {
+                        if relatedIDs.contains(entry.id) {
+                            if let groupID = entry.splitGroupID { relatedGroups.insert(groupID) }
+                            if let sourceID = entry.sourceExpenseID { relatedIDs.insert(sourceID) }
+                            relatedIDs.formUnion(entry.claimSourceIDs)
+                            if let adjReceiptID = entry.reimbursementAdjustmentReceiptID {
+                                relatedIDs.insert(adjReceiptID)
+                            }
+                        }
+                        if let groupID = entry.splitGroupID, relatedGroups.contains(groupID) {
+                            relatedIDs.insert(entry.id)
+                        }
+                        if let sourceID = entry.sourceExpenseID, relatedIDs.contains(sourceID) {
+                            relatedIDs.insert(entry.id)
+                        }
+                        if !entry.claimSourceIDs.isEmpty && !entry.claimSourceIDs.isDisjoint(with: relatedIDs) {
+                            relatedIDs.insert(entry.id)
+                            relatedIDs.formUnion(entry.claimSourceIDs)
+                        }
+                        if let adjID = entry.reimbursementAdjustmentReceiptID, relatedIDs.contains(adjID) {
+                            relatedIDs.insert(entry.id)
+                        }
+                    }
+                }
+                filteredEntries = bookEntries.filter { relatedIDs.contains($0.id) }
+            } else {
+                filteredEntries = []
+            }
+        } else {
+            filteredEntries = entries.filter { entry in
+                if let bookID, entry.bookID != bookID { return false }
+                if let interval {
+                    let day = entry.accountingDate
+                    return day >= interval.start && day < interval.end
+                }
+                return true
+            }
+        }
+
+        var usedBookIDs = Set(filteredEntries.compactMap(\.bookID))
+        if let bookID { usedBookIDs.insert(bookID) }
+        var usedAccountIDs = Set<UUID>()
+        for entry in filteredEntries {
+            usedAccountIDs.formUnion(entry.referencedAccountIDs)
+        }
+
+        var scoped = self
+        scoped.entries = filteredEntries
+        scoped.books = usedBookIDs.isEmpty ? books : books.filter { usedBookIDs.contains($0.id) }
+        if entryID != nil {
+            scoped.accounts = accounts.filter { usedAccountIDs.contains($0.id) }
+        } else {
+            scoped.accounts = accounts.filter { account in
+                usedAccountIDs.contains(account.id) || (bookID == nil || account.bookID == bookID)
+            }
+        }
+        return scoped
+    }
+}

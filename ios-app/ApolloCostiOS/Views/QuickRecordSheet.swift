@@ -32,7 +32,6 @@ struct QuickRecordSheet: View {
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(AssetPreferences.enabledKey) private var legacyAssetsEnabled = true
     @StateObject private var draft: EntryDraft
     @State private var expandedParent: UUID?
     @State private var categoryRequest: CategoryRequest?
@@ -84,7 +83,7 @@ struct QuickRecordSheet: View {
     private var code: String { draft.currencyCode ?? "CNY" }
     private var store: LedgerStore { controller.store }
     private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { openingPreferences ?? store.recordPreferencesSnapshot }
-    private var assetsEnabled: Bool { preferences.assetsEnabled ?? legacyAssetsEnabled }
+    private var assetsEnabled: Bool { preferences.assetsEnabled ?? true }
     private var uses24Hours: Bool { preferences.uses24HourTime ?? true }
     private var english: Bool { locale.language.languageCode?.identifier == "en" }
     private var recordBookID: UUID? { isTemplateFlow ? openingBookID : store.activeBookID }

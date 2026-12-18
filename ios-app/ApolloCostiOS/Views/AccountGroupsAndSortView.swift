@@ -45,9 +45,6 @@ struct AccountGroupsAndSortView: View {
 
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
-    @AppStorage(AssetPreferences.ownerKey) private var ownerEnabled = false
-    @AppStorage(AssetPreferences.cutoffKey) private var asOfToday = true
-    @AppStorage("ios.hideAssets") private var hideAssets = false
     @State private var tab: Tab
     @State private var bookID: UUID?
     @State private var hasOpened = false
@@ -67,6 +64,10 @@ struct AccountGroupsAndSortView: View {
     }
 
     private var store: LedgerStore { controller.store }
+    private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
+    private var ownerEnabled: Bool { preferences.assetOwnerBookEnabled ?? false }
+    private var asOfToday: Bool { preferences.assetsOnlyThroughToday ?? true }
+    private var hideAssets: Bool { preferences.hidesAssetAmounts ?? false }
     private var ownerOptions: LedgerAssetOwnerOptions {
         AssetPreferences.ownerOptions(store: store, enabled: ownerEnabled)
     }

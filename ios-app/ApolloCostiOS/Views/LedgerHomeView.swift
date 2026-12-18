@@ -5,7 +5,6 @@ struct LedgerHomeView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicType
-    @AppStorage(AssetPreferences.enabledKey) private var legacyAssetsEnabled = true
     @State private var sheet: HomeSheet?
     let onRecord: () -> Void
     @State private var detail: TransactionRow?
@@ -31,7 +30,7 @@ struct LedgerHomeView: View {
 
     private var store: LedgerStore { controller.store }
     private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
-    private var assetsEnabled: Bool { preferences.assetsEnabled ?? legacyAssetsEnabled }
+    private var assetsEnabled: Bool { preferences.assetsEnabled ?? true }
     private var dockConfig: LedgerIOSDockConfiguration {
         LedgerIOSDockConfiguration.resolve(values: preferences, assetsEnabled: assetsEnabled)
     }
@@ -170,8 +169,7 @@ struct LedgerHomeView: View {
     }
 
     private func dayHeader(_ date: Date) -> some View {
-        let dayInterval = Calendar.current.dateInterval(of: .day, for: date)
-        let dayTotals = dayInterval.map { store.incomeExpenseStatistics(from: $0.start, to: $0.end) }
+        let dayTotals = store.dailyIncomeExpenseSummary(for: date)
         return HStack {
             Text(date, format: .dateTime.month().day().weekday(.wide))
             Spacer()
@@ -339,8 +337,8 @@ struct LedgerHomeView: View {
     }
 
     private var summary: some View {
-        let totals = store.incomeExpenseStatistics(from: period.start, to: period.end)
-        let netBalance = totals.income - totals.expense
+        let totals = store.homeSummaryTotals(from: period.start, to: period.end)
+        let netBalance = totals.netBalance
         let metric = LedgerHomeSummaryMetric(rawValue: preferences.homeSummaryPrimaryMetric ?? "") ?? .expense
         let budgetEnabled = preferences.budgetEnabled ?? true
         let balance = store.budgetBalance(cycle: .month, for: controller.month)
@@ -406,7 +404,7 @@ struct LedgerHomeView: View {
             }
 
             HStack {
-                secondaryMetricView(metric: metric, totals: totals, netBalance: netBalance)
+                secondaryMetricView(metric: metric, totals: totals)
                 Spacer()
                 if budgetEnabled, let remaining = balance.remaining {
                     Text(remaining < 0 ? "超支 " : "余预算 ") + Text(display(remaining).replacingOccurrences(of: "-", with: "")).bold()
@@ -421,7 +419,7 @@ struct LedgerHomeView: View {
     }
 
     @ViewBuilder
-    private func secondaryMetricView(metric: LedgerHomeSummaryMetric, totals: (income: Int64, expense: Int64), netBalance: Int64) -> some View {
+    private func secondaryMetricView(metric: LedgerHomeSummaryMetric, totals: (income: Int64, expense: Int64, netBalance: Int64)) -> some View {
         switch metric {
         case .expense:
             Text("收入 ") + Text(display(totals.income)).foregroundColor(theme.income).bold()

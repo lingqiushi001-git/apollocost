@@ -309,7 +309,9 @@ extension StatsView {
                 error = store.updateRecordPreferences { $0.showsNonConsumptionPeriods = !hides }
             }))
             .font(.subheadline)
-            Toggle("结余染色", isOn: $colorsBalance).font(.subheadline)
+            Toggle("结余染色", isOn: Binding(get: { colorsBalance }, set: { value in
+                error = store.updateRecordPreferences { $0.statisticsColorsBalance = value }
+            })).font(.subheadline)
             ScrollView(.horizontal) {
                 Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 10) {
                     GridRow {
@@ -395,7 +397,9 @@ extension StatsView {
     private var assetTrend: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(assetMetric.chartTitle).accessibilityLabel(assetMetric.chartTitle).font(.headline).accessibilityAddTraits(.isHeader)
-            Toggle("仅统计至今日", isOn: $asOfToday).font(.subheadline)
+            Toggle("仅统计至今日", isOn: Binding(get: { asOfToday }, set: { value in
+                error = store.updateRecordPreferences { $0.assetsOnlyThroughToday = value }
+            })).font(.subheadline)
             StatisticsChoicePicker(title: "资产指标", selection: $assetMetric, choices: AssetMetric.allCases)
             if assets.isEmpty {
                 StatisticsNotice(text: "此期间在今日之后。取消「仅统计至今日」可查看已录入的未来流水。")

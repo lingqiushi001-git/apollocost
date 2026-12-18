@@ -217,6 +217,18 @@ public final class LedgerFilePreferences: NSObject, LedgerPreferenceStorage {
         }
     }
 
+    /// Capture a verified companion snapshot and revision token before taking a
+    /// ledger directory lock. Lock order is always `lock` -> `LedgerDirectoryLock`.
+    public func checkedSnapshotAndRevisionToken() throws -> (snapshot: LedgerLocalPreferenceSnapshot, revisionToken: Data?) {
+        lock.lock(); defer { lock.unlock() }
+        if let saveError { throw LedgerFilePreferenceError.unresolvedSaveFailure(saveError) }
+        return try LedgerDirectoryLock.withLock(at: parentURL, exclusive: false) {
+            try verifyRevision()
+            try typedSnapshot.validate()
+            return (typedSnapshot, diskDigest.map { Data($0) })
+        }
+    }
+
     /// Capture a verified companion revision before preparing a ledger write.
     /// The caller must check it again while holding the shared directory lock.
     func checkedRevisionToken() throws -> Data? {
@@ -230,7 +242,7 @@ public final class LedgerFilePreferences: NSObject, LedgerPreferenceStorage {
 
     /// Caller holds LedgerDirectoryLock for this same directory. Do not acquire
     /// the preferences mutex here: writers take that mutex before the directory lock.
-    func verifyRevisionTokenUnderDirectoryLock(_ expected: Data?) throws {
+    public func verifyRevisionTokenUnderDirectoryLock(_ expected: Data?) throws {
         _ = try Self.checkedParent(parentURL, expected: parentIdentity)
         let current = try Self.readBytes(at: fileURL).map { Data(SHA256.hash(data: $0)) }
         guard current == expected else { throw LedgerFilePreferenceError.changedOnDisk }

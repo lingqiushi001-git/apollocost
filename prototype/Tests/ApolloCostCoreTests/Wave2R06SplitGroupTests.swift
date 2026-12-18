@@ -140,8 +140,10 @@ struct Wave2R06SplitGroupTests {
         lines[0].amountText = "15"
         try ok(edit.applySplitPayment(lines, total: 5500))
         #expect(s.splitPaymentImpact(lines)?.contains(Money.display(1100)) == true)
+        #expect(s.save(edit) != nil)
         #expect(try Data(contentsOf: s.fileURL) == bytes)
-        try ok(s.save(edit))
+        let preview = try #require(s.expenseEditPreview(edit))
+        try ok(s.save(edit, confirming: preview))
         #expect(s.entries.first { $0.reimbursementAdjustmentReceiptID == first.id }?.amountMinor == 1100)
         #expect(s.balanceMinor(for: s.accounts[2].id) == 2000)
     }

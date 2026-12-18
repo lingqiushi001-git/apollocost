@@ -13,14 +13,10 @@ enum BorrowDirection: String, CaseIterable {
 struct BorrowManagerView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
-    @AppStorage(AssetPreferences.borrowedKey) private var showBorrowed = true
-    @AppStorage(AssetPreferences.lentKey) private var showLent = true
-    @AppStorage("ios.hideAssets") private var hideAmounts = false
-    @AppStorage(AssetPreferences.ownerKey) private var ownerEnabled = false
-    @AppStorage(AssetPreferences.cutoffKey) private var asOfToday = true
     @State private var direction: BorrowDirection
     @State private var archived = false
     @State private var creation: Creation?
+    @State private var preferenceError: String?
 
     private struct Creation: Identifiable {
         let id = UUID()
@@ -33,6 +29,16 @@ struct BorrowManagerView: View {
     }
 
     private var store: LedgerStore { controller.store }
+    private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
+    private var hideAmounts: Bool { preferences.hidesAssetAmounts ?? false }
+    private var ownerEnabled: Bool { preferences.assetOwnerBookEnabled ?? false }
+    private var asOfToday: Bool { preferences.assetsOnlyThroughToday ?? true }
+    private var showBorrowed: Bool {
+        (preferences.showsBorrowShortcuts ?? true) && (preferences.showBorrowedInAssets ?? true)
+    }
+    private var showLent: Bool {
+        (preferences.showsBorrowShortcuts ?? true) && (preferences.showLentInAssets ?? true)
+    }
     private var options: LedgerAssetOwnerOptions { AssetPreferences.ownerOptions(store: store, enabled: ownerEnabled) }
     private var cutoff: Date? { LedgerAssetsUIPolicy.currentDisplayCutoff(onlyThroughToday: asOfToday, now: .now) }
     private var members: [LedgerAccount] {
@@ -56,9 +62,23 @@ struct BorrowManagerView: View {
                         Label(reason, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(theme.muted)
                     }
                 }.padding(.vertical, 4)
-                Picker("显示范围", selection: direction == .borrowed ? $showBorrowed : $showLent) {
+                Picker("显示范围", selection: Binding(
+                    get: { direction == .borrowed ? showBorrowed : showLent },
+                    set: { value in
+                        preferenceError = store.updateRecordPreferences {
+                            if value { $0.showsBorrowShortcuts = true }
+                            if direction == .borrowed { $0.showBorrowedInAssets = value }
+                            else { $0.showLentInAssets = value }
+                        }
+                    }
+                )) {
                     Text("仅显示在当前页").tag(false)
                     Text("同时显示在资产首页").tag(true)
+                }
+                .alert("设置未保存", isPresented: Binding(get: { preferenceError != nil }, set: { if !$0 { preferenceError = nil } })) {
+                    Button("好", role: .cancel) { preferenceError = nil }
+                } message: {
+                    Text(preferenceError ?? "")
                 }
             } footer: {
                 Text("合计包含已归档且仍计入资产的合同。")
@@ -114,7 +134,6 @@ private func borrowMoney(_ minor: Int64?, hidden: Bool) -> String {
 private struct BorrowContractDetail: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
-    @AppStorage("ios.hideAssets") private var hideAmounts = false
     let accountID: UUID
     let direction: BorrowDirection
     let options: LedgerAssetOwnerOptions
@@ -135,6 +154,7 @@ private struct BorrowContractDetail: View {
     }
 
     private var store: LedgerStore { controller.store }
+    private var hideAmounts: Bool { store.recordPreferencesSnapshot.hidesAssetAmounts ?? false }
 
     var body: some View {
         LedgerForm {

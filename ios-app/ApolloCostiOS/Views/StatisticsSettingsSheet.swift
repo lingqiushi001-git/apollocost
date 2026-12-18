@@ -4,7 +4,6 @@ import SwiftUI
 struct StatisticsSettingsSheet: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
-    @Binding var colorsBalance: Bool
     @State private var error: String?
 
     private var store: LedgerStore { controller.store }
@@ -34,7 +33,7 @@ struct StatisticsSettingsSheet: View {
                 Section {
                     Toggle("允许全部与自定义范围", isOn: option(\.allowsCustomStatisticsRange, default: true))
                     Toggle("显示无消费期", isOn: option(\.showsNonConsumptionPeriods, default: false))
-                    Toggle("结余染色", isOn: $colorsBalance)
+                    Toggle("结余染色", isOn: option(\.statisticsColorsBalance, default: true))
                 } header: {
                     Text("统计偏好")
                 } footer: {

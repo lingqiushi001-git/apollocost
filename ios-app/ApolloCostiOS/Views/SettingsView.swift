@@ -5,7 +5,6 @@ struct SettingsView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
-    @AppStorage("ios.statistics.colorsBalance") private var colorsBalance = true
     @State private var route: Route?
     @State private var returnAfterDismissal = false
     @State private var replacement: Replacement?
@@ -163,7 +162,7 @@ struct SettingsView: View {
         case .reimbursements: ReimbursementCenterView()
         case .currency: CurrencySettingsView()
         case .assets: SettingsPage { AssetSettingsView() }
-        case .statistics: StatisticsSettingsSheet(colorsBalance: $colorsBalance)
+        case .statistics: StatisticsSettingsSheet()
         case .templates: TemplatesView(management: true, onReturnHome: { returnAfterDismissal = true })
         case .refunds: SettingsPage { RefundSettingsView() }
         case .books: LedgerBookPicker(managesBooks: true)

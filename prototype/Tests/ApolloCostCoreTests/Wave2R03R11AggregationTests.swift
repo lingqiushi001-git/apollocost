@@ -183,8 +183,15 @@ struct Wave2R03R11AggregationTests {
         let bytes = try Data(contentsOf: url)
         let preview = try #require(s.expenseEditPreview(draft))
         #expect(preview.text.contains("¥0.30") && preview.text.contains("¥2.00") && preview.text.contains("¥3.00"))
-        if !split {
-            #expect(s.save(draft) != nil)
+        #expect(s.save(draft) != nil)
+        if split {
+            var staleLines = draft.splitLines
+            staleLines[0].amountText = "1.60"
+            try ok(draft.applySplitPayment(staleLines, total: 1390))
+            #expect(s.save(draft, confirming: preview) != nil)
+            staleLines[0].amountText = "1.70"
+            try ok(draft.applySplitPayment(staleLines, total: 1400))
+        } else {
             draft.amountText = "1.60"
             #expect(s.save(draft, confirming: preview) != nil)
             draft.amountText = "1.70"
