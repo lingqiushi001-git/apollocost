@@ -9,7 +9,13 @@ date: 2026-12-13
 
 # ApolloCost 1.0 产品需求、核心业务流程与双端架构蓝图
 
-> **文档定位与状态说明**：本蓝图基于已冻结的 `v0.9-baseline` 主干资产（[prototype/Sources](file:///Users/apollo/Workspace/apps/Apollo-Cost/prototype/Sources) 下 **96 个 `.swift` 源文件、约 49,657 行代码、数据模型 Schema v44**）起草，作为 **Mac + iOS 双端全功能对等 + Apple CloudKit 私有库自动同步**的 1.0 顶层设计基线（**17 项产品与财务规则已于 2026-12-13 正式签收定稿**）。
+> [!IMPORTANT]
+> **历史基线与章节替代声明（2026-12-18）**：本文档为 2026-12-13 起草的初始顶层蓝图；以下章节已被后续锁定方案或工程落地替代，**实施与评审请勿直接引用**：
+> - **第四章（iOS 全局导航与首页原型）**：已被 [IOS_1.0_IA_AND_UX_REDESIGN.md](./IOS_1.0_IA_AND_UX_REDESIGN.md) 替代（采用自定义 4 Tab 底栏，无居中 `+` 按钮；R13 正常补记静默，仅失败或触限出提示）。
+> - **§5.2（Core 抽离与 4 项依赖解耦）**：已在 `ApolloCostCore` 中完成落地，ZIP 改用自研纯 Swift `LedgerZipArchive.swift`（无需 `ZIPFoundation`）。
+> - **§5.3（CloudKit 记录模型）与里程碑 M2/M3 顺序**：Phase 1–4 iOS 端已先于 CloudKit 落地；§5.3 中引用已删除的 `splitLines`、时间 LWW 覆盖与本地偏好同步与 **Schema v45 / Wave 3A** 冲突，Phase 5 启动前须按 Zero-Decision 规范重编详设。
+>
+> **文档定位与状态说明**：本蓝图基于早期 `v0.9-baseline` 资产起草（现活跃核心已演进至 Schema v45 与双端共享包）。
 > - **已验证基线事实**：本地多账本/多账户、跨币历史汇率、退款报销状态机、预算结转、周期/分期/存钱、微信/CSV/XLSX/OCR 导入、Excel 导出与带附件备份恢复已在 `v0.9-baseline` 中实现并通过隔离回归。
 > - **1.0 新增设计范围**：`ApolloCostCore` 跨平台 Swift Package 抽离、4 处 macOS 独占依赖解耦、`ApolloCostSync`（CloudKit 私有库增量同步与冲突裁决）、iOS 1.0 原生 SwiftUI 全功能端及 17 项产品规则口径定稿。
 

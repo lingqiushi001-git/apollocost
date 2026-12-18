@@ -4,10 +4,16 @@ domain: product/apollocost
 source_bot: antigravity
 type: index
 status: 待验收
-date: 2026-12-14
+date: 2026-12-18
 ---
 
 # ApolloCost v1.0 文档与验收总览
+
+> [!IMPORTANT]
+> **单一真相源（SSOT）分级治理口径（2026-12-18 收口）**：
+> - **活跃权威文档（仅 3 份，下游实施唯一依据）**：本索引（`docs/v1.0/README.md`）、[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（配合 [WAVE2_EXECUTION_PLAN.md](./WAVE2_EXECUTION_PLAN.md) 锁定口径）以及 [IOS_1.0_IA_AND_UX_REDESIGN.md](./IOS_1.0_IA_AND_UX_REDESIGN.md)。
+> - **其余文档定位**：产品蓝图、规则详设正文（以附录 C 为准）、功能盘点与历史交接/Phase 1–4 验收均降级为**背景参考或历史快照**，存在冲突时以上述 3 份活跃文档与当前源码为准。
+> - **Zero-Decision 编码门禁**：iOS 第 3–5 站、Wave 3B（P02 商业化）、Phase 5（CloudKit/安全）与 Mac 1.0 自主重构在补齐含精确文件白名单与断言的定案计划前，**禁止直接派单编码**（详见 [EGM_AUDIT_REPORT_20261217.md](./EGM_AUDIT_REPORT_20261217.md)）。
 
 本索引用于汇总 ApolloCost v1.0 阶段的产品蓝图、功能清单、双端共享架构及各阶段实证验收记录，便于在多阶段交接与端到端复核时快速定位权威状态。
 
@@ -33,7 +39,7 @@ date: 2026-12-14
 | **Phase 3B** | 存钱计划、记账模板、记账小票、7 张统计卡、12 汇总检索与共享批量编辑 | **已完成** | [PHASE3B_VERIFICATION.md](../../ios-app/PHASE3B_VERIFICATION.md) |
 | **Phase 4** | 全量设置项对齐（4 主题/8 数字字体/23 衍生图标/个性化导航）、3-Sheet Excel、v3 备份恢复与 `apollocost://` 短链 | **已完成** | [PHASE4_VERIFICATION.md](../../ios-app/PHASE4_VERIFICATION.md) |
 | **Phase 5** | CloudKit 私有同步（`CKSyncEngine`）、密码 / Face ID / Touch ID、加密备份与 iCloud 设备锁 | **未开始（需付费 Apple 开发者账号；Wave 3A 纯 Core 合成账本同步前置演练已完成）** | [WAVE3A_VERIFICATION.md](./WAVE3A_VERIFICATION.md) |
-| **Phase 6** | AI 对话助手 / 智能分析（当前仅保留底部右侧 `✦` 占位入口） | **明确延后** | — |
+| **Phase 6** | AI 对话助手 / 智能分析（默认底栏仅含账本/统计/资产/我的，`✦` 默认隐藏，支持在设置中选左浮/右浮/内嵌占位） | **明确延后** | — |
 
 > 注：Phase 3 验收按交付切片拆分为 `PHASE3A_VERIFICATION.md` 与 `PHASE3B_VERIFICATION.md`，无独立的 `PHASE3_VERIFICATION.md`。
 
@@ -48,11 +54,12 @@ date: 2026-12-14
 - **Wave 3A 同步前置演练实证验收记录**：[WAVE3A_VERIFICATION.md](./WAVE3A_VERIFICATION.md)（Slice 1–3：R13/R06/R05 合成账本多端离线合并与冲突隔离，Core `146/146`，本地提交 `e0c03de` / `01e8efb` / `385fb46`；不含真实 CloudKit/iCloud 与 P02）
 - **远期大版本规划与 Backlog 沉淀**：[APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md](./APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md)（共同记账/共享账本、投资记账与双向资金联动及待办收口）
 - **功能清单与分期规划**：[APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md](./APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md)
-- **阶段总结与交接**：
+- **EGM 独立全面审计与源码漂移报告（2026-12-17）**：[EGM_AUDIT_REPORT_20261217.md](./EGM_AUDIT_REPORT_20261217.md)（P0/P1 整改路线、5 项待拍板决策与 YAGNI 裁决） · [2026-12-17_DRIFT_REPORT.md](./2026-12-17_DRIFT_REPORT.md)（设计与源码漂移台账）
+- **历史阶段总结与交接（`[历史归档]`，禁止直接作为后续派单入口）**：
   - [SESSION_SUMMARY_20261207.md](./SESSION_SUMMARY_20261207.md)
   - [SESSION_SUMMARY_20261208.md](./SESSION_SUMMARY_20261208.md)
   - [SESSION_SUMMARY_20261208_HANDOFF.md](./SESSION_SUMMARY_20261208_HANDOFF.md)
-  - [SESSION_SUMMARY_20261214_HANDOFF.md](./SESSION_SUMMARY_20261214_HANDOFF.md)
+  - [SESSION_SUMMARY_20261214_HANDOFF.md](./SESSION_SUMMARY_20261214_HANDOFF.md)（第 2 站已落地收口）
 - **产品口径决策清单**：[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（P01–P02、R01–R15 已于 2026-12-13 全部签收定稿）
 
 ---

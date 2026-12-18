@@ -3,11 +3,14 @@ title: ApolloCost Phase 2A 特殊交易与多周期预算验收记录
 domain: 财务产品
 source_bot: Codex
 type: 工程验收记录
-status: 待验收
+status: 历史快照
 date: 2026-12-08
 ---
 
 # Phase 2A 验收记录
+
+> [!NOTE]
+> **历史阶段验收快照**：本文件记录当时 Phase 2A 提交前使用合成账本执行的验证结果（其中第 49 行提及的 `verify-grouped-claim-edit.sh` 与 `verify-batch-boundaries.sh` 历史失败已于后续 Wave 2 阶段修复通过，详见 [WAVE2_EXECUTION_PLAN.md](../docs/v1.0/WAVE2_EXECUTION_PLAN.md#L115)）；最新口径以 [docs/v1.0/README.md](../docs/v1.0/README.md) 为准。
 
 ## 交付范围
 

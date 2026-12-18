@@ -3,11 +3,14 @@ title: ApolloCost Phase 1 原生 iOS 工程验收记录
 domain: 财务产品
 source_bot: Codex
 type: 工程验收记录
-status: 待验收
+status: 历史快照
 date: 2026-12-08
 ---
 
 # Phase 1 验收记录
+
+> [!NOTE]
+> **历史阶段验收快照**：本文件记录当时 Phase 1（当时最低基线及早先规则背景）下使用合成账本执行的编译与回归结果，不代表当前最新主干状态；最新规则、架构与验证口径请以 [docs/v1.0/README.md](../docs/v1.0/README.md) 为准。
 
 原生应用直接链接本地 Swift 包 `ApolloCostCore`。iOS 模拟器目标的编译和链接、macOS 便携预览构建及核心回归已通过。模拟器启动、真实界面截图和 Vision 成功识别的设备体验仍待验收。
 

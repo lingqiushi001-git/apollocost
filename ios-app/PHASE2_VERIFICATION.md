@@ -3,11 +3,14 @@ title: ApolloCost Phase 2 原生 iOS 专业交易、预算与资产验收记录
 domain: 财务产品
 source_bot: Codex
 type: 工程验收记录
-status: 待验收
+status: 历史快照
 date: 2026-12-08
 ---
 
 # Phase 2 工程验收
+
+> [!NOTE]
+> **历史阶段验收快照**：本文件记录当时 Phase 2 完成时的合成验证结果；后续 1.0 规则演进（含 Schema v45 与 iOS IA 重塑）及最新口径请以 [docs/v1.0/README.md](../docs/v1.0/README.md) 为准。
 
 ## 功能范围
 

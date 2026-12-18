@@ -14,7 +14,7 @@ date: 2026-12-14
 
 ---
 
-## 一、三片交付与本地提交清单（均未 `git push`）
+## 一、三片交付与当时本地提交清单（后续已于 `0f36fea` 推至 `origin/main`）
 
 | 切片 | 覆盖规则 | 本地 Commit | Codex 实施回执 | 新增 / 修改文件 | 单测增量 |
 |---|---|---|---|---|---|
@@ -63,10 +63,10 @@ date: 2026-12-14
 | **R05 关联专项（5 套）** | `verify-grouped-claim-edit.sh`（200 项）、`verify-claims.sh`（120 项）、`verify-preference-migration.sh`（32 项）、`verify-complete-local-backup.sh`（57 项）、`verify-statistics.sh`（65 项） | Slice 3 (`385fb46`) | **5/5 全部通过**（退出码 0） |
 | **核心回归门禁** | `zsh prototype/scripts/run-core-regression.sh`（同日开户跨币、跨币转账 265 项、信用卡多币种 64 项、账户分组 146 项、首页退报开关隔离） | Slice 3 (`385fb46`) | **5/5 全部通过** |
 | **iOS 本地存储冒烟** | `zsh ios-app/Verification/run-local-store-smoke.sh` | Slice 3 (`385fb46`) | **7/7 组通过** |
-| **双端编译与格式** | `zsh prototype/scripts/build.sh`（Mac `.app`）、iOS 17 模拟器全源码 typecheck、`git diff --check prototype/` | Slice 3 (`385fb46`) | **全部通过**（`ApolloCost.app`、`IOS_TYPECHECK_PASS`、0 格式问题） |
+| **双端编译与格式** | `zsh prototype/scripts/build.sh`（Mac `.app` 当时基线，尚未纳入 Wave 3A 3 个 `*SyncMerge.swift`）、iOS 17 模拟器全源码 typecheck、`git diff --check prototype/` | Slice 3 (`385fb46`) | **全部通过**（`ApolloCost.app`、`IOS_TYPECHECK_PASS`、0 格式问题） |
 
 > [!NOTE]
-> **编译警告透明披露**：在以默认 macOS 13 为部署目标编译的独立专项脚本中，[LedgerSplitGroupSyncMerge.swift](../../prototype/Sources/LedgerSplitGroupSyncMerge.swift) 与 [LedgerReimbursementSyncMerge.swift](../../prototype/Sources/LedgerReimbursementSyncMerge.swift) 中少量 `UUID` 直接排序比较会输出面向 Swift 6 / macOS 14 的可用性警告（`Package.swift` 目标平台为 macOS 14+ / iOS 17+，全部脚本运行与退出码均为 `0`）。
+> **编译警告透明披露**：在以 macOS 13 为部署目标编译的独立专项脚本中，[LedgerSplitGroupSyncMerge.swift](../../prototype/Sources/LedgerSplitGroupSyncMerge.swift)（`:193,293,339`）与 [LedgerReimbursementSyncMerge.swift](../../prototype/Sources/LedgerReimbursementSyncMerge.swift)（`:250,310,327`）共 **6 处** `UUID <` 直接排序比较会输出面向 Swift 6 的错误级可用性警告（`Package.swift` 目标平台为 macOS 14+ / iOS 17+，全部脚本运行与退出码均为 `0`；P0 已排期修复）。
 
 ---
 
@@ -77,7 +77,7 @@ date: 2026-12-14
 1. **真实同步通道与云端账号**：未接入 CloudKit / `CKSyncEngine`，未在真实 iCloud 账号、多台物理设备网络环境下进行端到端同步测试。
 2. **真实用户账本与真机交互**：未接触真实个人账本数据；未开展真机 / 模拟器上的冲突选择 UI 交互、语音朗读及视觉点检。
 3. **商业化与新范围**：未解锁 Wave 3B / P02（本地权益状态机、免费出口穿透测试、StoreKit 2 购买），未启动 iOS 1.0 IA 重塑编码，未启用 Phase 6 `✦` AI 助手。
-4. **远端发布**：`e0c03de`、`01e8efb`、`385fb46` 均仅在本地 `main` 固化，尚未 `git push` 至远端，也未打包发布。
+4. **发布与基线说明**：`e0c03de`、`01e8efb`、`385fb46` 在 Slice 3 验收时仅固化于本地，后续已推至 `origin/main`（`0f36fea`）；尚未打包对外发布。
 
 ---
 

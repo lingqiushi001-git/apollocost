@@ -20,7 +20,13 @@ date: 2026-12-13
 | 五 · P02 | 免费完成日常记账，按需购买进阶能力 | 不挡速记，过期可查可导，恢复购买不依赖账本同步 |
 | 附录 | 核对范围、拆分实施 | 17 项规则、三波实施、六项新增取舍 |
 
-### 依据与读法
+> [!IMPORTANT]
+> **SSOT 校验与附录 C 优先声明（2026-12-18）**：
+> 1. 凡涉及 **R05 / R06 / R12 / R13 与 Schema v45**，一律以本文档文末 [**附录 C（Wave 2 已锁定）**](#附录-c--六项新增取舍拍板定案wave-2-已锁定) 与 [WAVE2_EXECUTION_PLAN.md](./WAVE2_EXECUTION_PLAN.md) 为准。
+> 2. 正文 **§1.2–§1.3** 中的旧 `splitLines` 双轨迁移、组合手填+自动池混合批报，以及 **§4.4** 中的首页自动补记成功横幅 / 暂停恢复默认补全属于**历史初稿（已被附录 C 否决/替代）**；§1.2 源码行号已过时；**附录 B** 已被 `WAVE2_EXECUTION_PLAN.md` 与 [EGM_AUDIT_REPORT_20261217.md](./EGM_AUDIT_REPORT_20261217.md) 取代。
+> 3. **第五章（P02 商业化）** 在补齐 Zero-Decision 详设与决策拍板前**禁止直接派单编码**。
+
+## 依据与读法
 
 - **定案**以 [2026-12-13 决策清单](../../PRODUCT_RULES_DECISION_LIST.md) 的签收列为准。[蓝图](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)提供业务流程和双端目标，[功能清单](./APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md)提供 12 域编号，[索引](./README.md)及 [Phase 2A](../../ios-app/PHASE2A_VERIFICATION.md)、[Phase 3A](../../ios-app/PHASE3A_VERIFICATION.md)、[Phase 4](../../ios-app/PHASE4_VERIFICATION.md) 提供阶段记录。旧清单的会员排除、蓝图旧稿中的漏期手动提示及同步优先顺序由新定案覆盖。蓝图的 14 项按业务拆分，权益按清单的 12 域交叉归并。
 - **现状**指本次读取的工作树。路径以仓库根目录为起点。为便于核对，下文 `S/` 唯一展开为 [prototype/Sources/](../../prototype/Sources/)，`I/` 为 [ios-app/ApolloCostiOS/](../../ios-app/ApolloCostiOS/)，`V/` 为 [ios-app/ApolloCostiOS/Views/](../../ios-app/ApolloCostiOS/Views/)，`T/` 为 [prototype/Tests/ApolloCostCoreTests/](../../prototype/Tests/ApolloCostCoreTests/)。冒号后为本次源码行号。
@@ -100,7 +106,7 @@ date: 2026-12-13
 
 **写入前须补充的校验**　`S/LedgerStore.swift:4342–4374` 当前会拦截已有报销入账的原支出编辑。R03 放开的是退款倒挂边界，不能直接移除此守卫。涉及已报金额的改价必须进入专用重算预览，校验每一张受影响凭证。`S/LedgerModels.swift:740–755` 以来源数量及批次、分配字段识别单笔凭证，`S/LedgerStore.swift:2111–2130` 另有单笔编辑校验。新凭证须明确区分单来源与多来源，避免单来源写入单键分配表后落入两种旧形状之外。
 
-#### 升级和无损迁移
+#### [历史初稿 · 已被附录 C 取消] 升级和无损迁移
 
 1. 在 `S/FinanceModels.swift`、`S/LedgerModels.swift`、`S/LedgerPersistence.swift`、`S/LedgerStore.swift:6127–6155` 补充字段编解码、最低可读版本门槛、迁移专用变更校验与升级备份。旧数据缺少新字段时解成未分组，出现新语义须提高账本版本，使旧客户端拒写。保持 v3 备份外层，内层按账本版本预检。先检查读写端兼容、空间和可读完整备份，包含附件与伴随文件。失败保留原件。
 2. 读全图，按原支出建立反向索引，覆盖退款、报销凭证及其分配键、差额、导入历史、外链、截图、计划和模板。分类处理如下。每个来源仅允许一种有效入账形态。对兼容记录可生成**只读、不入账**的分行视图，绝不与实存子单同时计算。
@@ -180,7 +186,7 @@ date: 2026-12-13
 - **偏好作用域建议**　在 `RecordValues` 增加可选配置，沿用 `S/LedgerStore.swift:3285–3302` 的 `updateRecordPreferences` 修改，经 `S/LedgerLocalPreferences.swift` 校验并由 `S/LedgerPreferenceStorage.swift` 原子写入。本机同一资料目录下各账本共享，切换隔离副本相互独立。随 v3 偏好快照备份，恢复到副本可延续该选择，不改主目录。Phase 5 默认不跨设备同步偏好。凭证快照属于账务事实，随账本、备份和未来同步传递。两端偏好可不同，相同快照和输入必须同结果。
 - **实收与本金**　多来源沿用 `S/LedgerModels.swift:487–493,769–775` 的 `reimbursementAllocations` 存实际收到的逐源金额，含零额键，合计等于收款流水 `amountMinor`。`reimbursementAmountMinor` 表示已核销本金，含明确结清的自付部分。超额单列在凭证快照，超额所对应的现金仍须在分配表中可追踪。`reimbursementBatchID` 不能表达一个来源的多次历史批次，拟以各凭证及其逐源边为准，来源上的单值仅兼容旧结清关系，禁止覆盖后丢失前次关联。仅选一个来源时沿用 `sourceExpenseID` 与收款金额表达实收，保留原单笔形状，另存本次分配及余款决策快照。
 
-#### 分配算法
+#### [历史初稿 · 已被附录 C 收敛] 分配算法
 
 令每个普通来源 i 的可分配余额为 eᵢ，即实付减已抵退款再减此前有效核销本金，最低 0。已结清、非本账本、分期及周期托管、外币批量、额度为 0 的来源不进入自动池。按 R06 先锁定人工子单输入 M，设凭证总实收 R，自动池待分金额 r = R − M，E = Σeᵢ。无人工行时 r = R。总额必须为正，手填不得超过总实收，自动池为空时须 r = 0。以下先讨论 0 ≤ r ≤ E。
 
@@ -394,7 +400,7 @@ iOS 在 `V/ImportCenterView.swift` 用底部确认面板，Mac 在 `S/ReplicaCSV
 - **防旧确认**　`S/LedgerRecurringLedger.swift:299–312` 要求语义变更时旧令牌失效。相同计划同日改金额不能只验确定性 ID。将捕获条件扩展为“业务键 + 计划语义修订 + 确认汇率”，语义变动必须更新修订，即使日键未变也拒绝旧确认。同步修改创建、编辑、`validateGraph` 和变更重放检查。
 - **合并**　同键同经济内容只保留一组期次和流水，同步记录以稳定标识写入。不同执行时间保留审计来源，选能维持执行时间单调的完整合法链。金额、汇率、计划版本、期次序列或开户截止影响不一致则隔离候选，暂停后续合并并人工选择。按已合并连续期次重算下一日期，禁止相加完成次数。删除标记优先阻断旧事件重放，同键永不另发随机编号。
 
-### 4.4 双端交互流与文案
+### 4.4 [历史初稿 · 已被附录 C 收敛] 双端交互流与文案
 
 启动直接进入原页面或速记草稿。iOS 首页顶部、Mac 总览顶部合并显示一条可收起提示“已自动补记 6 笔到期周期账单 · 查看明细”，部分失败追加“2 个计划需处理”。本轮为零且无异常时不显示。点击按账本、计划、到期日展开，逐行显示原计划日、补记时间、账户、金额、汇率来源和结果。跨本只读，切本后操作。关闭仅隐藏本轮，明细从计划历史仍可追溯。
 
@@ -542,7 +548,7 @@ flowchart TD
 | R14 | 分期消费按期入账，按整张信用卡账单还款，不强绑每笔分期。已入账消费转分期排至 1.1 及以后 | `S/LedgerStore+Installments.swift`、`S/ReplicaInstallments.swift`、`V/InstallmentDetailView.swift`、`V/AccountDetailView.swift` | 1 |
 | R15 | 趋势图标题及辅助朗读随净资产、资产、负债切换。提交后按全库引用清孤立附件。清空分类预算移除无意义零记录。仅清无流水、模板、计划和筛选引用的空系统分类 | `S/ReplicaOverview.swift:594`、`S/ReplicaStatistics.swift:326`、`V/StatsCardSections.swift:392`、`S/LedgerAttachments.swift`、`S/LedgerBackupAssets.swift`、`S/LedgerStore.swift:1240,1944,5777` | 1 |
 
-## 附录 B · 三波实施与验收门槛
+## 附录 B · [历史参照 · 已由 Wave 2 与 EGM 门禁替代] 三波实施与验收门槛
 
 | 实施波次 | 先后依赖与交付 | 放行条件 |
 |---|---|---|

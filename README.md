@@ -1,15 +1,18 @@
 ---
-title: ApolloCost v0.9 产品基线总览
+title: ApolloCost 1.0 双端产品与工程总览
 domain: 财务产品
 source_bot: Antigravity
 type: 项目总览
-status: 待验收
-date: 2026-12-07
+status: 已校准
+date: 2026-12-18
 ---
 
-# ApolloCost（macOS 原生记账应用）
+# ApolloCost（macOS + iOS 1.0 自主双端个人记账应用）
 
-**ApolloCost** 是一套以 Swift / SwiftUI 打造的原生 macOS 个人记账与财务管理应用。本项目现已正式结束“原版 1:1 复刻刷屏回归”阶段，冻结为 **`v0.9-baseline` 产品基线**（96 个 Swift 源码文件，49,561 行代码，数据模型 Schema v44），全面转向 **1.0 自主双端研发（Mac + iOS 全量对等 + CloudKit 同步）**。
+**ApolloCost** 是一套以 Swift / SwiftUI 打造的原生双端个人记账与财务管理应用。项目已由早期 Mac `v0.9-baseline` 演进为 **Mac + iOS 共享核心引擎（`ApolloCostCore`，Schema v45）** 的自主双端架构；当前仓库包含独立 Core Swift Package 与 Mac 原型源码（`prototype/Sources/`、`prototype/Tests/`）及原生 iOS 1.0 客户端（`ios-app/ApolloCostiOS/`，已完成第 1–2 站主体交互重塑，第 3–5 站与 Phase 5 CloudKit/安全尚未启动）。
+
+> [!NOTE]
+> **活跃文档入口**：当前项目的单一真相源（SSOT）索引与规则状态请以 [docs/v1.0/README.md](docs/v1.0/README.md) 为准。
 
 ---
 
@@ -17,30 +20,41 @@ date: 2026-12-07
 
 | 目录 / 文件 | 用途说明 | Git 追踪 |
 |---|---|---|
-| [prototype/](file:///Users/apollo/Workspace/apps/Apollo-Cost/prototype) | 唯一活跃主干源码（已升格自 `same-day-cutoff-fix-20261206` 修复版），含 `Sources/`、`Resources/`、`scripts/` | 是 |
-| [fixtures/synthetic/](file:///Users/apollo/Workspace/apps/Apollo-Cost/fixtures/synthetic) | 5 个纯合成测试夹具（同日开户跨币快照、微信/模板 CSV、XLSX、识别测试图） | 是 |
-| [PRODUCT_RULES_DECISION_LIST.md](file:///Users/apollo/Workspace/apps/Apollo-Cost/PRODUCT_RULES_DECISION_LIST.md) | 转向 1.0 自主设计的待拍板财务与产品规则清单（17 项决策 + `0ee632` 实机摸底指南） | 是 |
-| [docs/v1.0/APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](file:///Users/apollo/Workspace/apps/Apollo-Cost/docs/v1.0/APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md) | ApolloCost 1.0 产品需求、六大核心业务流程与双端架构蓝图 | 是 |
-| [docs/v1.0/APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md](file:///Users/apollo/Workspace/apps/Apollo-Cost/docs/v1.0/APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md) | 全量 96 文件功能盘点与定版 Phase 0–6 分阶段实现规划（`已定版`） | 是 |
-| [docs/v1.0/SESSION_SUMMARY_20261207.md](file:///Users/apollo/Workspace/apps/Apollo-Cost/docs/v1.0/SESSION_SUMMARY_20261207.md) | 2026-12-07 阶段工作压缩摘要与跨端接续指南 | 是 |
-| [ios-prototype/](file:///Users/apollo/Workspace/apps/Apollo-Cost/ios-prototype) | iOS 1.0 定选基线原型 **方案 A（[design-a-celadon-glass.html](file:///Users/apollo/Workspace/apps/Apollo-Cost/ios-prototype/compare/design-a-celadon-glass.html)）**、对比方案 B/C 与定版设计规范 [DESIGN_SPEC.md](file:///Users/apollo/Workspace/apps/Apollo-Cost/ios-prototype/DESIGN_SPEC.md) | 是 |
-| [docs/archive/](file:///Users/apollo/Workspace/apps/Apollo-Cost/docs/archive) | 历史交接、阶段执行计划、覆盖基线与 298 批验收总表快照 | 是 |
-| [ApolloCost-QA/](file:///Users/apollo/Workspace/apps/Apollo-Cost/ApolloCost-QA) | 本地独立构建包（含最新 `0ee632` 及合成预览账本），保留原路径供随时手动实机体验 | 否（`.gitignore`） |
-| [archive/](file:///Users/apollo/Workspace/apps/Apollo-Cost/archive) | 历史全量恢复包 `recovery-20261205`（约 6.9 GB）、旧版 `prototype/` 及旧校验清单本地冷备 | 否（`.gitignore`） |
+| [prototype/](prototype) | 共享内核 `ApolloCostCore` Swift Package（`Package.swift` / `Tests/`）与 Mac 原型视图层 | 是 |
+| [ios-app/](ios-app) | 原生 iOS 1.0 客户端工程（`ApolloCostiOS/`）与本地存储冒烟验证脚本 | 是 |
+| [fixtures/synthetic/](fixtures/synthetic) | 纯合成测试夹具（同日开户跨币快照、微信/模板 CSV、XLSX、识别测试图） | 是 |
+| [docs/v1.0/](docs/v1.0) | 1.0 活跃文档索引、规则详设、iOS IA 重塑定案、Wave 2/3A 验收与 EGM 审计归档 | 是 |
+| [PRODUCT_RULES_DECISION_LIST.md](PRODUCT_RULES_DECISION_LIST.md) | 17 项核心产品与财务规则定稿清单（P01–P02、R01–R15） | 是 |
+| [ios-prototype/](ios-prototype) | iOS 1.0 定选视觉基线原型 **方案 A（[design-a-celadon-glass.html](ios-prototype/compare/design-a-celadon-glass.html)）** 与设计规范 [DESIGN_SPEC.md](ios-prototype/DESIGN_SPEC.md) | 是 |
+| [docs/archive/](docs/archive) | 历史交接、阶段执行计划、覆盖基线与验收总表快照 | 是 |
+| `ApolloCost-QA/` | 本地独立测试构建包与合成预览账本 | 否（`.gitignore`） |
+| `archive/` | 历史全量恢复包与本地冷备 | 否（`.gitignore`） |
 
 ---
 
 ## 常用工程命令
 
-### 1. 运行核心财务内核回归（隔离源码编译运行，不碰任何真实账本）
+### 1. Core 单元测试（`ApolloCostCore`，沙箱推荐参数）
+
+```zsh
+CLANG_MODULE_CACHE_PATH=/tmp/apollocost-clang-cache swift test --package-path prototype --disable-sandbox --manifest-cache local
+```
+
+### 2. 核心财务内核回归 & 本地偏好/备份专项校验
 
 ```zsh
 zsh prototype/scripts/run-core-regression.sh
+zsh prototype/scripts/verify-preference-migration.sh
+zsh prototype/scripts/verify-complete-local-backup.sh
 ```
 
-覆盖 5 套核心回归：同日开户跨币余额规则（18 项）、跨币转账（265 项）、信用卡与币种（64 项）、账户分组（146 项）、首页退款/报销开关隔离。
+### 3. iOS 本地存储与控制器冒烟
 
-### 2. 构建独立隔离预览 `.app`
+```zsh
+zsh ios-app/Verification/run-local-store-smoke.sh
+```
+
+### 4. 构建独立隔离预览 `.app`（macOS）
 
 ```zsh
 zsh prototype/scripts/build.sh --portable-preview /abs/path/ApolloCost.app
@@ -52,6 +66,6 @@ zsh prototype/scripts/build.sh --portable-preview /abs/path/ApolloCost.app
 
 ## 产品研发与安全红线
 
-1. **验证方式切换**：停止 Computer Use 自动化模拟点击长跑；财务逻辑正确性由 `scripts/` 自动化回归兜底，UI 与交互体验由人工按需实机启动体验。
-2. **数据隔离红线**：开发与回归全程仅使用纯合成数据（`fixtures/synthetic/` 或独立 `ApolloCost Preview Data/`），**禁止读取真实个人账本、禁止启用 iCloud 同步、禁止修改系统权限**。
-3. **版本基线**：`v0.9-baseline` 标签对应冻结时的干净主干状态；后续所有 1.0 规则调整与 UI 重构均基于此基线分步提交。
+1. **验证方式切换**：财务逻辑正确性由 `swift test`、`prototype/scripts/run-core-regression.sh` 与 `ios-app/Verification/run-local-store-smoke.sh` 自动化门禁兜底；UI 与 VoiceOver 交互需结合实机/模拟器清单点检。
+2. **数据隔离红线**：开发与回归全程仅使用纯合成数据（`fixtures/synthetic/` 或独立临时目录），**禁止读取真实个人账本、禁止启用未立项的 iCloud 同步、禁止修改系统权限**。
+3. **实施门禁红线**：iOS 第 3–5 站、Wave 3B（商业化 P02）、Phase 5（CloudKit/安全）与 Mac 1.0 自主重构在补齐零决策详设前禁止直接派单编码（详见 [EGM 审计报告](docs/v1.0/EGM_AUDIT_REPORT_20261217.md)）。

@@ -3,14 +3,16 @@ title: ApolloCost 1.0 iOS IA 第 1 站落地与第 2 站定案交接摘要（202
 domain: 财务产品
 source_bot: Antigravity
 type: 阶段交接摘要
-status: 待验收
+status: 历史归档（第 2 站已于 2026-12-15 完成落地，详见 `794f43f` 前提交与 `docs/v1.0/README.md`）
 date: 2026-12-14
 ---
 
-# ApolloCost 1.0 iOS IA 第 1 站落地与第 2 站定案交接摘要（2026-12-14）
+# [历史归档] ApolloCost 1.0 iOS IA 第 1 站落地与第 2 站定案交接摘要（2026-12-14）
 
 > [!NOTE]
-> 本文档汇总截至 `2026-12-14` 的最新仓库基线、**iOS 1.0 IA 重塑第 1 站（L0 + L1）**代码落地实证结果、以及已拍板的**第 2 站（3 秒速记抽屉 L2–L3）**定案口径，供在新对话中直接接续编码落地与后续评审。
+> **已归档声明（2026-12-18）**：下文第 3 节与第 6 节的「待落地第 2 站」派单指令已于 2026-12-15 执行完毕（第 2 站 3 秒速记抽屉已合入 `main`）；新对话请勿按下文第 6 节重新编码第 2 站，最新基线请直接查阅 [docs/v1.0/README.md](./README.md) 与 [EGM_AUDIT_REPORT_20261217.md](./EGM_AUDIT_REPORT_20261217.md)。
+>
+> 原摘要说明：本文档汇总截至 `2026-12-14` 的最新仓库基线、**iOS 1.0 IA 重塑第 1 站（L0 + L1）**代码落地实证结果、以及已拍板的**第 2 站（3 秒速记抽屉 L2–L3）**定案口径。
 
 ---
 
@@ -53,7 +55,7 @@ date: 2026-12-14
 
 ---
 
-## 三、已拍板定案、待新对话落地的第 2 站（3 秒速记抽屉 L2–L3）
+## 三、[历史已完结 · 禁止重新派单] 第 2 站定案摘要（3 秒速记抽屉 L2–L3）
 
 详细条款已写入 [IOS_1.0_IA_AND_UX_REDESIGN.md](./IOS_1.0_IA_AND_UX_REDESIGN.md#六3-秒速记抽屉l2l3第-2-站逐项拍板定案2026-12-14)，以下为 6 项定案摘要：
 
@@ -90,7 +92,7 @@ date: 2026-12-14
 
 ---
 
-## 六、新对话一键开场指令（可直接复制使用）
+## 六、[历史归档 · 禁止使用] 原新对话开场指令（第 2 站已落地，请勿复用）
 
 ```text
 请接续 ApolloCost 项目，先读取 docs/v1.0/README.md、docs/v1.0/SESSION_SUMMARY_20261214_HANDOFF.md 与 docs/v1.0/IOS_1.0_IA_AND_UX_REDESIGN.md（第六节第 2 站定案），核对本地 main 基线后，直接按第 2 站已定案的 6 项口径（1A / 2B / 3 / 4 / 5 / 6A）编码落地 3 秒速记抽屉（QuickRecordSheet.swift / SpecialPaymentOptions.swift / PersonalizationSettingsView.swift 等），并执行全量 Core 测试、回归冒烟、Mac 构建与 iOS 17 typecheck 验证（仅本地 commit，不 push）。

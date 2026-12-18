@@ -3,11 +3,14 @@ title: ApolloCost Phase 3A 分期与周期记账验收记录
 domain: 财务产品
 source_bot: Codex
 type: 工程验收记录
-status: 待验收
+status: 历史快照
 date: 2026-12-08
 ---
 
 # Phase 3A 分期与周期记账
+
+> [!NOTE]
+> **历史阶段验收快照**：本文件记录当时 Phase 3A（早期 R13 手动确认漏期规则背景）下的合成验证结果；R13 后续已演进为 Wave 2 自动静默补记（见 [WAVE2_EXECUTION_PLAN.md](../docs/v1.0/WAVE2_EXECUTION_PLAN.md)），最新口径以 [docs/v1.0/README.md](../docs/v1.0/README.md) 为准。
 
 ## 交付与验收入口
 

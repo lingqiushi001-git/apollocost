@@ -126,7 +126,10 @@ date: 2026-12-14
    - 先用 `xcrun --sdk iphonesimulator swiftc ... -emit-module -module-name ApolloCostCore ...` 编译 `prototype/Package.swift` 中列出的 Core 源文件；
    - 再用 `xcrun --sdk iphonesimulator swiftc -sdk "$SDK" -target arm64-apple-ios17.0-simulator -module-cache-path /tmp/ios-check/mc -Xfrontend -disable-sandbox -I /tmp/ios-check -typecheck ios-app/ApolloCostiOS/**/*.swift`。
 
-### 5.4 新对话编排与派单接续规范
+### 5.4 [历史归档] 原 Wave 2 分片编排与派单接续规范
+
+> [!NOTE]
+> **已停用（2026-12-14 完成 Slice 1–5 固化）**：以下为 Slice 1–2 固化后的历史续跑派单规范，Slice 3–5 均已合入主干；新对话严禁再按此节重启 Slice 3（R12），请改读 [docs/v1.0/README.md](./README.md) 与 [EGM_AUDIT_REPORT_20261217.md](./EGM_AUDIT_REPORT_20261217.md)。
 
 1. **接续起点**：新对话先读取 [docs/v1.0/README.md](./README.md)、本文档及 `git log -n 2`，确认当前基线已固化 Slice 1–2，直接从 **Slice 3（R12）** 启动。
 2. **派单方式（`agy-powertools_external` / `external_worker_run`）**：

@@ -9,8 +9,11 @@ date: 2026-12-07
 
 # ApolloCost 全量功能清单与分阶段实现规划
 
+> [!IMPORTANT]
+> **历史基线与 SSOT 替代声明（2026-12-18）**：本文档为 2026-12-07 冻结 `v0.9` 基线（96 文件 / Schema v44）时的初期盘点快照。其中关于「排除会员付费」「R06 仅限整单 `splitLines`」「R12 零容忍阻断」「R13 仅提示手动确认」以及底部右侧默认 `✦` 按钮的表述**已被后续签收定案推翻**；最新活跃口径一律以 [docs/v1.0/README.md](./README.md)、[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（含 [WAVE2_EXECUTION_PLAN.md](./WAVE2_EXECUTION_PLAN.md)）及 [IOS_1.0_IA_AND_UX_REDESIGN.md](./IOS_1.0_IA_AND_UX_REDESIGN.md) 为准。
+
 > [!NOTE]
-> 本文档基于对 [prototype/Sources/](file:///Users/apollo/Workspace/apps/Apollo-Cost/prototype/Sources) 全部 **96 个 Swift 源码文件（49,561 行，Schema v44）** 以及 [docs/archive/](file:///Users/apollo/Workspace/apps/Apollo-Cost/docs/archive) 历史盘点文档的只读深度审计整理而成，作为 **Mac 1.0 收口与 iOS 1.0 全量对等复刻** 的正式功能与分阶段基线。
+> 本文档基于对 [prototype/Sources/](../../prototype/Sources) 历史 `v0.9` 阶段全部 **96 个 Swift 源码文件（49,561 行，Schema v44）** 以及 [docs/archive/](../archive) 历史盘点文档的只读深度审计整理而成，作为 **Mac 1.0 收口与 iOS 1.0 全量对等复刻** 的初期基线锚点。
 >
 > - **核心基线原则**：Mac 端 4.96 万行源码功能底座完备，早期 iOS HTML 原型仅作视觉探路、不代表目标范围；**iOS 端确定做 100% 全量功能承接**，确保双端业务能力完全一致；**账单导入、OCR 识别与多币种管理**提升至 Phase 1 高优先级先行落地；另独立预留 **AI 对话 / Agent 模块**（底部悬浮胶囊 + 右侧独立悬浮星芒按钮），**现阶段暂缓规划具体设计**。
 
