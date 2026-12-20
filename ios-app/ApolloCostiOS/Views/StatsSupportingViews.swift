@@ -125,6 +125,7 @@ struct StatisticsMetric: View {
 
 struct StatisticsMetrics: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let title: String
     let metrics: [(String, Int64?, Color)]
     var usesCard = true
@@ -142,7 +143,7 @@ struct StatisticsMetrics: View {
                 ForEach(metrics.indices, id: \.self) { index in
                     let metric = metrics[index]
                     Button { open(metric.0) } label: {
-                        StatisticsMetric(label: metric.0, value: StatisticsLabels.money(metric.1), color: metric.2)
+                        StatisticsMetric(label: metric.0, value: StatisticsLabels.money(metric.1, display: moneyDisplay), color: metric.2)
                             .frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(metric.1 == nil)
                 }
@@ -213,8 +214,8 @@ enum StatisticsLabels {
         return full ? date.formatted(.dateTime.year().month().day()) : date.formatted(.dateTime.month(.twoDigits).day(.twoDigits))
     }
 
-    static func money(_ amount: Int64?) -> String {
-        amount.map { LedgerCurrency.display($0, code: "CNY") } ?? "—"
+    static func money(_ amount: Int64?, display: LedgerMoneyDisplayOptions = .init()) -> String {
+        amount.map { display.amount($0) } ?? "—"
     }
 
     static func balance(income: Int64?, expense: Int64?) -> Int64? {
@@ -248,6 +249,7 @@ struct StatisticsTrendChart: View {
     }
 
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @ScaledMetric(relativeTo: .caption) private var bubbleSpace = 42
     let points: [StatisticsTrendPoint]
     let color: Color
@@ -296,7 +298,7 @@ struct StatisticsTrendChart: View {
                             .cornerRadius(3)
                             .foregroundStyle(color.opacity(selectedIndex == nil || selectedIndex == index ? 1 : 0.45))
                             .accessibilityLabel(points[index].title)
-                            .accessibilityValue(StatisticsLabels.money(amount))
+                            .accessibilityValue(StatisticsLabels.money(amount, display: moneyDisplay))
                     }
                 }
             } else {
@@ -306,7 +308,7 @@ struct StatisticsTrendChart: View {
                         .lineStyle(StrokeStyle(lineWidth: 2, dash: point.projected ? [5, 4] : []))
                         .foregroundStyle(color)
                         .accessibilityLabel(points[point.index].title)
-                        .accessibilityValue(StatisticsLabels.money(point.amount))
+                        .accessibilityValue(StatisticsLabels.money(point.amount, display: moneyDisplay))
                     PointMark(x: .value("期间", Double(point.index)), y: .value("金额", Double(point.amount) / 100))
                         .symbolSize(12).foregroundStyle(color).accessibilityHidden(true)
                 }
@@ -323,7 +325,7 @@ struct StatisticsTrendChart: View {
                     .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
                         VStack(spacing: 2) {
                             Text(point.title)
-                            Text(StatisticsLabels.money(point.amount)).fontWeight(.semibold).monospacedDigit()
+                            Text(StatisticsLabels.money(point.amount, display: moneyDisplay)).fontWeight(.semibold).monospacedDigit()
                         }
                         .font(.caption2)
                         .padding(.horizontal, 8).padding(.vertical, 4)

@@ -4,6 +4,7 @@ import SwiftUI
 struct RelatedTransactionSections: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let entry: LedgerEntry
     @State private var refundSource: LedgerEntry?
     @State private var selectedRow: TransactionRow?
@@ -50,17 +51,17 @@ struct RelatedTransactionSections: View {
             }
             if store.canRecordRefund(for: entry) {
                 Section("退款") {
-                    LabeledContent("实付", value: Money.display(entry.expensePaidMinor))
-                    LabeledContent("已退", value: Money.display(store.refundedMinor(for: entry.id)))
-                    LabeledContent("退款后净额", value: Money.display(store.remainingRefundMinor(for: entry.id)))
+                    LabeledContent("实付", value: moneyDisplay.amount(entry.expensePaidMinor))
+                    LabeledContent("已退", value: moneyDisplay.amount(store.refundedMinor(for: entry.id)))
+                    LabeledContent("退款后净额", value: moneyDisplay.amount(store.remainingRefundMinor(for: entry.id)))
                     let excess = LedgerRefundIncome.portions(for: entry, in: store.entries, includesExcluded: true)
                         .reduce(Decimal(0)) { $0 + Decimal($1.amount) }
-                    if excess > 0 { LabeledContent("超退收入", value: LedgerMoneyDisplayOptions().aggregateAmount(excess)) }
+                    if excess > 0 { LabeledContent("超退收入", value: moneyDisplay.aggregateAmount(excess)) }
                     Button(refunds.isEmpty ? "登记退款" : "再次退款") { refundSource = entry }
                     ForEach(refunds) { refund in
                         Button { selectedRow = .init(entry: refund) } label: {
                             VStack(alignment: .leading) {
-                                LabeledContent("退款凭证", value: LedgerCurrency.displayEntryAmount(refund))
+                                LabeledContent("退款凭证", value: moneyDisplay.entryAmount(refund))
                                 Text(refund.date, format: .dateTime.year().month().day()).font(.caption).foregroundStyle(theme.muted)
                             }
                         }
@@ -73,20 +74,20 @@ struct RelatedTransactionSections: View {
             if entry.kind == .refund {
                 Section("退款明细") {
                     if let fx = entry.crossCurrencyRefund {
-                        LabeledContent("退款原额", value: LedgerCurrency.display(fx.sourceMinor, code: fx.sourceCurrency))
-                        LabeledContent("原消费币种折算", value: LedgerCurrency.display(fx.roundedTargetMinor, code: fx.targetCurrency))
+                        LabeledContent("退款原额", value: moneyDisplay.currency(fx.sourceMinor, code: fx.sourceCurrency))
+                        LabeledContent("原消费币种折算", value: moneyDisplay.currency(fx.roundedTargetMinor, code: fx.targetCurrency))
                     } else if let fx = entry.importedRefundFX {
-                        LabeledContent("退款原额", value: LedgerCurrency.display(fx.sourceAmountMinor, code: fx.sourceCurrencyCode))
+                        LabeledContent("退款原额", value: moneyDisplay.currency(fx.sourceAmountMinor, code: fx.sourceCurrencyCode))
                     }
                     if let posting = entry.thirdCurrencyRefundPosting {
-                        LabeledContent("账户实际到账", value: LedgerCurrency.display(posting.roundedAccountMinor, code: posting.accountCurrency))
+                        LabeledContent("账户实际到账", value: moneyDisplay.currency(posting.roundedAccountMinor, code: posting.accountCurrency))
                     }
                     if let expense = store.entries.first(where: { $0.kind == .expense && $0.id == entry.sourceExpenseID && $0.bookID == entry.bookID }) {
                         Button("查看原支出") { selectedRow = .init(entry: expense) }
                     }
                     if let excess = LedgerSearchEngine.refundIncomeAmount(entry, document: store.searchDocument) {
                         Button { selectedRow = .init(entry: entry, side: .excess, excess: excess) } label: {
-                            LabeledContent("退款收入", value: LedgerMoneyDisplayOptions().amount(excess, directionRequested: "+"))
+                            LabeledContent("退款收入", value: moneyDisplay.amount(excess, directionRequested: "+"))
                         }
                     }
                 }
@@ -110,6 +111,7 @@ struct RefundSheet: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let source: LedgerEntry
     @State private var amount = ""
     @State private var code: String
@@ -129,12 +131,22 @@ struct RefundSheet: View {
         NavigationStack {
             LedgerForm {
                 Section("原支出") {
-                    LabeledContent(source.note.isEmpty ? source.category : source.note, value: LedgerCurrency.displayEntryAmount(source))
-                    LabeledContent("尚未退回 · CNY", value: Money.display(controller.store.remainingRefundMinor(for: source.id)))
+                    LabeledContent(source.note.isEmpty ? source.category : source.note, value: moneyDisplay.entryAmount(source))
+                    LabeledContent("尚未退回 · CNY", value: moneyDisplay.amount(controller.store.remainingRefundMinor(for: source.id)))
                 }
                 Section("本次退款") {
+                    let suggestedFull = controller.store.suggestedFullRefundMinor(for: source.id, currencyCode: code)
                     LabeledContent("退款金额") {
-                        TextField("0.00", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        HStack(spacing: 8) {
+                            TextField("0.00", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            if let suggestedFull, suggestedFull > 0 {
+                                Button("填全额") { amount = Money.inputString(suggestedFull) }
+                                    .font(.caption.weight(.semibold))
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                    .accessibilityLabel("填入剩余可退全额")
+                            }
+                        }
                     }
                     Picker("退款币种", selection: $code) {
                         ForEach(LedgerCurrency.codes, id: \.self) { Text($0).tag($0) }

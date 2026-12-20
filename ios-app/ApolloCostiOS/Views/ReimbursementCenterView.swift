@@ -4,6 +4,7 @@ import SwiftUI
 struct ReimbursementPendingMetric: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @State private var showsCenter = false
 
     var body: some View {
@@ -20,7 +21,7 @@ struct ReimbursementPendingMetric: View {
             HStack {
                 Label(store.pendingReimbursementAllDates ? "全部待报销" : "本期待报销", systemImage: "doc.text")
                 Spacer()
-                Text(pending.map(Money.display) ?? "—").fontWeight(.semibold).monospacedDigit()
+                Text(pending.map { moneyDisplay.amount($0) } ?? "—").fontWeight(.semibold).monospacedDigit()
                 Image(systemName: "chevron.right").font(.caption)
             }.frame(minHeight: 44).contentShape(Rectangle())
         }
@@ -40,6 +41,7 @@ struct ReimbursementCenterView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let statisticsScope: LedgerSearchFilter?
     let pendingIdentities: Set<LedgerSearchEntryIdentity>?
 
@@ -70,6 +72,7 @@ struct ReimbursementCenterView: View {
         let rows = LedgerReimbursementDisplayOptions.managementRows(in: document, bookIDs: bookIDs,
             completed: completed, query: query, showsHidden: store.showsHiddenAccountsAndBills, includesArchivedBooks: allBooks)
             .filter { !allBooks || completed || pendingIdentities?.contains($0.claimIdentity) != false }
+        let summaryTotal = LedgerReimbursementDisplayOptions.managementTotalMinor(for: rows, completed: completed, in: document.entries)
         return NavigationStack {
             List {
                 Section {
@@ -77,10 +80,15 @@ struct ReimbursementCenterView: View {
                         Text("待报销").tag(false)
                         Text("已报销").tag(true)
                     }.pickerStyle(.segmented)
-                    Picker("账本范围", selection: $allBooks) {
-                        Text("当前账本").tag(false)
-                        Text(statisticsScope == nil ? "全部账本" : "统计范围").tag(true)
+                    if statisticsScope != nil || document.books.count > 1 {
+                        Picker("账本范围", selection: $allBooks) {
+                            Text("当前账本").tag(false)
+                            Text(statisticsScope == nil ? "全部账本" : "统计范围").tag(true)
+                        }
                     }
+                    LabeledContent(completed ? "已报销合计（\(rows.count) 笔）" : "待报销合计（\(rows.count) 笔）",
+                                   value: summaryTotal.map { moneyDisplay.amount($0) } ?? "—")
+                        .monospacedDigit()
                 }.listRowBackground(theme.card)
                 Section {
                     if rows.isEmpty {
@@ -115,16 +123,6 @@ struct ReimbursementCenterView: View {
                             Button(selected == ids ? "清除选择" : "全选本账本") { selected = selected == ids ? [] : ids }
                         }
                     }
-                }.listRowBackground(theme.card)
-                Section("显示设置") {
-                    Toggle("显示报销入账", isOn: Binding(get: { store.showsReimbursementReceipts },
-                        set: { error = store.setShowsReimbursementReceipts($0) }))
-                    Toggle("待报销统计全部日期", isOn: Binding(get: { store.pendingReimbursementAllDates },
-                        set: { error = store.setPendingReimbursementAllDates($0) }))
-                    Toggle("账本首页显示待报销", isOn: Binding(
-                        get: { store.recordPreferencesSnapshot.showsHomePendingReimbursement == true },
-                        set: { value in error = store.updateRecordPreferences { $0.showsHomePendingReimbursement = value } }
-                    ))
                 }.listRowBackground(theme.card)
             }
             .scrollContentBackground(.hidden).background(theme.background)
@@ -183,7 +181,7 @@ struct ReimbursementCenterView: View {
                 }
             }
             Spacer()
-            Text(Money.display(amount)).monospacedDigit().font(.subheadline.weight(.semibold))
+            Text(moneyDisplay.amount(amount)).monospacedDigit().font(.subheadline.weight(.semibold))
         }.foregroundStyle(theme.text).frame(minHeight: 44)
     }
 
@@ -242,6 +240,7 @@ func claimStatus(_ entry: LedgerEntry) -> String {
 private struct ClaimRecordView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let identity: LedgerSearchEntryIdentity
     let openingBook: UUID?
     var onSwitch: ((UUID) -> Void)? = nil
@@ -263,7 +262,7 @@ private struct ClaimRecordView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(row.isReimbursementReceipt ? "实收" : row.isReimbursementAdjustment ? "报销差额" : row.category)
                             .font(.subheadline).foregroundStyle(theme.muted)
-                        Text(Money.display(row.amountMinor)).ledgerHero(34).foregroundStyle(theme.color(for: row.kind))
+                        Text(moneyDisplay.amount(row.amountMinor)).ledgerHero(34).foregroundStyle(theme.billAmountColor(for: row.kind))
                     }
                     LabeledContent("状态", value: claimStatus(row))
                     LabeledContent("账本", value: document.books.first { $0.id == row.bookID }?.name ?? "—")
@@ -285,7 +284,7 @@ private struct ClaimRecordView: View {
                     let receipts = rows.filter { $0.claimSourceIDs.contains(row.id) }
                     if [.pending, .partial].contains(row.reimbursementStatus) {
                         Section {
-                            LabeledContent("剩余待报销", value: Money.display(LedgerReimbursementDisplayOptions.remaining(row, entries: rows)))
+                            LabeledContent("剩余待报销", value: moneyDisplay.amount(LedgerReimbursementDisplayOptions.remaining(row, entries: rows)))
                             if row.isInstallmentOwned || row.isRecurringOwned { Text("计划生成的账单仅供查看。").foregroundStyle(theme.muted) }
                             else if canWrite { Button("登记报销") { open([row.id], completed: false) } }
                             else if let book = document.books.first(where: { $0.id == row.bookID && !$0.isArchived }),
@@ -326,7 +325,7 @@ private struct ClaimRecordView: View {
             ForEach(sources) { source in
                 VStack(alignment: .leading) {
                     LabeledContent(source.note.isEmpty ? source.category : source.note,
-                                   value: Money.display(row.claimAmount(for: source.id)))
+                                   value: moneyDisplay.amount(row.claimAmount(for: source.id)))
                     Text(source.date, format: .dateTime.year().month().day().hour().minute())
                         .font(.caption).foregroundStyle(theme.muted)
                 }
@@ -337,7 +336,7 @@ private struct ClaimRecordView: View {
             Section("统计差额") {
                 ForEach(adjustments) { diff in
                     LabeledContent(diff.kind == .expense ? "差额支出" : "超额收入",
-                                   value: Money.display(diff.amountMinor)).foregroundStyle(theme.color(for: diff.kind))
+                                   value: moneyDisplay.amount(diff.amountMinor)).foregroundStyle(theme.billAmountColor(for: diff.kind))
                 }
             }.listRowBackground(theme.card)
         }
@@ -356,7 +355,7 @@ private struct ClaimRecordView: View {
     private func receiptLink(_ receipt: LedgerEntry) -> some View {
         NavigationLink {
             ClaimRecordView(identity: receipt.claimIdentity, openingBook: openingBook)
-        } label: { LabeledContent("报销入账", value: Money.display(receipt.amountMinor)) }
+        } label: { LabeledContent("报销入账", value: moneyDisplay.amount(receipt.amountMinor)) }
     }
 
     private func open(_ ids: Set<UUID>, completed: Bool, receipt: LedgerEntry? = nil) {
@@ -371,6 +370,7 @@ private struct ClaimEditor: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let request: ClaimEditorRequest
     let onSaved: () -> Void
     @State private var amount: String
@@ -406,7 +406,7 @@ private struct ClaimEditor: View {
             Form {
                 Section("到账信息") {
                     if let total = request.selection.pendingTotalMinor {
-                        LabeledContent("应报销合计", value: Money.display(total))
+                        LabeledContent("应报销合计", value: moneyDisplay.amount(total))
                     }
                     LabeledContent("人民币实收") {
                         TextField("0.00", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
@@ -460,7 +460,7 @@ private struct ClaimEditor: View {
             let rule = receipt.map { $0.reimbursementAllocationSnapshot?.policy ?? .init() } ?? request.selection.policy
             Text(rule.ruleDescription).font(.subheadline.weight(.medium))
             if let receipt {
-                LabeledContent("原实收", value: Money.display(receipt.amountMinor))
+                LabeledContent("原实收", value: moneyDisplay.amount(receipt.amountMinor))
             } else {
                 Text("所选支出一并结案，差额计入收支。").font(.footnote).foregroundStyle(theme.muted)
             }
@@ -468,7 +468,7 @@ private struct ClaimEditor: View {
                 ForEach(preview) { item in
                     VStack(alignment: .leading, spacing: 5) {
                         LabeledContent(item.source.note.isEmpty ? item.source.category : item.source.note,
-                                       value: "待报 " + Money.display(item.eligibleMinor))
+                                       value: "待报 " + moneyDisplay.amount(item.eligibleMinor))
                         Text(item.source.date, format: .dateTime.year().month().day().hour().minute())
                             .font(.caption).foregroundStyle(theme.muted)
                         Text(item.comparisonText(original: receipt)).font(.footnote).monospacedDigit()

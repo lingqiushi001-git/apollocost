@@ -220,16 +220,33 @@ struct CategoryStatsDetailView: View {
             guard let amount, let denominator, denominator > 0 else { return "—" }
             return (Double(amount) / Double(denominator)).formatted(.percent.precision(.fractionLength(1)))
         }()
+        let breakdown = !route.income ? data.category?.netBreakdown : nil
+        let showsRefundOffset = breakdown?.hasRefundOffset == true
         return VStack(alignment: .leading, spacing: 12) {
             StatisticsChoicePicker(title: "均值口径", selection: $averageMode, choices: AverageMode.allCases)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
                                      count: dynamicType.isAccessibilitySize ? 1 : 2), spacing: 12) {
-                StatisticsMetric(label: "总额", value: StatisticsLabels.money(amount), color: color)
+                StatisticsMetric(label: showsRefundOffset ? "净支出（已扣退款）" : "总额",
+                                 value: StatisticsLabels.money(amount, display: money), color: color)
                 StatisticsMetric(label: "笔数", value: data.snapshot == nil ? "—" : data.rows.count.formatted(), color: theme.text)
                 StatisticsMetric(label: averageMode == .entry ? "平均每笔" : route.cycle.averageUnit,
-                                 value: StatisticsLabels.money(averageMode == .entry ? entryAverage : data.average),
+                                 value: StatisticsLabels.money(averageMode == .entry ? entryAverage : data.average, display: money),
                                  color: theme.text)
                 StatisticsMetric(label: route.income ? "占收入" : "占支出", value: share, color: theme.text)
+            }
+            if let breakdown, breakdown.hasRefundOffset {
+                let parts = [
+                    "原支出 " + money.amount(breakdown.originalMinor),
+                    breakdown.discountMinor > 0 ? "优惠 " + money.amount(breakdown.discountMinor) : nil,
+                    "已退 " + money.amount(breakdown.refundedMinor)
+                ].compactMap { $0 }
+                Text(parts.joined(separator: " · "))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(theme.muted)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.soft, in: RoundedRectangle(cornerRadius: 10))
             }
         }
         .ledgerCard()
@@ -241,7 +258,7 @@ struct CategoryStatsDetailView: View {
             StatisticsTrendChart(points: data.points, color: color, bars: true,
                                  average: data.average, selection: $selection)
             if let average = data.average {
-                Text("虚线 · \(route.cycle.averageUnit) \(StatisticsLabels.money(average))")
+                Text("虚线 · \(route.cycle.averageUnit) \(StatisticsLabels.money(average, display: money))")
                     .font(.caption).foregroundStyle(theme.muted)
             }
         }
@@ -272,7 +289,7 @@ struct CategoryStatsDetailView: View {
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(day.id, format: .dateTime.year().month().day().weekday()).font(.subheadline.bold())
-                Text("\(day.rows.count) 笔 · " + StatisticsLabels.money(amount)).font(.caption).foregroundStyle(theme.muted)
+                Text("\(day.rows.count) 笔 · " + StatisticsLabels.money(amount, display: money)).font(.caption).foregroundStyle(theme.muted)
             }
             .padding(.vertical, 3)
         }
@@ -308,21 +325,23 @@ struct CategoryStatsDetailView: View {
         let value = row.contribution(in: data?.category)
         let context = [row.entry.note, book, account, showsDate ? row.entry.accountingDate.formatted(date: .abbreviated, time: .omitted) : nil]
         let display = value?.display(title: title, income: route.income, money: money, context: context.compactMap { $0 })
-        let subtitle = [display?.subtitle, book, account].compactMap { $0 }.joined(separator: " · ")
+        let r11Subtitle = display?.subtitle
+        let metaSubtitle = [book, account].compactMap { $0 }.joined(separator: " · ")
         let amount = display?.amount ?? "—"
+        let amountColor = theme.billAmountColor(for: route.income ? .income : .expense)
 
         return Button {
             requested = row
         } label: {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    recordLabels(title: title, subtitle: subtitle, row: row, showsDate: showsDate)
+                    recordLabels(title: title, r11Subtitle: r11Subtitle, metaSubtitle: metaSubtitle, row: row, showsDate: showsDate)
                     Spacer(minLength: 4)
-                    Text(amount).font(.subheadline.bold().monospacedDigit()).foregroundStyle(color)
+                    Text(amount).font(.subheadline.bold().monospacedDigit()).foregroundStyle(amountColor)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    recordLabels(title: title, subtitle: subtitle, row: row, showsDate: showsDate)
-                    Text(amount).font(.subheadline.bold().monospacedDigit()).foregroundStyle(color)
+                    recordLabels(title: title, r11Subtitle: r11Subtitle, metaSubtitle: metaSubtitle, row: row, showsDate: showsDate)
+                    Text(amount).font(.subheadline.bold().monospacedDigit()).foregroundStyle(amountColor)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -335,11 +354,19 @@ struct CategoryStatsDetailView: View {
         .accessibilityHint("查看账单详情")
     }
 
-    private func recordLabels(title: String, subtitle: String, row: TransactionRow, showsDate: Bool) -> some View {
+    private func recordLabels(title: String, r11Subtitle: String?, metaSubtitle: String, row: TransactionRow, showsDate: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.subheadline.weight(.semibold))
+            if let r11Subtitle, !r11Subtitle.isEmpty {
+                Text(r11Subtitle)
+                    .font(.caption2.weight(.medium).monospacedDigit())
+                    .foregroundStyle(theme.muted)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(theme.soft, in: Capsule())
+            }
             if !row.entry.note.isEmpty { Text(row.entry.note).font(.caption).foregroundStyle(theme.muted) }
-            if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(theme.muted) }
+            if !metaSubtitle.isEmpty { Text(metaSubtitle).font(.caption).foregroundStyle(theme.muted) }
             if showsDate { Text(row.entry.accountingDate, format: .dateTime.year().month().day()).font(.caption).foregroundStyle(theme.muted) }
         }
     }

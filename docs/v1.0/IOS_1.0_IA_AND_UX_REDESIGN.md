@@ -11,7 +11,7 @@ date: 2026-12-20
 
 > [!NOTE]
 > 本文档基于在本机模拟器运行时（当时运行环境 Xcode 27.2 / iOS 27.2 模拟器，`Package.swift` 与工程最低部署基线保持 **iOS 17.0**）对照产生，用于沉淀 **iOS 1.0 高频路径体检与减法优化** 的正式拍板结论。
-> - **当前进度**：**第 1 站（L0 全局底栏 + L1 账本首页）已于 2026-12-14 完成代码落地与本地编译/回归门禁验收**；**第 2 站（3 秒速记抽屉 L2–L3）已于 2026-12-15 完成代码落地与本地编译/回归门禁验收（2026-12-18 完成 P0/P1 加固及跨币双向反算汇率升级）**；**第 3 站（资产与账户详情 L1–L4）已于 2026-12-20 完成代码落地与全部 8 项本地门禁实测验收**；第 4–5 站待逐页评审，真机/模拟器 UI 与 VoiceOver 交互点检待执行。
+> - **当前进度**：**第 1 站（L0 全局底栏 + L1 账本首页）已于 2026-12-14 完成代码落地与本地编译/回归门禁验收**；**第 2 站（3 秒速记抽屉 L2–L3）已于 2026-12-15 完成代码落地与本地编译/回归门禁验收（2026-12-18 完成 P0/P1 加固及跨币双向反算汇率升级）**；**第 3 站（资产与账户详情 L1–L4）已于 2026-12-20 完成代码落地、8 项本地门禁实测验收并提交（`ae805c1`）**；**第 4 站（统计与专项闭环 L1–L4）已于 2026-12-20 完成代码落地与全部 8 项本地门禁实测验收**；第 5 站待逐页评审，真机/模拟器 UI 与 VoiceOver 交互点检待执行。
 > - **关联基线**：[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（17 项核心规则定案）、[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)、[DESIGN_SPEC.md](../../ios-prototype/DESIGN_SPEC.md)。
 
 ---
@@ -59,7 +59,7 @@ date: 2026-12-20
 | **第 1 站** | **全局底栏（L0）+ 账本首页（L1）** | 展示/配置分离、自定义底栏、日历、摘要卡、OCR/导入分流、分享升格、长按批量、左滑确认删除 | **已落地代码（2026-12-14；待真机交互与 VoiceOver 点检）** |
 | **第 2 站** | **3 秒速记抽屉（L2–L3）** | 运算符统一、金额区与外币换算减噪、转账一键互换、R06 组合付款录入体验、选项条与二级抽屉提速 | **已落地代码（2026-12-15；待真机交互与 VoiceOver 点检）** |
 | **第 3 站** | **资产与账户详情（L1–L4）** | 净资产卡与分组信息密度、R04 账户明细汇率计算按钮、信用卡周期/分期/借贷入口收口 | **已落地代码（2026-12-20；通过 8 项本地门禁，待真机交互与 VoiceOver 点检）** |
-| **第 4 站** | **统计与专项闭环（L1–L4）** | 7 张统计卡默认布局、R11 单分类钻取净额+原价+已退展示、报销中心（含 R05/R06/R07）与退款流 | 待逐页评审 |
+| **第 4 站** | **统计与专项闭环（L1–L4）** | 7 张统计卡默认布局、R11 单分类钻取净额+原价+已退展示、报销中心（含 R05/R06/R07）与退款流 | **已落地代码（2026-12-20；通过 8 项本地门禁，待真机交互与 VoiceOver 点检）** |
 | **第 5 站** | **「我的 / 设置」重构 + P02 商业化（L1–L3）** | 将 12 组 31 行重组为清晰工作台与个性化设置中心，承接全部配置项、商业化 Free/Pro 权益卡与定位/地图 Backlog | 待逐页评审 |
 
 ---
@@ -187,3 +187,67 @@ date: 2026-12-20
   7. iOS 17 模拟器全源码 typecheck：`IOS_TYPECHECK_PASS`（exit 0）
   8. `git diff --check`：exit 0（零格式/空白问题）
 - **明确未做**：真机 / iOS 模拟器实际点击交互、隐私遮罩下 VoiceOver 播报点检与 `管理` 抽屉/快捷操作条动态字体走查；第 4–5 站逐页评审。
+
+---
+
+## 九、第 4 站：统计与专项闭环（L1–L4）Zero-Decision 实施详设（2026-12-20 已拍板）
+
+> [!NOTE]
+> 本节已于 **2026-12-20** 由 Apollo 确认全部推荐口径（**`1A + 2A + 3A + 4A`**），严格保持 **Schema v45** 与既有 17 项核心业务规则（特别是 R03/R05/R06/R07/R09/R11/R15），零禁止路径改动。
+
+### 9.1 锁定设计口径（`1A + 2A + 3A + 4A`）
+
+| 模块 | 锁定实施方案 | 关键约束与决策 |
+|---|---|---|
+| **1. 展示与配置彻底分离（1A）** | • **统计顶栏 (`StatsView.swift`)**：移除 `slider.horizontal.3` 设置按钮与 `Panel.order`（卡片排序与统计偏好统一走「我的 → 统计设置」），仅保留 `预算中心`、`筛选`（带计数）及条件显示的 `重置筛选`。<br>• **账单汇总表 (`StatsCardSections.swift`)**：移除内嵌的 `隐藏无消费期`、`结余染色` 2 个 Toggle。<br>• **资产趋势图 (`StatsCardSections.swift`)**：移除内嵌 `Toggle("仅统计至今日")`，保留 R15 动态标题并在旁新增纯只读口径角标（`截至今日` / `含未来流水`，不可点击不跳转）。<br>• **报销管理 (`ReimbursementCenterView.swift`)**：移除底部 `Section("显示设置")`（3 个开关统一收口「我的 → 退款与报销」）。 | 彻底贯彻展示与配置分离原则。 |
+| **2. 统计卡分层、去重 Bug 与 `ledgerMoneyDisplay` 对齐（2A）** | • **修复报销统计卡重复指标 Bug**：移除重复的 `("报销收入", totals?.reimbursementIncome)`，精简为 3 格（`待报销` / `已报销` / `报销入账`）。<br>• **收支统计卡主次双层结构**：顶部 3 列核心主指标（`支出` / `收入` / `结余`，`ledgerHero(24)` + 语义色；大字号自动单列），下方紧凑次级网格展示 5 项辅助指标（均值支出 / 退款 / 退款收入 / 优惠 / 手续费）。<br>• **全量接入 `@Environment(\.ledgerMoneyDisplay)`**：覆盖统计页（甜甜圈中心、趋势图气泡、汇总表、指标格）、分类钻取页、报销中心与退款流。 | 消除重复指标与硬编码 `Money.display` 格式漂移。 |
+| **3. R11 单分类钻取增强与分层（3A）** | • 当分类存在退款冲抵（`netBreakdown.hasRefundOffset == true`）时，顶部第一格标题明确标注「净支出（已扣退款）」，并在网格底新增只读对照条（`原支出 ¥X · 优惠 ¥Y · 已退 ¥Z`）。<br>• 明细行将 R11 冲抵信息与 `账本 · 账户` 彻底拆分，R11 信息以独立胶囊标签展示；主金额接入 `theme.billAmountColor(for:)`。 | 不新增 Schema，数据全部来自 Core `LedgerStatisticsCategory.netBreakdown`。 |
+| **4. 专项闭环提速（4A）** | • **报销中心 (`ReimbursementCenterView.swift`)**：顶部新增当前列表合计条（`待报销/已报销合计（N 笔）`），仅在多账本或带 `statisticsScope` 进入时显示 `账本范围` 选择器。<br>• **退款流 (`RefundSheet.swift`)**：金额输入旁新增「填全额」一键快捷填充（调用 Core `suggestedFullRefundMinor(for:currencyCode:)`），严守 R03 仍允许手动改超额退款并保留 `refundImpact` 预览。 | 严守 R05 / R06 / R07 / R09 / R15 零回归。 |
+
+### 9.2 精确文件白名单（Schema v45 不变，零禁止路径改动）
+
+| 层级 | 文件路径 | 改动类型 |
+|---|---|---|
+| **Core** | `prototype/Sources/LedgerStatistics.swift` | 新增 `LedgerCategoryNetBreakdown` 与 `LedgerStatisticsCategory.netBreakdown` |
+| **Core** | `prototype/Sources/LedgerReimbursementDisplay.swift` | 新增 `managementTotalMinor(for:completed:in:)` |
+| **Core** | `prototype/Sources/LedgerStore.swift` | 新增 `suggestedFullRefundMinor(for:currencyCode:)` |
+| **iOS** | `ios-app/ApolloCostiOS/Views/StatsView.swift` | 移除顶栏设置入口与冗余状态，接入 `ledgerMoneyDisplay` |
+| **iOS** | `ios-app/ApolloCostiOS/Views/StatsCardSections.swift` | 收支卡双层、报销卡去重、移出 3 个 Toggle、资产趋势只读角标、`ledgerMoneyDisplay` |
+| **iOS** | `ios-app/ApolloCostiOS/Views/StatsSupportingViews.swift` | `StatisticsLabels.money` 支持 `display` 参数，`StatisticsMetrics`/`StatisticsTrendChart` 接入 `ledgerMoneyDisplay` |
+| **iOS** | `ios-app/ApolloCostiOS/Views/CategoryStatsDetailView.swift` | R11 顶部净支出对照条、行内胶囊分层、`ledgerMoneyDisplay`、`billAmountColor` |
+| **iOS** | `ios-app/ApolloCostiOS/Views/ReimbursementCenterView.swift` | 移出 `Section("显示设置")`、顶部合计条、按需显隐账本范围、`ledgerMoneyDisplay`/`billAmountColor` |
+| **iOS** | `ios-app/ApolloCostiOS/Views/RefundSheet.swift` | 新增「填全额」快捷按钮、全量接入 `ledgerMoneyDisplay` |
+| **Tests** | `prototype/Tests/ApolloCostCoreTests/IOSStation4StatsAndClosedLoopsTests.swift`（新建） | 覆盖 R11 `netBreakdown`、报销合计与 R05/R06/R07、`suggestedFullRefundMinor` 与 R03 超退、R15/R09 与偏好 v3 备份回环 |
+| **Docs** | `docs/v1.0/IOS_1.0_IA_AND_UX_REDESIGN.md`、`docs/v1.0/README.md` | 锁定详设并回填 8 项本地门禁实测结果 |
+
+### 9.3 验收门禁与真机 / VoiceOver 点检项
+- **8 项本地门禁（代码完成后全部实测通过）**：
+  1. `swift test --package-path prototype --disable-sandbox --manifest-cache local`（含 `IOSStation4StatsAndClosedLoopsTests`，0 失败）
+  2. `zsh prototype/scripts/run-core-regression.sh`（5/5）
+  3. `zsh prototype/scripts/verify-preference-migration.sh`（32/32）
+  4. `zsh prototype/scripts/verify-complete-local-backup.sh`（57/57）
+  5. `zsh ios-app/Verification/run-local-store-smoke.sh`（7/7）
+  6. `zsh prototype/scripts/build.sh`（exit 0，产出 `ApolloCost.app`）
+  7. iOS 17 模拟器 `swiftc -typecheck`（`IOS_TYPECHECK_PASS`）
+  8. `git diff --check`（exit 0）
+- **第 4 站真机 / VoiceOver 点检项**：
+  1. 统计页无设置图标与内嵌 Toggle；账单汇总与资产趋势切换口径后仅展示只读状态。
+  2. 报销统计卡仅 3 格无重复；收支统计卡大字号下双层网格自动退化为单列无截断。
+  3. 单分类钻取页含退款冲抵时顶部显「净支出（已扣退款）」与对照条，明细行 R11 胶囊与账户信息清晰分离。
+  4. 报销中心顶部合计实时刷新且单账本隐藏范围选择器；退款抽屉「填全额」准确回填且允许手动超退。
+
+### 9.4 第 4 站代码落地与本地验证实测（2026-12-20）
+- **落地范围（Schema v45 保持不变）**：
+  - Core 层：[LedgerStatistics.swift](../../prototype/Sources/LedgerStatistics.swift)（新增 `LedgerCategoryNetBreakdown` 与 `LedgerStatisticsCategory.netBreakdown`）、[LedgerReimbursementDisplay.swift](../../prototype/Sources/LedgerReimbursementDisplay.swift)（新增 `managementTotalMinor(for:completed:in:)`）、[LedgerStore.swift](../../prototype/Sources/LedgerStore.swift)（新增 `suggestedFullRefundMinor(for:currencyCode:)`）；
+  - iOS 视图层：[StatsView.swift](../../ios-app/ApolloCostiOS/Views/StatsView.swift)（移除顶栏设置按钮与 `Panel.order`、冗余错误状态，接入 `ledgerMoneyDisplay`）、[StatsCardSections.swift](../../ios-app/ApolloCostiOS/Views/StatsCardSections.swift)（收支统计双层主次结构、修复报销统计卡重复指标 Bug、移出汇总表与资产趋势内嵌 3 个 Toggle、资产趋势只读口径角标、全量 `ledgerMoneyDisplay`）、[StatsSupportingViews.swift](../../ios-app/ApolloCostiOS/Views/StatsSupportingViews.swift)（`StatisticsLabels.money` 支持 `display` 参数，`StatisticsMetrics` 与 `StatisticsTrendChart` 接入 `ledgerMoneyDisplay`）、[CategoryStatsDetailView.swift](../../ios-app/ApolloCostiOS/Views/CategoryStatsDetailView.swift)（R11 顶部净支出与原支出/优惠/已退对照条、行内胶囊分层、`ledgerMoneyDisplay` 与 `billAmountColor`）、[ReimbursementCenterView.swift](../../ios-app/ApolloCostiOS/Views/ReimbursementCenterView.swift)（移出 `Section("显示设置")`、顶部合计条、按需显隐账本范围、`ledgerMoneyDisplay` 与 `billAmountColor`）、[RefundSheet.swift](../../ios-app/ApolloCostiOS/Views/RefundSheet.swift)（新增「填全额」快捷按钮并全量接入 `ledgerMoneyDisplay`）；
+  - 测试：[IOSStation4StatsAndClosedLoopsTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation4StatsAndClosedLoopsTests.swift)（覆盖 R11 `netBreakdown`、报销合计与 R05/R06/R07、`suggestedFullRefundMinor` 与 R03 超退、R15/R09 与偏好 v3 备份回环）。
+- **8 项本地门禁实测全部通过**：
+  1. `swift test --package-path prototype --disable-sandbox --manifest-cache local`：**174/174** 通过（XCTest `13/13` + Swift Testing `161/161`，21 Suites，0 失败，0 测试警告）
+  2. `zsh prototype/scripts/run-core-regression.sh`：**5/5** 通过（`ALL 5 CORE REGRESSION SUITES PASSED`）
+  3. `zsh prototype/scripts/verify-preference-migration.sh`：**32/32** 通过
+  4. `zsh prototype/scripts/verify-complete-local-backup.sh`：**57/57** 通过
+  5. `zsh ios-app/Verification/run-local-store-smoke.sh`：**7/7** 通过
+  6. `zsh prototype/scripts/build.sh`：exit 0，产出并签名 `prototype/.build/ApolloCost.app`
+  7. iOS 17 模拟器 `swiftc -typecheck`：`IOS_TYPECHECK_PASS`（exit 0，0 错误）
+  8. `git diff --check`：exit 0（零格式/空白问题）
+- **明确未做**：真机 / iOS 模拟器实际点击交互、大字号下双层收支卡与 R11 胶囊动态字体走查、VoiceOver 朗读点检；第 5 站逐页评审。

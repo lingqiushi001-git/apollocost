@@ -89,6 +89,23 @@ public struct LedgerCategoryContribution {
     }
 }
 
+public struct LedgerCategoryNetBreakdown: Equatable, Sendable {
+    public let netMinor: Int64
+    public let originalMinor: Int64
+    public let refundedMinor: Int64
+    public let discountMinor: Int64
+
+    public init(netMinor: Int64, originalMinor: Int64, refundedMinor: Int64, discountMinor: Int64) {
+        self.netMinor = netMinor
+        self.originalMinor = originalMinor
+        self.refundedMinor = refundedMinor
+        self.discountMinor = discountMinor
+    }
+
+    public var hasRefundOffset: Bool { refundedMinor > 0 }
+    public var hasAdjustment: Bool { refundedMinor > 0 || discountMinor > 0 }
+}
+
 public struct LedgerStatisticsCategory: Identifiable {
     public var id: String
     public var categoryID: UUID?
@@ -105,6 +122,13 @@ public struct LedgerStatisticsCategory: Identifiable {
     }
 
     public var entryIDs: Set<UUID> { Set(entryIdentities.map(\.entryID)) }
+
+    public var netBreakdown: LedgerCategoryNetBreakdown {
+        let original = Money.boundedMinor(contributions.values.reduce(Decimal(0)) { $0 + Decimal($1.original) })
+        let refunded = Money.boundedMinor(contributions.values.reduce(Decimal(0)) { $0 + Decimal($1.refunded) })
+        let discount = Money.boundedMinor(contributions.values.reduce(Decimal(0)) { $0 + Decimal($1.discount) })
+        return LedgerCategoryNetBreakdown(netMinor: amount, originalMinor: original, refundedMinor: refunded, discountMinor: discount)
+    }
 
     /// Resolve the exact book-qualified rows contributing to this category, including derived components.
     public func entries(in document: LedgerDocument, sort: LedgerSearchSort = .newest,

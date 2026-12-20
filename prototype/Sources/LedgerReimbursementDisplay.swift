@@ -103,6 +103,18 @@ public struct LedgerReimbursementDisplayOptions: Equatable, Sendable {
         return max(0, eligible - min(eligible, entry.reimbursementAmountMinor))
     }
 
+    public static func managementTotalMinor(for rows: [LedgerEntry], completed: Bool, in entries: [LedgerEntry]) -> Int64? {
+        var total: Int64 = 0
+        for row in rows {
+            let value = completed ? row.reimbursementAmountMinor : remaining(row, entries: entries)
+            guard value >= 0 else { return nil }
+            let (next, overflow) = total.addingReportingOverflow(value)
+            guard !overflow else { return nil }
+            total = next
+        }
+        return total
+    }
+
     static func matchesManagementRow(_ entry: LedgerEntry, completed: Bool, query: String,
                                      remaining: () -> Int64) -> Bool {
         guard entry.kind == .expense, entry.isReimbursable else { return false }

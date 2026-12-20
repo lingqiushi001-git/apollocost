@@ -97,12 +97,13 @@ struct AssetObservation: Identifiable {
 
 struct StatsView: View {
     enum Panel: String, Identifiable {
-        case budgets, filters, order, reimbursements, date, bills
+        case budgets, filters, reimbursements, date, bills
         var id: Self { self }
     }
 
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) var theme
+    @Environment(\.ledgerMoneyDisplay) var moneyDisplay
     @Environment(\.dynamicTypeSize) var dynamicType
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @Environment(\.verticalSizeClass) var verticalSizeClass
@@ -133,7 +134,6 @@ struct StatsView: View {
     @State var assetMetric = AssetMetric.net
     @State var assetSelection: Double?
     @State private var initialized = false
-    @State var error: String?
 
     var store: LedgerStore { controller.store }
     var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
@@ -189,7 +189,6 @@ struct StatsView: View {
             case .budgets: BudgetCenterView(date: cycle.isRange ? controller.month : date)
             case .filters: StatisticsFilterSheet(scope: $scope, document: store.searchDocument,
                                                  showsHidden: store.showsHiddenAccountsAndBills)
-            case .order: StatisticsSettingsSheet()
             case .reimbursements: ReimbursementCenterView(statisticsScope: scope, pendingIdentities: pendingIdentities)
             case .date: dateSheet
             case .bills: if let billRoute { StatisticsBillListView(route: billRoute) }
@@ -197,11 +196,6 @@ struct StatsView: View {
         }
         .sheet(item: $categoryRoute) { route in
             CategoryStatsDetailView(route: route)
-        }
-        .alert("统计偏好未保存", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("好", role: .cancel) { error = nil }
-        } message: {
-            Text(error ?? "")
         }
         .onAppear {
             if !initialized {
@@ -327,10 +321,6 @@ struct StatsView: View {
                     Image(systemName: "arrow.counterclockwise").frame(minWidth: 44, minHeight: 44)
                 }.accessibilityLabel("重置统计筛选")
             }
-            Button { panel = .order } label: {
-                Image(systemName: "slider.horizontal.3").frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel("卡片排序与设置")
         }
         .buttonStyle(.plain)
         .foregroundStyle(theme.accentText)

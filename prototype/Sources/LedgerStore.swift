@@ -3234,6 +3234,51 @@ public enum LedgerScreenshotRowStatus {
         return Money.boundedMinor(max(0, Decimal(expense.expensePaidMinor) - alreadyRefunded))
     }
 
+    public func suggestedFullRefundMinor(for expenseID: UUID, currencyCode: String) -> Int64? {
+        guard let expense = entries.first(where: { $0.id == expenseID && $0.kind == .expense }),
+              LedgerCurrency.codes.contains(currencyCode) else { return nil }
+        if currencyCode == "CNY" {
+            let remaining = remainingRefundMinor(for: expenseID)
+            return remaining > 0 ? remaining : nil
+        }
+        if currencyCode == expense.currencyCode,
+           let original = expense.originalAmountMinor, original > 0,
+           expense.foreignExpensePaidMinor != nil || (expense.discountMinor == 0 && expense.originalDiscountMinor == nil) {
+            var remaining = Decimal(max(0, original - (expense.originalDiscountMinor ?? 0)))
+            var validNative = true
+            for refund in LedgerRefundIncome.linkedRefunds(for: expense, in: entries) {
+                let value: Decimal
+                if let cross = refund.crossCurrencyRefund {
+                    guard cross.targetCurrency == expense.currencyCode,
+                          cross.isValid(supportedCurrencies: LedgerCurrency.codes),
+                          let parsed = Decimal(string: cross.targetMinorDecimal, locale: Locale(identifier: "en_US_POSIX")),
+                          parsed > 0 else {
+                        validNative = false
+                        break
+                    }
+                    value = parsed
+                } else if refund.currencyCode == expense.currencyCode,
+                          let originalRefund = refund.originalAmountMinor, originalRefund > 0 {
+                    value = Decimal(originalRefund)
+                } else {
+                    validNative = false
+                    break
+                }
+                remaining = max(0, remaining - min(remaining, value))
+            }
+            if validNative {
+                var input = remaining, rounded = Decimal()
+                NSDecimalRound(&rounded, &input, 0, .plain)
+                let minor = Money.boundedMinor(rounded)
+                return minor > 0 ? minor : nil
+            }
+        }
+        let baseRemaining = remainingRefundMinor(for: expenseID)
+        let rate = cachedCurrencyRate(currencyCode)
+        guard baseRemaining > 0, !rate.isEmpty else { return nil }
+        return LedgerRefundConversion.convert(sourceMinor: baseRemaining, sourceRate: "1", targetRate: rate)?.roundedTargetMinor
+    }
+
     public func refundedMinor(for expenseID: UUID, in sourceEntries: [LedgerEntry]? = nil) -> Int64 {
         Money.boundedMinor(Self.totalRefundedMinor(for: expenseID, in: sourceEntries ?? entries))
     }

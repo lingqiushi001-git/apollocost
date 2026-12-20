@@ -21,13 +21,7 @@ extension StatsView {
         let totals = data.totals
         switch section {
         case .incomeExpense:
-            StatisticsMetrics(title: section.title, metrics: [
-                ("支出", totals?.expense, theme.expense), ("收入", totals?.income, theme.income),
-                ("结余", totals.flatMap(FlowMetric.balance.amount), theme.text),
-                (cycle.averageUnit + "支出", data.average(.expense), theme.text),
-                ("退款", totals?.refund, theme.text), ("退款收入", totals?.refundIncome, theme.text),
-                ("优惠", totals?.discount, theme.text), ("手续费", totals?.fee, theme.text)
-            ]) { openMetric($0, data: data) }
+            incomeExpenseCard(section.title, data: data)
         case .categories: categoryCard(data)
         case .billSummary: billSummary(data)
         case .flowTrend: flowTrend(data)
@@ -43,8 +37,7 @@ extension StatsView {
                 StatisticsMetrics(title: section.title, metrics: [
                     (store.pendingReimbursementAllDates ? "待报销（全部日期）" : "待报销", data.pendingReimbursement, theme.text),
                     ("已报销", totals?.reimbursed, theme.text),
-                    ("报销入账", totals?.reimbursementIncome, theme.text),
-                    ("报销收入", totals?.reimbursementIncome, theme.text)
+                    ("报销入账", totals?.reimbursementIncome, theme.text)
                 ], usesCard: false) { openMetric($0, data: data) }
                 Divider()
                 Button { pendingIdentities = nil; panel = .reimbursements } label: {
@@ -59,6 +52,73 @@ extension StatsView {
             }
             .ledgerCard()
         }
+    }
+
+    private func incomeExpenseCard(_ title: String, data: StatisticsData) -> some View {
+        let totals = data.totals
+        let balance = totals.flatMap(FlowMetric.balance.amount)
+        let balanceColor: Color = colorsBalance
+            ? (balance.map { $0 >= 0 ? theme.income : theme.expense } ?? theme.muted)
+            : theme.text
+        let primaryMetrics: [(String, Int64?, Color)] = [
+            ("支出", totals?.expense, theme.expense),
+            ("收入", totals?.income, theme.income),
+            ("结余", balance, balanceColor)
+        ]
+        let secondaryMetrics: [(String, Int64?, Color)] = [
+            (cycle.averageUnit + "支出", data.average(.expense), theme.text),
+            ("退款", totals?.refund, theme.text),
+            ("退款收入", totals?.refundIncome, theme.text),
+            ("优惠", totals?.discount, theme.text),
+            ("手续费", totals?.fee, theme.text)
+        ]
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
+                                     count: dynamicType.isAccessibilitySize ? 1 : 3), spacing: 12) {
+                ForEach(primaryMetrics.indices, id: \.self) { index in
+                    let metric = primaryMetrics[index]
+                    let shown = StatisticsLabels.money(metric.1, display: moneyDisplay)
+                    Button { openMetric(metric.0, data: data) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(metric.0).font(.caption).foregroundStyle(theme.muted)
+                            Text(shown).ledgerHero(24).monospacedDigit().foregroundStyle(metric.2)
+                                .minimumScaleFactor(0.65).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(metric.0)
+                        .accessibilityValue(shown)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(metric.1 == nil)
+                }
+            }
+            Divider()
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
+                                     count: dynamicType.isAccessibilitySize ? 1 : 2), spacing: 10) {
+                ForEach(secondaryMetrics.indices, id: \.self) { index in
+                    let metric = secondaryMetrics[index]
+                    let shown = StatisticsLabels.money(metric.1, display: moneyDisplay)
+                    Button { openMetric(metric.0, data: data) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(metric.0).font(.caption).foregroundStyle(theme.muted)
+                            Text(shown).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(metric.2)
+                                .minimumScaleFactor(0.75).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(metric.0)
+                        .accessibilityValue(shown)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(metric.1 == nil)
+                }
+            }
+        }
+        .ledgerCard()
     }
 
     private func categoryCard(_ data: StatisticsData) -> some View {
@@ -154,13 +214,13 @@ extension StatsView {
                                grouped: Bool, data: StatisticsData) -> some View {
         let selected = categories.first { $0.id == selectedCategory }
         let caption = selected?.name ?? title
-        let value = selected.map { StatisticsLabels.money($0.amount) } ?? (total / 100).formatted(.currency(code: "CNY"))
+        let value = selected.map { StatisticsLabels.money($0.amount, display: moneyDisplay) } ?? moneyDisplay.aggregateAmount(total)
         return VStack(spacing: 4) {
             Chart(Array(categories.enumerated()), id: \.element.id) { index, item in
                 SectorMark(angle: .value("金额", Double(item.amount)), innerRadius: .ratio(0.70))
                     .foregroundStyle(categoryColor(index).opacity(selected == nil || selected?.id == item.id ? 1 : 0.35))
                     .accessibilityLabel(item.name)
-                    .accessibilityValue(StatisticsLabels.money(item.amount))
+                    .accessibilityValue(StatisticsLabels.money(item.amount, display: moneyDisplay))
             }
             .chartAngleSelection(value: Binding<Double?>(get: { nil }, set: { angle in
                 guard let angle else { return }
@@ -227,12 +287,12 @@ extension StatsView {
                     HStack(spacing: 6) {
                         categoryLabel(item, index: index)
                         Spacer()
-                        Text(StatisticsLabels.money(item.amount)).monospacedDigit()
+                        Text(StatisticsLabels.money(item.amount, display: moneyDisplay)).monospacedDigit()
                         Image(systemName: "chevron.right").font(.caption2).foregroundStyle(theme.muted)
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         categoryLabel(item, index: index)
-                        Text(StatisticsLabels.money(item.amount)).monospacedDigit()
+                        Text(StatisticsLabels.money(item.amount, display: moneyDisplay)).monospacedDigit()
                     }
                 }
                 Text([percent.formatted(.percent.precision(.fractionLength(1))), "\(item.entryIdentities.count) 笔", change]
@@ -274,8 +334,7 @@ extension StatsView {
             "还款": ("repayments", .record), "收款": ("collections", .record), "转账": ("transfer", .record),
             "充值": ("recharge", .record), "借入": ("borrowed", .record), "借出": ("lent", .record),
             "待报销": ("pending", .record), "待报销（全部日期）": ("pending", .record),
-            "已报销": ("reimbursed", .record), "报销入账": ("reimbursementIncome", .record),
-            "报销收入": ("reimbursementIncome", .record)
+            "已报销": ("reimbursed", .record), "报销入账": ("reimbursementIncome", .record)
         ]
         let metric = title == cycle.averageUnit + "支出" ? mapping["支出"] : mapping[title]
         let allPending = title == "待报销（全部日期）"
@@ -305,13 +364,6 @@ extension StatsView {
         }.reversed()
         return VStack(alignment: .leading, spacing: 10) {
             Text("账单汇总表").font(.headline).accessibilityAddTraits(.isHeader)
-            Toggle("隐藏无消费期", isOn: Binding(get: { !display.showsNonConsumptionPeriods }, set: { hides in
-                error = store.updateRecordPreferences { $0.showsNonConsumptionPeriods = !hides }
-            }))
-            .font(.subheadline)
-            Toggle("结余染色", isOn: Binding(get: { colorsBalance }, set: { value in
-                error = store.updateRecordPreferences { $0.statisticsColorsBalance = value }
-            })).font(.subheadline)
             ScrollView(.horizontal) {
                 Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 10) {
                     GridRow {
@@ -354,9 +406,9 @@ extension StatsView {
             } else {
                 Text(label)
             }
-            Text(StatisticsLabels.money(expense))
-            Text(StatisticsLabels.money(income))
-            Text(StatisticsLabels.money(balance))
+            Text(StatisticsLabels.money(expense, display: moneyDisplay))
+            Text(StatisticsLabels.money(income, display: moneyDisplay))
+            Text(StatisticsLabels.money(balance, display: moneyDisplay))
                 .foregroundStyle(colorsBalance ? balance.map { $0 >= 0 ? theme.income : theme.expense } ?? theme.muted : theme.text)
         }
     }
@@ -379,7 +431,7 @@ extension StatsView {
             )
             HStack {
                 if let average = data.average(flowMetric) {
-                    Text("均值 " + StatisticsLabels.money(average)).foregroundStyle(theme.muted)
+                    Text("均值 " + StatisticsLabels.money(average, display: moneyDisplay)).foregroundStyle(theme.muted)
                 }
                 Spacer()
                 if let selection = flowSelection, data.buckets.indices.contains(Int(selection.rounded())) {
@@ -396,13 +448,19 @@ extension StatsView {
 
     private var assetTrend: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(assetMetric.chartTitle).accessibilityLabel(assetMetric.chartTitle).font(.headline).accessibilityAddTraits(.isHeader)
-            Toggle("仅统计至今日", isOn: Binding(get: { asOfToday }, set: { value in
-                error = store.updateRecordPreferences { $0.assetsOnlyThroughToday = value }
-            })).font(.subheadline)
+            HStack(spacing: 6) {
+                Text(assetMetric.chartTitle).accessibilityLabel(assetMetric.chartTitle).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(asOfToday ? "截至今日" : "含未来流水")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(theme.muted)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(theme.soft, in: Capsule())
+                Spacer()
+            }
             StatisticsChoicePicker(title: "资产指标", selection: $assetMetric, choices: AssetMetric.allCases)
             if assets.isEmpty {
-                StatisticsNotice(text: "此期间在今日之后。取消「仅统计至今日」可查看已录入的未来流水。")
+                StatisticsNotice(text: "此期间在今日之后。可在「我的 → 资产设置」关闭「金额仅统计至今日」查看未来流水。")
             } else {
                 StatisticsTrendChart(points: assets.map {
                     StatisticsTrendPoint(axis: StatisticsLabels.bucket($0.id, cycle: .month),
