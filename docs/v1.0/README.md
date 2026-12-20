@@ -4,7 +4,7 @@ domain: product/apollocost
 source_bot: antigravity
 type: index
 status: 待验收
-date: 2026-12-18
+date: 2026-12-20
 ---
 
 # ApolloCost v1.0 文档与验收总览
@@ -48,7 +48,7 @@ date: 2026-12-18
 ## 三、关键设计与交接文档
 
 - **产品蓝图**：[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)
-- **iOS 1.0 信息架构与交互重塑定案**：[IOS_1.0_IA_AND_UX_REDESIGN.md](./IOS_1.0_IA_AND_UX_REDESIGN.md)（第 1 站 L0 全局底栏与 L1 账本首页已于 2026-12-14 完成代码落地；第 2 站 3 秒速记抽屉已于 2026-12-15 完成代码落地与本地编译/回归门禁验收，Core `156/156`、iOS 17 `IOS_TYPECHECK_PASS`；第 3–5 站待逐页评审，真机 UI/VoiceOver 点检待执行）
+- **iOS 1.0 信息架构与交互重塑定案**：[IOS_1.0_IA_AND_UX_REDESIGN.md](./IOS_1.0_IA_AND_UX_REDESIGN.md)（第 1 站 L0/L1 与第 2 站 3 秒速记已落地，2026-12-18 完成 EGM P0/P1 加固提交 `2f61f9b` / `97d70f4` / `442e241` / `9cb23f0`；第 3 站资产与账户详情 Zero-Decision 详设已于 2026-12-20 确认定案、待新对话编码；第 4–5 站待逐页评审，真机 UI/VoiceOver 点检待执行）
 - **核心业务规则、数据模型与商业化详设** [APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md](./APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md) 汇总组合付款迁移、短款报销分摊、导入去重、周期补记与会员分层方案，并列出 17 项规则的实施波次与验收条件。
 - **Wave 2 锁定设计与分片执行计划**：[WAVE2_EXECUTION_PLAN.md](./WAVE2_EXECUTION_PLAN.md)（Slice 1–5：Schema v45 / R05 / R06 / R12 / R13 / R03-R11 聚合复核与回归门禁已全部独立实证验收固化）
 - **Wave 3A 同步前置演练实证验收记录**：[WAVE3A_VERIFICATION.md](./WAVE3A_VERIFICATION.md)（Slice 1–3：R13/R06/R05 合成账本多端离线合并与冲突隔离，Core `146/146`，本地提交 `e0c03de` / `01e8efb` / `385fb46`；不含真实 CloudKit/iCloud 与 P02）
