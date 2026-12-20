@@ -11,7 +11,7 @@ date: 2026-12-20
 
 > [!NOTE]
 > 本文档基于在本机模拟器运行时（当时运行环境 Xcode 27.2 / iOS 27.2 模拟器，`Package.swift` 与工程最低部署基线保持 **iOS 17.0**）对照产生，用于沉淀 **iOS 1.0 高频路径体检与减法优化** 的正式拍板结论。
-> - **当前进度**：**第 1 站（L0 全局底栏 + L1 账本首页）已于 2026-12-14 完成代码落地与本地编译/回归门禁验收**；**第 2 站（3 秒速记抽屉 L2–L3）已于 2026-12-15 完成代码落地与本地编译/回归门禁验收（2026-12-18 完成 P0/P1 加固及跨币双向反算汇率升级）**；**第 3 站（资产与账户详情 L1–L4）已于 2026-12-20 完成代码落地、8 项本地门禁实测验收并提交（`ae805c1`）**；**第 4 站（统计与专项闭环 L1–L4）已于 2026-12-20 完成代码落地与全部 8 项本地门禁实测验收**；第 5 站待逐页评审，真机/模拟器 UI 与 VoiceOver 交互点检待执行。
+> - **当前进度**：**iOS 1.0 第 1–5 站已于 2026-12-20 全部完成代码落地与本地门禁验收**（第 1 站 2026-12-14、第 2 站 2026-12-15 及 2026-12-18 EGM 加固、第 3 站 `ae805c1`、第 4 站 `1b73c0d`、第 5 站「我的 / 设置」重构 + P02 权益说明预览已全部通过 8 项本地门禁）；待真机 / 模拟器 UI 与 VoiceOver 交互点检。
 > - **关联基线**：[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（17 项核心规则定案）、[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)、[DESIGN_SPEC.md](../../ios-prototype/DESIGN_SPEC.md)。
 
 ---
@@ -60,7 +60,7 @@ date: 2026-12-20
 | **第 2 站** | **3 秒速记抽屉（L2–L3）** | 运算符统一、金额区与外币换算减噪、转账一键互换、R06 组合付款录入体验、选项条与二级抽屉提速 | **已落地代码（2026-12-15；待真机交互与 VoiceOver 点检）** |
 | **第 3 站** | **资产与账户详情（L1–L4）** | 净资产卡与分组信息密度、R04 账户明细汇率计算按钮、信用卡周期/分期/借贷入口收口 | **已落地代码（2026-12-20；通过 8 项本地门禁，待真机交互与 VoiceOver 点检）** |
 | **第 4 站** | **统计与专项闭环（L1–L4）** | 7 张统计卡默认布局、R11 单分类钻取净额+原价+已退展示、报销中心（含 R05/R06/R07）与退款流 | **已落地代码（2026-12-20；通过 8 项本地门禁，待真机交互与 VoiceOver 点检）** |
-| **第 5 站** | **「我的 / 设置」重构 + P02 商业化（L1–L3）** | 将 12 组 31 行重组为清晰工作台与个性化设置中心，承接全部配置项、商业化 Free/Pro 权益卡与定位/地图 Backlog | 待逐页评审 |
+| **第 5 站** | **「我的 / 设置」重构 + P02 商业化（L1–L3）** | 将 12 组 31 行重组为清晰工作台与个性化设置中心，承接全部配置项、商业化 Free/Pro 权益卡与定位/地图 Backlog | **已落地代码（2026-12-20；通过 8 项本地门禁，待真机交互与 VoiceOver 点检）** |
 
 ---
 
@@ -251,3 +251,61 @@ date: 2026-12-20
   7. iOS 17 模拟器 `swiftc -typecheck`：`IOS_TYPECHECK_PASS`（exit 0，0 错误）
   8. `git diff --check`：exit 0（零格式/空白问题）
 - **明确未做**：真机 / iOS 模拟器实际点击交互、大字号下双层收支卡与 R11 胶囊动态字体走查、VoiceOver 朗读点检；第 5 站逐页评审。
+
+---
+
+## 十、第 5 站：「我的 / 设置」重构 + P02 商业化（L1–L3）Zero-Decision 实施详设（2026-12-20 已拍板）
+
+> [!NOTE]
+> 本节已于 **2026-12-20** 由 Apollo 确认全部推荐口径（**`1A + 2A + 3A + 4A`**），严格保持 **Schema v45** 与既有 17 项核心业务规则，零 StoreKit / Paywall / 网络请求，零禁止路径改动。
+
+### 10.1 锁定设计口径（`1A + 2A + 3A + 4A`）
+
+| 模块 | 锁定实施方案 | 关键约束与决策 |
+|---|---|---|
+| **1. 语义工作台重组（1A）** | • 顶部新增轻量化 **账本工作台概览卡**（`LedgerSettingsWorkbenchSummary`：当前账本名、活跃账本数/活跃账户数/本账本流水数；恢复副本只读态醒目标注）。<br>• 将原 12 个无标题分组（含 6 个单行孤儿组）重组为 **5 大带清晰标题的语义分区**（保留中英双语）：`数据与导入导出`（含升格的「分享与小票」）、`账本与专项管理`、`偏好与外观设置`、`规划中功能`（带 `Phase 5` / `Backlog` 胶囊角标，合并原 `location` 与 `map`）、`帮助与关于`。 | 消除单行孤儿组与未实现功能占据首屏。 |
+| **2. 原生推入 + 重工具模态分离（2A）** | • `SettingsView` 外层包裹 `NavigationStack`，右上角工具菜单保留「搜索账单」及 DEBUG 本机演示工具。<br>• 纯设置与信息子页改为原生 `NavigationLink` 推入（支持右滑返回）；自带独立 `NavigationStack` 的重工具页保持 `.sheet` 模态展示，避免双层 `NavigationStack` 冲突。 | 保留 `SettingsPage` 定义以兼容 `TagManagerView.swift`。 |
+| **3. 去重设置项收口（3A）** | • 移除顶层独立的 `时间设置` 行（由「个性化设置 → 选择样式」统一承接）。<br>• `PersonalizationSettingsView` 的「账本首页」Section 仅保留首页专属项，将重复的 3 个退报开关收归 `RefundSettingsView` 并提供直达 `NavigationLink`。 | 消除镜像重复开关。 |
+| **4. P02 权益说明预览与 Backlog 收口（4A）** | • Core 新增只读结构 `LedgerMembershipOverview.v1Preview`；在「我的」概览卡底嵌入低干扰「Free / Pro 权益说明（规划预览）」入口，推入 `MembershipOverviewView`。<br>• 明确「暂未开放扣款、当前版本全部已实现功能均可免费使用」与 Free 永久免费承诺（无限记账、Excel 导出、v3 含附件备份恢复）。<br>• `记账位置与地图` 合并为单条 `Backlog` 说明页。 | 零 StoreKit、零付费拦截、零 Schema 变更。 |
+
+### 10.2 精确文件白名单（Schema v45 不变，零禁止路径改动）
+
+| 层级 | 文件路径 | 改动类型 |
+|---|---|---|
+| **Core** | `prototype/Sources/LedgerIOSPreferences.swift` | 新增只读 `LedgerMembershipOverview` 与 `LedgerSettingsWorkbenchSummary` |
+| **iOS** | `ios-app/ApolloCostiOS/Views/SettingsView.swift` | 重组为 `NavigationStack` + 工作台概览卡 + P02 权益预览 + 5 大语义分区 + 推入/模态分离 |
+| **iOS** | `ios-app/ApolloCostiOS/Views/PersonalizationSettingsView.swift` | 移除重复 3 个退报开关并添加直达 `RefundSettingsView` 的 `NavigationLink` |
+| **Tests** | `prototype/Tests/ApolloCostCoreTests/IOSStation5SettingsAndP02Tests.swift`（新建） | 覆盖 P02 免费边界、工作台概览计数与隐藏/归档隔离、设置收口偏好 v3 备份回环 |
+| **Docs** | `docs/v1.0/IOS_1.0_IA_AND_UX_REDESIGN.md`、`docs/v1.0/README.md` | 锁定详设并回填 8 项本地门禁实测结果 |
+
+### 10.3 验收门禁与真机 / VoiceOver 点检项
+- **8 项本地门禁（代码完成后全部实测通过）**：
+  1. `swift test --package-path prototype --disable-sandbox --manifest-cache local`（含 `IOSStation5SettingsAndP02Tests`，0 失败）
+  2. `zsh prototype/scripts/run-core-regression.sh`（5/5）
+  3. `zsh prototype/scripts/verify-preference-migration.sh`（32/32）
+  4. `zsh prototype/scripts/verify-complete-local-backup.sh`（57/57）
+  5. `zsh ios-app/Verification/run-local-store-smoke.sh`（7/7）
+  6. `zsh prototype/scripts/build.sh`（exit 0，产出 `ApolloCost.app`）
+  7. iOS 17 模拟器 `swiftc -typecheck`（`IOS_TYPECHECK_PASS`）
+  8. `git diff --check`（exit 0）
+- **第 5 站真机 / VoiceOver 点检项**：
+  1. 「我的」首屏展示账本概览卡与 5 大带标题语义分区；无单行孤儿卡片；规划项清晰标注 `Phase 5` / `Backlog`。
+  2. 纯设置子页支持左边缘右滑返回；重工具页模态弹出无双层导航栏冲突。
+  3. 个性化设置内不再重复退报 3 开关，底部链接可直达「退款与报销」设置页。
+  4. P02 权益说明页明确「免费完整版 / 暂未开放扣款」，无购买按钮与拦截。
+
+### 10.4 第 5 站代码落地与本地验证实测（2026-12-20）
+- **落地范围（Schema v45 保持不变，零 StoreKit / Paywall / 网络请求）**：
+  - Core 层：[LedgerIOSPreferences.swift](../../prototype/Sources/LedgerIOSPreferences.swift)（新增只读 `LedgerMembershipOverview.v1Preview` 与 `LedgerSettingsWorkbenchSummary.make(from:isViewingRestoredCopy:)`）；
+  - iOS 视图层：[SettingsView.swift](../../ios-app/ApolloCostiOS/Views/SettingsView.swift)（重构为 `NavigationStack` + 顶部账本工作台概览卡 + P02 权益预览 `MembershipOverviewView` + 5 大带标题语义分区 + 原生 `NavigationLink` 推入 / 重工具 `.sheet` 模态分离，合并 `记账位置与地图` Backlog，移除重复顶层 `时间设置`，保留 `SettingsPage` 兼容 `TagManagerView`）、[PersonalizationSettingsView.swift](../../ios-app/ApolloCostiOS/Views/PersonalizationSettingsView.swift)（移除重复 3 个退报开关并添加直达 `RefundSettingsView` 的 `NavigationLink`）；
+  - 测试：[IOSStation5SettingsAndP02Tests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation5SettingsAndP02Tests.swift)（覆盖 P02 免费边界与无付费拦截、工作台概览计数与隐藏/归档隔离、5 项收口设置偏好 v3 备份回环）。
+- **8 项本地门禁实测全部通过**：
+  1. `swift test --package-path prototype --disable-sandbox --manifest-cache local`：**177/177** 通过（XCTest `13/13` + Swift Testing `164/164`，22 Suites，0 失败，0 测试警告）
+  2. `zsh prototype/scripts/run-core-regression.sh`：**5/5** 通过（`ALL 5 CORE REGRESSION SUITES PASSED`）
+  3. `zsh prototype/scripts/verify-preference-migration.sh`：**32/32** 通过
+  4. `zsh prototype/scripts/verify-complete-local-backup.sh`：**57/57** 通过
+  5. `zsh ios-app/Verification/run-local-store-smoke.sh`：**7/7** 通过
+  6. `zsh prototype/scripts/build.sh`：exit 0，产出并签名 `prototype/.build/ApolloCost.app`
+  7. iOS 17 模拟器 `swiftc -typecheck`：`IOS_TYPECHECK_PASS`（exit 0，0 错误）
+  8. `git diff --check`：exit 0（零格式/空白问题）
+- **明确未做**：真机 / iOS 模拟器实际点击交互、设置子页左边缘右滑返回体验、大字号与 VoiceOver 朗读点检；StoreKit 2 购买接入待 Wave 3B 商业化立项。

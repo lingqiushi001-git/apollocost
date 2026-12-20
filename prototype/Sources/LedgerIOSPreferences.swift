@@ -404,6 +404,112 @@ public enum LedgerIOSQuickRecordPolicy {
     }
 }
 
+public struct LedgerMembershipOverview: Equatable, Sendable {
+    public struct BenefitItem: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let chineseTitle: String
+        public let englishTitle: String
+        public let chineseDetail: String
+        public let englishDetail: String
+        public let systemImage: String
+
+        public init(id: String, chineseTitle: String, englishTitle: String,
+                    chineseDetail: String, englishDetail: String, systemImage: String) {
+            self.id = id
+            self.chineseTitle = chineseTitle
+            self.englishTitle = englishTitle
+            self.chineseDetail = chineseDetail
+            self.englishDetail = englishDetail
+            self.systemImage = systemImage
+        }
+    }
+
+    public let isPurchaseEnabled: Bool
+    public let blocksCoreAccounting: Bool
+    public let freeBenefits: [BenefitItem]
+    public let proPlannedBenefits: [BenefitItem]
+    public let guaranteesChinese: [String]
+    public let guaranteesEnglish: [String]
+
+    public static let v1Preview = LedgerMembershipOverview(
+        isPurchaseEnabled: false,
+        blocksCoreAccounting: false,
+        freeBenefits: [
+            BenefitItem(id: "free.unlimited", chineseTitle: "无限笔日常记账与多账本", englishTitle: "Unlimited daily bookkeeping & ledgers",
+                        chineseDetail: "收支、转账、组合付款、退款报销、预算、分期与周期记账永久不限笔数。",
+                        englishDetail: "Unlimited transactions, split payments, refunds, reimbursements, budgets, installments, and recurring plans.",
+                        systemImage: "infinity"),
+            BenefitItem(id: "free.export", chineseTitle: "完整数据出口与本地备份", englishTitle: "Full data export & local backup",
+                        chineseDetail: "始终支持标准 3 表 Excel 导出与 v3 含附件完整本地备份及隔离恢复。",
+                        englishDetail: "Standard 3-sheet Excel export and v3 complete local backups with attachments remain free.",
+                        systemImage: "externaldrive.badge.checkmark"),
+            BenefitItem(id: "free.stats", chineseTitle: "全维统计、搜索与记账小票", englishTitle: "Statistics, search & receipts",
+                        chineseDetail: "7 张统计卡、净额分类下钻、全历史搜索与多形态分享均可免费使用。",
+                        englishDetail: "All 7 statistics cards, net category drilldowns, full search, and multi-format sharing.",
+                        systemImage: "chart.pie")
+        ],
+        proPlannedBenefits: [
+            BenefitItem(id: "pro.reconcile", chineseTitle: "多文件连续核对与映射方案库", englishTitle: "Multi-file reconciliation & mapping presets",
+                        chineseDetail: "面向高频批量导入场景，提供跨月连续对账工作区与可复用核对清单。",
+                        englishDetail: "Continuous batch reconciliation workspaces and reusable import mapping presets.",
+                        systemImage: "doc.on.doc"),
+            BenefitItem(id: "pro.compare", chineseTitle: "自定义跨期对比与专题报告", englishTitle: "Custom cross-period comparisons & reports",
+                        chineseDetail: "保存多套统计复盘布局，支持年度预算模拟与多维度差异分析。",
+                        englishDetail: "Saved review layouts, annual budget simulations, and variance reports.",
+                        systemImage: "chart.xyaxis.line"),
+            BenefitItem(id: "pro.batch", chineseTitle: "复杂批改预演与跨端一致权益", englishTitle: "Advanced batch preview & universal access",
+                        chineseDetail: "未来将通过 Apple 通用购买覆盖 Mac 与 iOS，远期 AI 助手独立计费。",
+                        englishDetail: "Planned via Apple Universal Purchase across Mac & iOS; future AI assistant billed separately.",
+                        systemImage: "sparkles.rectangle.stack")
+        ],
+        guaranteesChinese: [
+            "当前为本地免费完整版，暂未开放任何内购扣款或付费拦截。",
+            "即使未来启用会员体系，基础记账、历史查询、退报纠错、Excel 导出与 v3 备份恢复永久免费。",
+            "会员状态仅保存在受保护设备存储，绝不写入账本或因过期删档。"
+        ],
+        guaranteesEnglish: [
+            "This local build is completely free with no in-app purchases or paywalls active.",
+            "Core bookkeeping, history access, adjustments, Excel export, and v3 backup/restore stay permanently free.",
+            "Membership state never alters ledger balances or deletes historical data."
+        ]
+    )
+}
+
+public struct LedgerSettingsWorkbenchSummary: Equatable, Sendable {
+    public let activeBookName: String
+    public let activeBookCount: Int
+    public let activeAccountCount: Int
+    public let activeBookEntryCount: Int
+    public let isViewingRestoredCopy: Bool
+
+    public init(
+        activeBookName: String,
+        activeBookCount: Int,
+        activeAccountCount: Int,
+        activeBookEntryCount: Int,
+        isViewingRestoredCopy: Bool
+    ) {
+        self.activeBookName = activeBookName
+        self.activeBookCount = activeBookCount
+        self.activeAccountCount = activeAccountCount
+        self.activeBookEntryCount = activeBookEntryCount
+        self.isViewingRestoredCopy = isViewingRestoredCopy
+    }
+
+    @MainActor
+    public static func make(from store: LedgerStore, isViewingRestoredCopy: Bool) -> Self {
+        let activeBooks = store.books.filter { !$0.isArchived }
+        let activeAccounts = store.accounts.filter { !$0.isArchived && (store.showsHiddenAccountsAndBills || !$0.isHidden) }
+        return Self(
+            activeBookName: store.activeBook?.name ?? "默认账本",
+            activeBookCount: activeBooks.count,
+            activeAccountCount: activeAccounts.count,
+            activeBookEntryCount: store.entries.count,
+            isViewingRestoredCopy: isViewingRestoredCopy
+        )
+    }
+}
+
 private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }

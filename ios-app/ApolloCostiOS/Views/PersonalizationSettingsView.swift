@@ -154,12 +154,9 @@ struct PersonalizationSettingsView: View {
                        isOn: settings.binding(\.budgetEnabled, default: true))
                 Toggle(label("账本首页显示待报销", "Show pending reimbursements on home"),
                        isOn: settings.binding(\.showsHomePendingReimbursement, default: false))
-                Toggle(label("显示退款入账", "Show refund receipts"),
-                       isOn: settings.binding(\.showsRefundReceipts, default: true))
-                Toggle(label("显示报销入账", "Show reimbursement receipts"),
-                       isOn: settings.binding(\.showsReimbursementReceipts, default: true))
-                Toggle(label("待报销统计全部日期", "Count pending reimbursements across all dates"),
-                       isOn: settings.binding(\.pendingReimbursementAllDates, default: false))
+                NavigationLink(label("更多退款与报销显示设置", "More refund & reimbursement display settings")) {
+                    RefundSettingsView()
+                }
             }
             Section(label("导航与选项条", "Navigation and options")) {
                 NavigationLink(label("自定义底部导航栏", "Customize bottom dock")) { IOSDockCustomizationView() }
