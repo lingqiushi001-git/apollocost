@@ -29,6 +29,22 @@ public struct CategorySourceSummary: Identifiable {
     public let amount: Int64
 }
 
+public struct LedgerCreditRowSummary: Equatable, Sendable {
+    public let statementOutstandingMinor: Int64?
+    public let nextDueDate: Date?
+    public let isOverdueOrDueSoon: Bool
+
+    public init(statementOutstandingMinor: Int64?, nextDueDate: Date?, isOverdueOrDueSoon: Bool) {
+        self.statementOutstandingMinor = statementOutstandingMinor
+        self.nextDueDate = nextDueDate
+        self.isOverdueOrDueSoon = isOverdueOrDueSoon
+    }
+
+    public var hasStatementDue: Bool {
+        (statementOutstandingMinor ?? 0) > 0
+    }
+}
+
 public struct MonthlyIncomeExpenseSummary: Identifiable {
     public var id: Date { start }
     public let start: Date
@@ -2949,6 +2965,34 @@ public enum LedgerScreenshotRowStatus {
         }
         guard remaining <= Decimal(Int64.max) else { return nil }
         return NSDecimalNumber(decimal: remaining).int64Value
+    }
+
+    public func creditRowSummary(
+        for accountID: UUID,
+        asOf now: Date = Date(),
+        calendar: Calendar = .current,
+        options: LedgerAssetOwnerOptions? = nil
+    ) -> LedgerCreditRowSummary? {
+        guard let account = creditAccount(accountID, options: options) else { return nil }
+        let billing = CreditBillingCalendar(calendar: calendar)
+        let outstanding = creditStatementOutstandingMinor(for: accountID, asOf: now, calendar: calendar, options: options)
+        let nextDue = billing.nextDueDate(account: account, asOf: now)
+        let dueSoon: Bool
+        if let outstanding, outstanding > 0, let nextDue {
+            let days = calendar.dateComponents(
+                [.day],
+                from: calendar.startOfDay(for: now),
+                to: calendar.startOfDay(for: nextDue)
+            ).day
+            dueSoon = days.map { $0 <= 3 } ?? false
+        } else {
+            dueSoon = false
+        }
+        return LedgerCreditRowSummary(
+            statementOutstandingMinor: outstanding,
+            nextDueDate: nextDue,
+            isOverdueOrDueSoon: dueSoon
+        )
     }
 
     public func creditUnbilledChargesMinor(for accountID: UUID, asOf now: Date, calendar: Calendar = .current,

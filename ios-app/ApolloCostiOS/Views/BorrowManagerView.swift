@@ -16,7 +16,6 @@ struct BorrowManagerView: View {
     @State private var direction: BorrowDirection
     @State private var archived = false
     @State private var creation: Creation?
-    @State private var preferenceError: String?
 
     private struct Creation: Identifiable {
         let id = UUID()
@@ -33,12 +32,6 @@ struct BorrowManagerView: View {
     private var hideAmounts: Bool { preferences.hidesAssetAmounts ?? false }
     private var ownerEnabled: Bool { preferences.assetOwnerBookEnabled ?? false }
     private var asOfToday: Bool { preferences.assetsOnlyThroughToday ?? true }
-    private var showBorrowed: Bool {
-        (preferences.showsBorrowShortcuts ?? true) && (preferences.showBorrowedInAssets ?? true)
-    }
-    private var showLent: Bool {
-        (preferences.showsBorrowShortcuts ?? true) && (preferences.showLentInAssets ?? true)
-    }
     private var options: LedgerAssetOwnerOptions { AssetPreferences.ownerOptions(store: store, enabled: ownerEnabled) }
     private var cutoff: Date? { LedgerAssetsUIPolicy.currentDisplayCutoff(onlyThroughToday: asOfToday, now: .now) }
     private var members: [LedgerAccount] {
@@ -62,24 +55,6 @@ struct BorrowManagerView: View {
                         Label(reason, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(theme.muted)
                     }
                 }.padding(.vertical, 4)
-                Picker("显示范围", selection: Binding(
-                    get: { direction == .borrowed ? showBorrowed : showLent },
-                    set: { value in
-                        preferenceError = store.updateRecordPreferences {
-                            if value { $0.showsBorrowShortcuts = true }
-                            if direction == .borrowed { $0.showBorrowedInAssets = value }
-                            else { $0.showLentInAssets = value }
-                        }
-                    }
-                )) {
-                    Text("仅显示在当前页").tag(false)
-                    Text("同时显示在资产首页").tag(true)
-                }
-                .alert("设置未保存", isPresented: Binding(get: { preferenceError != nil }, set: { if !$0 { preferenceError = nil } })) {
-                    Button("好", role: .cancel) { preferenceError = nil }
-                } message: {
-                    Text(preferenceError ?? "")
-                }
             } footer: {
                 Text("合计包含已归档且仍计入资产的合同。")
             }

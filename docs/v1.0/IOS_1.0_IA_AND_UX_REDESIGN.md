@@ -11,7 +11,7 @@ date: 2026-12-20
 
 > [!NOTE]
 > 本文档基于在本机模拟器运行时（当时运行环境 Xcode 27.2 / iOS 27.2 模拟器，`Package.swift` 与工程最低部署基线保持 **iOS 17.0**）对照产生，用于沉淀 **iOS 1.0 高频路径体检与减法优化** 的正式拍板结论。
-> - **当前进度**：**第 1 站（L0 全局底栏 + L1 账本首页）已于 2026-12-14 完成代码落地与本地编译/回归门禁验收**；**第 2 站（3 秒速记抽屉 L2–L3）已于 2026-12-15 完成代码落地与本地编译/回归门禁验收（2026-12-18 完成 P0/P1 加固及跨币双向反算汇率升级）**；**第 3 站（资产与账户详情 L1–L4）已于 2026-12-20 完成 Zero-Decision Rule 实施详设拍板定案，待新对话启动编码**；第 4–5 站待逐页评审，真机/模拟器 UI 与 VoiceOver 交互点检待执行。
+> - **当前进度**：**第 1 站（L0 全局底栏 + L1 账本首页）已于 2026-12-14 完成代码落地与本地编译/回归门禁验收**；**第 2 站（3 秒速记抽屉 L2–L3）已于 2026-12-15 完成代码落地与本地编译/回归门禁验收（2026-12-18 完成 P0/P1 加固及跨币双向反算汇率升级）**；**第 3 站（资产与账户详情 L1–L4）已于 2026-12-20 完成代码落地与全部 8 项本地门禁实测验收**；第 4–5 站待逐页评审，真机/模拟器 UI 与 VoiceOver 交互点检待执行。
 > - **关联基线**：[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（17 项核心规则定案）、[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)、[DESIGN_SPEC.md](../../ios-prototype/DESIGN_SPEC.md)。
 
 ---
@@ -58,7 +58,7 @@ date: 2026-12-20
 |---|---|---|---|
 | **第 1 站** | **全局底栏（L0）+ 账本首页（L1）** | 展示/配置分离、自定义底栏、日历、摘要卡、OCR/导入分流、分享升格、长按批量、左滑确认删除 | **已落地代码（2026-12-14；待真机交互与 VoiceOver 点检）** |
 | **第 2 站** | **3 秒速记抽屉（L2–L3）** | 运算符统一、金额区与外币换算减噪、转账一键互换、R06 组合付款录入体验、选项条与二级抽屉提速 | **已落地代码（2026-12-15；待真机交互与 VoiceOver 点检）** |
-| **第 3 站** | **资产与账户详情（L1–L4）** | 净资产卡与分组信息密度、R04 账户明细汇率计算按钮、信用卡周期/分期/借贷入口收口 | **已定案（2026-12-20 确认详设，待新对话编码）** |
+| **第 3 站** | **资产与账户详情（L1–L4）** | 净资产卡与分组信息密度、R04 账户明细汇率计算按钮、信用卡周期/分期/借贷入口收口 | **已落地代码（2026-12-20；通过 8 项本地门禁，待真机交互与 VoiceOver 点检）** |
 | **第 4 站** | **统计与专项闭环（L1–L4）** | 7 张统计卡默认布局、R11 单分类钻取净额+原价+已退展示、报销中心（含 R05/R06/R07）与退款流 | 待逐页评审 |
 | **第 5 站** | **「我的 / 设置」重构 + P02 商业化（L1–L3）** | 将 12 组 31 行重组为清晰工作台与个性化设置中心，承接全部配置项、商业化 Free/Pro 权益卡与定位/地图 Backlog | 待逐页评审 |
 
@@ -171,3 +171,19 @@ date: 2026-12-20
   2. 切换 `showsCurrentCreditBill` 后，信用卡行即时显隐本期应还与下次还款日；隐私遮罩下所有金额与 VO 播报均隐藏。
   3. 账户详情点击「记一笔」正确预选当前账户；点击流水行进入 `LedgerBillDetail`；点击独立 `汇率` 胶囊仅弹汇率抽屉不误触详情跳转。
   4. 顶栏 `管理` 抽屉内归档/取消归档严守 R08；借款显示范围在「我的 → 资产设置」中即时生效。
+
+### 8.4 第 3 站代码落地与本地验证实测（2026-12-20）
+- **落地范围（Schema v45 保持不变）**：
+  - Core 层：[LedgerStore.swift](../../prototype/Sources/LedgerStore.swift) 新增顶层只读结构体 `LedgerCreditRowSummary`（含 `hasStatementDue`）及 `LedgerStore.creditRowSummary(for:asOf:calendar:options:)`；
+  - iOS 视图层：[AssetsView.swift](../../ios-app/ApolloCostiOS/Views/AssetsView.swift)（净资产卡去 Toggle 改只读口径角标、顶栏 `+` 与精简 5 项 `…` 菜单、`ledgerMoneyDisplay`、激活 `showsCurrentCreditBill`、`不计资产`/`已隐藏` 胶囊、隐私遮罩 VoiceOver 保护）、[AccountDetailView.swift](../../ios-app/ApolloCostiOS/Views/AccountDetailView.swift)（紧凑快捷操作条与预选当前账户「记一笔」、顶栏 `管理` 表单抽屉与安全 sheet 交接、默认展开最近月份、点击流水钻取 `LedgerBillDetail`、独立 `.bordered` 胶囊 `汇率` 按钮、`ledgerMoneyDisplay`/`billAmountColor`）、[BorrowManagerView.swift](../../ios-app/ApolloCostiOS/Views/BorrowManagerView.swift)（移除内嵌「显示范围」Picker）、[PersonalizationSettingsView.swift](../../ios-app/ApolloCostiOS/Views/PersonalizationSettingsView.swift)（`AssetSettingsView` 承接 `showBorrowedInAssets` / `showLentInAssets` 子开关）；
+  - 测试：[IOSStation3AssetsTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation3AssetsTests.swift)（覆盖 `creditRowSummary`、R04 跨币转账/外币支出/跨币退款、偏好 v3 备份回环、R08 归档恢复与预选草稿）。
+- **8 项本地门禁实测全部通过**：
+  1. `swift test --package-path prototype --disable-sandbox --manifest-cache local`：**170/170** 通过（XCTest `13/13` + Swift Testing `157/157`，20 Suites，0 失败）
+  2. `zsh prototype/scripts/run-core-regression.sh`：**5/5** 通过（`ALL 5 CORE REGRESSION SUITES PASSED`）
+  3. `zsh prototype/scripts/verify-preference-migration.sh`：**32/32** 通过
+  4. `zsh prototype/scripts/verify-complete-local-backup.sh`：**57/57** 通过
+  5. `zsh ios-app/Verification/run-local-store-smoke.sh`：**7/7** 通过
+  6. `zsh prototype/scripts/build.sh`：exit 0，产出并签名 `prototype/.build/ApolloCost.app`
+  7. iOS 17 模拟器全源码 typecheck：`IOS_TYPECHECK_PASS`（exit 0）
+  8. `git diff --check`：exit 0（零格式/空白问题）
+- **明确未做**：真机 / iOS 模拟器实际点击交互、隐私遮罩下 VoiceOver 播报点检与 `管理` 抽屉/快捷操作条动态字体走查；第 4–5 站逐页评审。
