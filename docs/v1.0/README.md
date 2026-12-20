@@ -39,7 +39,7 @@ date: 2026-12-18
 | **Phase 3B** | 存钱计划、记账模板、记账小票、7 张统计卡、12 汇总检索与共享批量编辑 | **已完成** | [PHASE3B_VERIFICATION.md](../../ios-app/PHASE3B_VERIFICATION.md) |
 | **Phase 4** | 全量设置项对齐（4 主题/8 数字字体/23 衍生图标/个性化导航）、3-Sheet Excel、v3 备份恢复与 `apollocost://` 短链 | **已完成** | [PHASE4_VERIFICATION.md](../../ios-app/PHASE4_VERIFICATION.md) |
 | **Phase 5** | CloudKit 私有同步（`CKSyncEngine`）、密码 / Face ID / Touch ID、加密备份与 iCloud 设备锁 | **未开始（需付费 Apple 开发者账号；Wave 3A 纯 Core 合成账本同步前置演练已完成）** | [WAVE3A_VERIFICATION.md](./WAVE3A_VERIFICATION.md) |
-| **Phase 6** | AI 对话助手 / 智能分析（默认底栏仅含账本/统计/资产/我的，`✦` 默认隐藏，支持在设置中选左浮/右浮/内嵌占位） | **明确延后** | — |
+| **Phase 6** | AI 对话助手 / 智能分析（iOS 1.0 底栏与设置已按定案暂时隐藏 `✦` 入口，保留 Core 字段兼容） | **明确延后** | — |
 
 > 注：Phase 3 验收按交付切片拆分为 `PHASE3A_VERIFICATION.md` 与 `PHASE3B_VERIFICATION.md`，无独立的 `PHASE3_VERIFICATION.md`。
 

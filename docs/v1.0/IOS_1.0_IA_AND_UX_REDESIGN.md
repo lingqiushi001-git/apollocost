@@ -94,7 +94,7 @@ date: 2026-12-15
 | 序号 | 评审模块 | 拍板定案口径（2026-12-14） | 核心源码落点 |
 |---|---|---|---|
 | **1（1A）** | **运算符统一与主按钮算式态** | 移除金额卡右上角孤立的 `× ÷ =` 圆钮；4×4 主键盘保持大按键高命中率，在键盘最上沿加一行紧凑运算符微条（统一收口 `+ − × ÷`，或主键盘保留 `⌫ + −`、仅将 `× ÷` 收紧至紧贴键盘上沿），且尊重 `showsMultiply` 偏好；存在待结算算式时金额区副行实时预演结果，底部主按钮动态变为 **`=`**（点一次落算结果，再点变为「完成」保存）。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift) |
-| **2（2B）** | **外币换算减噪、顶栏币种按需显示与原地改汇率** | **CNY 记账零噪音**：当前币种为 `CNY` 时完全隐藏金额卡底部常驻 3 币换算与缺失汇率提示；**仅当「货币与汇率」中启用了外币时，才在顶栏右上角显示币种胶囊**；切换为外币或选中外币账户时，在金额卡底部显示单行本位币等值换算，**点击该行直接弹出半高汇率编辑抽屉**。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift) |
+| **2（2B）** | **外币换算减噪、顶栏币种按需显示与原地双向反算汇率** | **CNY 记账零噪音**：当前币种为 `CNY` 时完全隐藏金额卡底部常驻 3 币换算与缺失汇率提示；**仅当「货币与汇率」中启用了外币时，才在顶栏右上角显示币种胶囊**；外币消费/收入与跨币转账（含 `CNY → USD`）均在底部显示单行换算，**点击该行弹出半高汇率编辑抽屉（`QuickRecordRateSheet`），支持直接填写原币金额与目标币种金额、自动反算精确汇率并可选同步更新账本参考汇率**。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift)、[LedgerCurrency.swift](../../prototype/Sources/LedgerCurrency.swift) |
 | **3** | **转账一键互换与账户卡片** | 升级为双账户卡片 + 居中圆形一键互换按钮（`⇅`），点击即时对调 `fromAccountID` 与 `toAccountID` 并联动更新币种与汇率（严格保持 R02 同账户拦截）；若为跨币转账，卡底显示单行汇率与预计到账预览。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift) |
 | **4** | **R06 组合付款 1 跳直达 + 自动配平** | 1. 在选项条「账户」菜单底部直增「组合付款（多账户）…」（CNY 支出 1 跳直达）；<br>2. 进入前自动结算键盘待算算式带入总支出；<br>3. 顶部常驻实时配平状态条（总支出 / 已分 / 待分 / 已配平 / 超出）；<br>4. 每行提供「填余款」一键按钮，并支持总支出为空时自动按分摊合计回填；<br>5. 优惠框默认折叠为 `+ 优惠` 胶囊（严格遵守 R06 全组至多一行优惠）。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift)、[SpecialPaymentOptions.swift](../../ios-app/ApolloCostiOS/Views/SpecialPaymentOptions.swift) |
 | **5** | **选项条直切 + 半高抽屉提速** | • **待报销**：选项条点击直接原地开关（1 步完成）；<br>• **账单标记**：改为选项条轻量 `Menu`（直接勾选不计收支 / 不计预算）；<br>• **图片附件**：无图时点击芯片直接拉起系统 `PhotosPicker`（1 步选图），有图时显示角标并点开半高管理抽屉；<br>• **标签 / 优惠 / 手续费 / 全量选项**：改为 `[.medium, .large]` 可展开半高抽屉（防止大字号/组合行裁切；标签为流式多选胶囊网格）。 | [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift) |
@@ -114,3 +114,16 @@ date: 2026-12-15
 - **已通过本地门禁**：Core 单元测试 **156/156**（XCTest `13/13` + Swift Testing `143/143`，17 Suites）、`run-core-regression.sh` **5/5**、`verify-preference-migration.sh` **32/32**、`verify-complete-local-backup.sh` **57/57**、`run-local-store-smoke.sh` **7/7**、Mac `build.sh`（产出并签名 `ApolloCost.app`，尚未纳入 Wave 3A 3 个 `*SyncMerge.swift`）、iOS 17 模拟器全源码 typecheck（`IOS_TYPECHECK_PASS`，0 错误；独立验证脚本含 6 条 `UUID: Comparable` 警告与 2 条 `expectThrows` 警告）。
 - **说明（渐进未迁项）**：第 1–2 站保留 `StatsView` 图标排序面板、`AssetsView`/`ReimbursementCenterView` 顶部开关等既有控件至第 3–5 站逐页迁入「我的」。
 - **明确未做**：真机 / iOS 模拟器实际点击交互、`PhotosPicker` 实机选图与 VoiceOver 朗读点检；第 3–5 站逐页评审。
+
+---
+
+## 七、第 1–2 站真机交互与 VoiceOver 可执行 QA 点检清单（ACT-M11）
+
+1. **底栏与安全边界（L0）**：确认 iOS 1.0 底栏默认且仅展示允许模块，不暴露 `✦` AI 助手入口；主账本首次打开默认授权自动静默周期补记，恢复副本保持只读且禁自动补记。
+2. **首页摘要、热力日历与列表（L1）**：切换 `usesHeatmapCalendar` 与 `monthStartDay`，验证日历网格跨月边界、摘要币种切换后的单格数字及 VoiceOver 播报一致；验证 `showsBillImages` 与 `colorsBillAmounts` 设置即时生效。
+3. **长按批量编辑与左滑确认**：长按流水进入多选批量编辑，检查全选/跨日归属/不可逆删除二次确认弹窗及 VoiceOver 辅助动作朗读无截断。
+4. **3 秒速记与跨币双向反算汇率（L2）**：
+   - 在外币支出与 `CNY → USD` 跨币转账中点击换算预览行打开 `QuickRecordRateSheet`，分别填入原币金额与目标币金额，核对精确汇率自动反算、`customCurrencyRates` 同步更新与保存后金额完全一致；
+   - 打开 `apollocost://` 外部链接进入草稿时，核对顶部橙色外链风险提示条完整展示；
+   - 切换动态字体至辅助特大号，验证 `SplitPaymentEditor`、`QuickRecordRateSheet`、标签流式胶囊无截断。
+5. **分享导出与相册权限**：在首页与「我的」导出入口打开 `LedgerShareHubView`，确认小票/Markdown/Excel 与写入本地相册权限弹窗行为符合预期。
