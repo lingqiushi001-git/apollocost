@@ -29,11 +29,23 @@ final class AppLedgerController: ObservableObject {
     init(ledgerURL: URL) throws {
         primaryLedgerURL = ledgerURL
         let store = try LedgerStartup.openLocalStore(at: ledgerURL) {
+            #if DEBUG
             try SyntheticLedger.make(populated: true)
+            #else
+            try SyntheticLedger.make(populated: false)
+            #endif
         }
         session = Session(store: store, url: ledgerURL)
+        #if os(iOS)
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: ledgerURL.deletingLastPathComponent().path
+        )
+        #endif
+        authorizeDefaultRecurringIfUnset(for: store)
         observeStoreChanges()
         cleanupStaleRestoredCopies()
+        cleanupStaleExports()
     }
 
     func exportExcelWorkbook(bookID: UUID? = nil, interval: DateInterval? = nil, entryID: UUID? = nil) throws -> URL {
@@ -126,6 +138,17 @@ final class AppLedgerController: ObservableObject {
         for directory in children where directory.standardizedFileURL != activeDirectory {
             try? FileManager.default.removeItem(at: directory)
         }
+    }
+
+    private func cleanupStaleExports() {
+        let exportsRoot = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent("ApolloCostExports", isDirectory: true)
+        try? FileManager.default.removeItem(at: exportsRoot)
+    }
+
+    private func authorizeDefaultRecurringIfUnset(for targetStore: LedgerStore) {
+        guard !isViewingRestoredCopy else { return }
+        _ = targetStore.authorizeDefaultAutomaticRecurringIfUnset()
     }
 
     private func openExistingStore(at url: URL) throws -> LedgerStore {

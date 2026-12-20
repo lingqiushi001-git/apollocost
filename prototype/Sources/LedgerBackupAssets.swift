@@ -371,8 +371,13 @@ public enum LedgerBackupAssets {
               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
               width > 0, height > 0 else { throw AssetError.invalidImage(relativePath) }
         try validatePixelCount(width: width, height: height, relativePath: relativePath)
-        guard let decoded = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary),
-              decoded.width == width, decoded.height == height else {
+        let validDimensions: Bool = autoreleasepool {
+            guard let decoded = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+                return false
+            }
+            return decoded.width == width && decoded.height == height
+        }
+        guard validDimensions else {
             throw AssetError.invalidImage(relativePath)
         }
     }

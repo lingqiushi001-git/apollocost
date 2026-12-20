@@ -1112,6 +1112,7 @@ public final class LedgerPersistence {
         allowingLifecycleAction lifecycleAction: LedgerInstallmentPlanLifecycleAction? = nil,
         backupLabel: String? = nil,
         replacingEntireLedger: Bool = false,
+        deletingBookID: UUID? = nil,
         validatingCompanion: () throws -> Void = {}
     ) throws {
         guard (1...LedgerDocument.currentSchemaVersion).contains(document.schemaVersion) else {
@@ -1157,6 +1158,9 @@ public final class LedgerPersistence {
             if let version = previousLedger?.schemaVersion, !(1...LedgerDocument.currentSchemaVersion).contains(version) {
                 throw PersistenceError.unsupportedSchema(version)
             }
+            if let previous = previousLedger {
+                previousImages = Set(previous.entries.flatMap(\.attachmentPaths))
+            }
             if let previous = previousLedger, !replacingEntireLedger {
                 if previous.schemaVersion >= LedgerDocument.wave2RulesSchemaVersion,
                    durableCandidate.schemaVersion < previous.schemaVersion {
@@ -1171,10 +1175,10 @@ public final class LedgerPersistence {
                 )
                 try LedgerRecurringLedger.validateTransition(from: previous, to: durableCandidate, action: recurringAction)
                 try LedgerExternalEntryMarkers.validateTransition(from: previous, to: durableCandidate)
-                try LedgerScreenshotImportReceipt.validateTransition(from: previous, to: durableCandidate)
+                try LedgerScreenshotImportReceipt.validateTransition(from: previous, to: durableCandidate,
+                                                                     deletingBookID: deletingBookID)
                 try LedgerImportHistory.validateTransition(from: previous, to: durableCandidate, action: historyAction)
                 try validateCompanionReferences(from: previous, to: durableCandidate)
-                previousImages = Set(previous.entries.flatMap(\.attachmentPaths))
             }
             if let backupLabel {
                 _ = try createBackup(label: backupLabel)
@@ -1299,7 +1303,32 @@ public final class LedgerPersistence {
             collision += 1
         }
         try FileManager.default.copyItem(at: fileURL, to: backupURL)
+        pruneBackups(baseName: baseName, safeLabel: safeLabel, in: directory, retaining: 20)
         return backupURL
+    }
+
+    private func pruneBackups(baseName: String, safeLabel: String, in directory: URL, retaining limit: Int) {
+        guard limit > 0, !safeLabel.isEmpty else { return }
+        let prefix = "\(baseName).\(safeLabel)-"
+        let migrationPrefix = "\(baseName).before-migrate-"
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        let candidates = urls.filter { url in
+            let name = url.lastPathComponent
+            return name.hasPrefix(prefix) && name.hasSuffix(".json") && !name.hasPrefix(migrationPrefix)
+        }.sorted { lhs, rhs in
+            let lDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let rDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            if lDate != rDate { return lDate > rDate }
+            return lhs.lastPathComponent > rhs.lastPathComponent
+        }
+        guard candidates.count > limit else { return }
+        for obsolete in candidates.dropFirst(limit) {
+            try? FileManager.default.removeItem(at: obsolete)
+        }
     }
 
     private func createBackup(beforeMigrating schemaVersion: Int, originalData: Data) throws {

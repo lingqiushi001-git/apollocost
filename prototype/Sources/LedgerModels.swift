@@ -1059,6 +1059,8 @@ public enum AmountOperation: String {
     // nil preserves legacy metadata; newly selected foreign values use explicit base conversion.
     @Published public var currencyCode: String? = nil
     @Published public var exchangeRate: String? = nil
+    @Published public var transferDestinationRate: String? = nil
+    @Published public var transferSourceRate: String? = nil
     @Published public private(set) var pendingAmountOperation: AmountOperation?
     @Published public private(set) var firstAmountMinor: Int64?
 
@@ -1073,6 +1075,10 @@ public enum AmountOperation: String {
         if let editing, editing.originalAmountMinor != nil || editing.foreignTransfer?.hasSourceSnapshot == true {
             self.currencyCode = editing.currencyCode
             self.exchangeRate = editing.exchangeRate
+        }
+        if let leg = editing?.foreignTransfer {
+            self.transferSourceRate = leg.hasSourceSnapshot ? leg.sourceRate : nil
+            self.transferDestinationRate = leg.hasSourceSnapshot ? nil : leg.destinationRate
         }
         self.feeText = editing.map { Money.inputString($0.originalFeeMinor ?? $0.feeMinor) } ?? "0"
         self.discountText = editing.map { Money.inputString($0.originalDiscountMinor ?? $0.discountMinor) } ?? "0"
@@ -1139,6 +1145,8 @@ public enum AmountOperation: String {
         note = templateEntry.note
         currencyCode = templateEntry.currencyCode == "CNY" ? nil : templateEntry.currencyCode
         exchangeRate = templateEntry.exchangeRate
+        transferDestinationRate = nil
+        transferSourceRate = nil
         targetBookID = nil
         imageSelection = nil
         editingEntryID = nil
@@ -1543,15 +1551,36 @@ public enum LedgerRefundIncome {
 
     public static func portions(in entries: [LedgerEntry], from start: Date, to end: Date, includesExcluded: Bool = false) -> [LedgerRefundIncomePortion] {
         guard start < end else { return [] }
-        return entries.filter { $0.kind == .expense }.flatMap { portions(for: $0, in: entries, includesExcluded: includesExcluded) }
-            .filter { $0.refund.date >= start && $0.refund.date < end }
+        var sourceCounts: [UUID: Int] = [:]
+        var refundsBySource: [UUID: [LedgerEntry]] = [:]
+        for entry in entries {
+            if entry.kind == .expense {
+                sourceCounts[entry.id, default: 0] += 1
+            } else if entry.kind == .refund, let sourceID = entry.sourceExpenseID, !entry.excludeFromIncomeExpense {
+                refundsBySource[sourceID, default: []].append(entry)
+            }
+        }
+        var result: [LedgerRefundIncomePortion] = []
+        for expense in entries where expense.kind == .expense && !expense.excludeFromIncomeExpense {
+            guard sourceCounts[expense.id] == 1 else { continue }
+            let rawRefunds = (refundsBySource[expense.id] ?? []).filter { $0.bookID == expense.bookID }
+            guard !rawRefunds.isEmpty else { continue }
+            result.append(contentsOf: portions(for: expense, linkedRefunds: rawRefunds, includesExcluded: includesExcluded))
+        }
+        return result.filter { $0.refund.date >= start && $0.refund.date < end }
     }
+
     public static func portions(for expense: LedgerEntry, in entries: [LedgerEntry], includesExcluded: Bool = false) -> [LedgerRefundIncomePortion] {
+        guard expense.kind == .expense, !expense.excludeFromIncomeExpense else { return [] }
+        return portions(for: expense, linkedRefunds: linkedRefunds(for: expense, in: entries), includesExcluded: includesExcluded)
+    }
+
+    private static func portions(for expense: LedgerEntry, linkedRefunds rawRefunds: [LedgerEntry], includesExcluded: Bool) -> [LedgerRefundIncomePortion] {
         guard expense.kind == .expense, !expense.excludeFromIncomeExpense else { return [] }
         let (paid, overflow) = expense.amountMinor.subtractingReportingOverflow(expense.discountMinor)
         guard !overflow else { return [] }
         var remainder = max(0, paid)
-        let refunds = linkedRefunds(for: expense, in: entries).sorted {
+        let refunds = rawRefunds.sorted {
             if $0.date != $1.date { return $0.date < $1.date }
             if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
             return $0.id.uuidString < $1.id.uuidString

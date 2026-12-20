@@ -136,10 +136,12 @@ struct SettingsView: View {
         Menu {
             Button(title(.search), systemImage: Route.search.label.icon) { route = .search }
             Button(title(.receipt), systemImage: Route.receipt.label.icon) { route = .receipt }
+            #if DEBUG
             Section(ledgerLocalized(locale, "本机账本", "Local ledger")) {
                 Button(Replacement.demo.rawValue) { replacement = .demo }
                 Button(Replacement.clear.rawValue, role: .destructive) { replacement = .clear }
             }
+            #endif
         } label: {
             Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44)
         }.accessibilityLabel(ledgerLocalized(locale, "账本工具", "Ledger tools"))
@@ -175,7 +177,7 @@ struct SettingsView: View {
         case .appearance: SettingsPage { AppearanceSettingsView() }
         case .language: SettingsPage { LanguageSettingsView() }
         case .search: LedgerSearchView()
-        case .receipt: ReceiptShareView()
+        case .receipt: LedgerShareHubView(initialPeriodDate: controller.month)
         case .password:
             information(destination, "Phase 5 将在 Apple 开发者账号就绪后开放密码与生物识别保护。",
                         "Password and biometric protection are planned for Phase 5 once the Apple Developer account is ready.")

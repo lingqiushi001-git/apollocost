@@ -117,6 +117,7 @@ struct PersonalizationSettingsView: View {
                 Text(policy.wrappedValue.example).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
             }
             Section(label("记账与复制", "Recording and duplication")) {
+                Toggle(label("显示乘除运算符", "Show × and ÷ keys"), isOn: settings.binding(\.showsMultiply))
                 Toggle(label("优先展示备注", "Show notes first"), isOn: settings.binding(\.prefersRemarks, default: false))
                 Toggle(label("记住上一次记账属性", "Remember last transaction type"),
                        isOn: settings.binding(\.remembersLastRecordKind, default: false))
@@ -231,6 +232,7 @@ struct IOSDockCustomizationView: View {
 
     var body: some View {
         let config = LedgerIOSDockConfiguration.resolve(values: settings.values, assetsEnabled: assetsEnabled)
+        let editableItems = config.orderedItems.filter { $0 != .assistant }
         List {
             Section(ledgerLocalized(locale, "实时预览", "Live preview")) {
                 dockPreview(config)
@@ -238,12 +240,15 @@ struct IOSDockCustomizationView: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
             }
             Section {
-                ForEach(config.orderedItems) { item in
+                ForEach(editableItems) { item in
                     dockItemRow(item, config: config)
                 }
                 .onMove { indices, destination in
-                    var proposed = config.orderedItems
+                    var proposed = editableItems
                     proposed.move(fromOffsets: indices, toOffset: destination)
+                    if config.orderedItems.contains(.assistant) {
+                        proposed.append(.assistant)
+                    }
                     settings.save { $0.iosDockOrder = proposed.map(\.rawValue) }
                 }
             } header: {
@@ -252,19 +257,6 @@ struct IOSDockCustomizationView: View {
                 Text(ledgerLocalized(locale,
                     "默认展示「账本、统计、资产、我的」4 项。超过 5 项内嵌模块时将自动收拢至「更多」菜单。",
                     "Defaults to 4 modules: Ledger, Statistics, Assets, and Settings. More than 5 inline items collapse into More."))
-            }
-            if config.visibleItems.contains(.assistant) {
-                Section(ledgerLocalized(locale, "AI 助手位置", "AI assistant placement")) {
-                    Picker(ledgerLocalized(locale, "展示位置", "Placement"), selection: Binding(
-                        get: { config.assistantPlacement },
-                        set: { placement in settings.save { $0.iosDockAssistantPlacement = placement.rawValue } }
-                    )) {
-                        ForEach(LedgerIOSDockAssistantPlacement.allCases) { placement in
-                            Text(ledgerLocalized(locale, placement.chineseTitle, placement.englishTitle)).tag(placement)
-                        }
-                    }
-                }
-                .listRowBackground(theme.card)
             }
             Section {
                 Button(ledgerLocalized(locale, "恢复默认底栏", "Reset to default dock")) {
@@ -286,18 +278,17 @@ struct IOSDockCustomizationView: View {
     }
 
     private func dockPreview(_ config: LedgerIOSDockConfiguration) -> some View {
-        HStack(spacing: 10) {
-            if config.showsLeadingAssistant {
-                previewAssistantCircle
-            }
+        let primaryItems = config.primaryBarItems.filter { $0 != .assistant }
+        let overflowItems = config.overflowBarItems.filter { $0 != .assistant }
+        return HStack(spacing: 10) {
             HStack(spacing: 4) {
-                ForEach(config.primaryBarItems) { item in
+                ForEach(primaryItems) { item in
                     previewItem(ledgerLocalized(locale, item.chineseTitle, item.englishTitle),
                                 icon: item.systemImage,
                                 selected: item == .book,
-                                isAssistant: item == .assistant)
+                                isAssistant: false)
                 }
-                if !config.overflowBarItems.isEmpty {
+                if !overflowItems.isEmpty {
                     previewItem(ledgerLocalized(locale, "更多", "More"),
                                 icon: "ellipsis",
                                 selected: false,
@@ -308,9 +299,6 @@ struct IOSDockCustomizationView: View {
             .frame(height: 54)
             .background(.ultraThinMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(theme.hairline))
-            if config.showsTrailingAssistant {
-                previewAssistantCircle
-            }
         }
         .padding(.horizontal, 12)
         .accessibilityElement(children: .ignore)

@@ -597,8 +597,11 @@ public enum LedgerScreenshotRowStatus {
             updated.tags.removeAll { $0.bookID == bookID }
             updated.installmentPlans?.removeAll { $0.bookID == bookID }
             updated.recurringPlans?.removeAll { $0.bookID == bookID }
+            updated.importHistory?.removeAll { $0.bookID == bookID }
+            updated.screenshotImportReceipts?.removeAll { $0.bookID == bookID }
             try persistence.save(updated, allowingInstallmentPlanRemoval: true,
-                recurringAction: .deleteBook(bookID), backupLabel: "before-book-delete")
+                recurringAction: .deleteBook(bookID), historyAction: .deleteBook(bookID),
+                backupLabel: "before-book-delete", deletingBookID: bookID)
             storedDocument = updated
             books = updated.books.sorted { $0.sortOrder < $1.sortOrder }
             if activeBookID == bookID {
@@ -771,6 +774,10 @@ public enum LedgerScreenshotRowStatus {
             }
         }
         document.importHistory?.removeAll { $0.batchID == expected.batchID }
+        if deleteBills {
+            let unused = unusedSystemCategories(in: document, bookID: bookID)
+            if !unused.isEmpty { document.categories.removeAll { unused.contains($0.id) } }
+        }
         do {
             try writeLedger(document, historyAction: group.count == 1 ? .delete(expected.id) : .deleteGroup(expected.batchID))
             storedDocument = document
@@ -1716,23 +1723,40 @@ public enum LedgerScreenshotRowStatus {
     public func exactIncomeExpenseStatistics(from start: Date, to end: Date, calendar: Calendar = .current) -> (income: Decimal, expense: Decimal) {
         guard start < end else { return (0, 0) }
         let visible = overviewEntries
-        let inPeriod = { (entry: LedgerEntry) in
+        var refundsBySource: [UUID: [LedgerEntry]] = [:]
+        for entry in visible where entry.kind == .refund && !entry.excludeFromIncomeExpense {
+            if let sourceID = entry.sourceExpenseID {
+                refundsBySource[sourceID, default: []].append(entry)
+            }
+        }
+        var income = Decimal(0)
+        var netExpenses = Decimal(0)
+        var fees = Decimal(0)
+        var transferDiscount = Decimal(0)
+        for entry in visible where !entry.excludeFromIncomeExpense {
             let day = entry.accountingDate(in: calendar)
-            return day >= start && day < end
+            guard day >= start && day < end else { continue }
+            switch entry.kind {
+            case .income where entry.sourceExpenseID == nil:
+                income += Decimal(entry.amountMinor)
+            case .expense where !entry.isReimbursable:
+                let paid = entry.expensePaidMinor
+                let linkedRefunds = refundsBySource[entry.id] ?? []
+                let applied: Int64
+                if linkedRefunds.isEmpty {
+                    applied = 0
+                } else {
+                    let refunded = Money.boundedMinor(linkedRefunds.reduce(Decimal(0)) { $0 + Decimal(max(0, $1.amountMinor)) })
+                    applied = LedgerRefundIncome.preciseAppliedBaseMinor(for: entry, in: visible) ?? min(paid, refunded)
+                }
+                netExpenses += Decimal(paid - min(paid, applied))
+            case .transfer:
+                fees += Decimal(entry.feeMinor)
+                transferDiscount += Decimal(entry.discountMinor)
+            default:
+                break
+            }
         }
-        let income = visible.filter { $0.kind == .income && $0.sourceExpenseID == nil && !$0.excludeFromIncomeExpense && inPeriod($0) }
-            .reduce(Decimal(0)) { $0 + Decimal($1.amountMinor) }
-        let expenses = visible.filter { $0.kind == .expense && !$0.isReimbursable && !$0.excludeFromIncomeExpense && inPeriod($0) }
-        let netExpenses = expenses.reduce(Decimal(0)) { result, expense in
-            let paid = expense.expensePaidMinor
-            let refunded = countedRefundMinor(for: expense.id, in: visible)
-            let applied = LedgerRefundIncome.preciseAppliedBaseMinor(for: expense, in: visible) ?? min(paid, refunded)
-            return result + Decimal(paid - min(paid, applied))
-        }
-        let fees = visible.filter { $0.kind == .transfer && !$0.excludeFromIncomeExpense && inPeriod($0) }
-            .reduce(Decimal(0)) { $0 + Decimal($1.feeMinor) }
-        let transferDiscount = visible.filter { $0.kind == .transfer && !$0.excludeFromIncomeExpense && inPeriod($0) }
-            .reduce(Decimal(0)) { $0 + Decimal($1.discountMinor) }
         let refundIncome = LedgerRefundIncome.portions(in: visible, from: start, to: end)
             .reduce(Decimal(0)) { $0 + Decimal($1.amount) }
         return (income + refundIncome + transferDiscount, netExpenses + fees)
@@ -1781,15 +1805,67 @@ public enum LedgerScreenshotRowStatus {
 
     public func dailyIncomeExpenseSummaries(for date: Date, calendar: Calendar = .current) -> [DailyIncomeExpenseSummary] {
         guard let month = calendar.dateInterval(of: .month, for: date) else { return [] }
-        var cursor = month.start
-        var results: [DailyIncomeExpenseSummary] = []
-        while cursor < month.end {
+        return dailyIncomeExpenseSummaries(in: month, calendar: calendar)
+    }
+
+    public func dailyIncomeExpenseSummaries(in interval: DateInterval, calendar: Calendar = .current) -> [DailyIncomeExpenseSummary] {
+        guard interval.start < interval.end else { return [] }
+        var dayBounds: [(start: Date, end: Date)] = []
+        var cursor = interval.start
+        while cursor < interval.end {
             guard let next = calendar.date(byAdding: .day, value: 1, to: cursor), next > cursor else { return [] }
-            let totals = incomeExpenseStatistics(from: cursor, to: min(next, month.end), calendar: calendar)
-            results.append(DailyIncomeExpenseSummary(start: cursor, end: min(next, month.end), income: totals.income, expense: totals.expense))
+            let clampedEnd = min(next, interval.end)
+            dayBounds.append((cursor, clampedEnd))
             cursor = next
         }
-        return results
+        let visible = overviewEntries
+        var refundsBySource: [UUID: [LedgerEntry]] = [:]
+        for entry in visible where entry.kind == .refund && !entry.excludeFromIncomeExpense {
+            if let sourceID = entry.sourceExpenseID {
+                refundsBySource[sourceID, default: []].append(entry)
+            }
+        }
+        var incomeByDay: [Date: Decimal] = [:]
+        var expenseByDay: [Date: Decimal] = [:]
+        let dayStart = { (date: Date) in calendar.startOfDay(for: date) }
+        for entry in visible where !entry.excludeFromIncomeExpense {
+            let accounting = entry.accountingDate(in: calendar)
+            guard accounting >= interval.start && accounting < interval.end else { continue }
+            let key = dayStart(accounting)
+            switch entry.kind {
+            case .income where entry.sourceExpenseID == nil:
+                incomeByDay[key, default: 0] += Decimal(entry.amountMinor)
+            case .expense where !entry.isReimbursable:
+                let paid = entry.expensePaidMinor
+                let linked = refundsBySource[entry.id] ?? []
+                let applied: Int64
+                if linked.isEmpty {
+                    applied = 0
+                } else {
+                    let refunded = Money.boundedMinor(linked.reduce(Decimal(0)) { $0 + Decimal(max(0, $1.amountMinor)) })
+                    applied = LedgerRefundIncome.preciseAppliedBaseMinor(for: entry, in: visible) ?? min(paid, refunded)
+                }
+                expenseByDay[key, default: 0] += Decimal(paid - min(paid, applied))
+            case .transfer:
+                expenseByDay[key, default: 0] += Decimal(entry.feeMinor)
+                incomeByDay[key, default: 0] += Decimal(entry.discountMinor)
+            default:
+                break
+            }
+        }
+        for portion in LedgerRefundIncome.portions(in: visible, from: interval.start, to: interval.end) {
+            let key = dayStart(portion.refund.date)
+            incomeByDay[key, default: 0] += Decimal(portion.amount)
+        }
+        return dayBounds.map { bound in
+            let key = dayStart(bound.start)
+            return DailyIncomeExpenseSummary(
+                start: bound.start,
+                end: bound.end,
+                income: Money.boundedMinor(incomeByDay[key] ?? 0),
+                expense: Money.boundedMinor(expenseByDay[key] ?? 0)
+            )
+        }
     }
 
     public func entriesForCalendarDay(_ date: Date, calendar: Calendar = .current) -> [LedgerEntry] {
@@ -2229,9 +2305,7 @@ public enum LedgerScreenshotRowStatus {
             return updateReimbursementReceipt(receipt, confirming: expectedSelection, amountText: amountText,
                                               accountID: accountID, date: date, note: note)
         }
-        if let snapshot = receipt.reimbursementAllocationSnapshot,
-           (!snapshot.priorReceiptIDs.isEmpty || snapshot.current.remainderPolicy == .keepPending ||
-            entries.contains(where: { $0.isSplitGroupMember && receipt.claimSourceIDs.contains($0.id) })),
+        if receipt.reimbursementAllocationSnapshot != nil,
            let selection = captureReimbursementSelection(expenseIDs: receipt.claimSourceIDs, completed: true) {
             return updateReimbursementReceipt(receipt, confirming: selection, amountText: amountText,
                                               accountID: accountID, date: date, note: note)
@@ -3532,6 +3606,18 @@ public enum LedgerScreenshotRowStatus {
             return nil
         } catch {
             return error.localizedDescription
+        }
+    }
+
+    public func updateCachedCurrencyRate(_ rate: String, for code: String) -> String? {
+        let trimmed = rate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard code != "CNY", LedgerCurrency.isValidCustomRate(trimmed, for: code) else {
+            return "请输入大于 0 的有效汇率（最多 10 位小数）。"
+        }
+        return updateRecordPreferences {
+            var rates = $0.customCurrencyRates ?? [:]
+            rates[code] = trimmed
+            $0.customCurrencyRates = rates
         }
     }
 
@@ -4885,17 +4971,20 @@ public enum LedgerScreenshotRowStatus {
                 }
                 entry.accountID = nil;entry.feeAccountID = nil;entry.discountAccountID = nil
                 if sourcePricedInCNY {
+                    let customSourceRate = existing == nil ? (draft.transferSourceRate?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } : nil
                     guard existing.map({ $0.foreignTransfer?.hasSourceSnapshot == true }) ?? true,
-                          let sourceRate = existing?.foreignTransfer?.sourceRate ?? LedgerCurrency.reciprocalRate(cachedCurrencyRate(from.currencyCode)),
+                          let sourceRate = customSourceRate ?? existing?.foreignTransfer?.sourceRate ?? LedgerCurrency.reciprocalRate(cachedCurrencyRate(from.currencyCode)),
                           let nativeSource = LedgerCurrency.convert(inputAmount, rate: sourceRate), nativeSource > 0 else {
                         return "跨币种还款的原币扣款金额或汇率无效。"
                     }
                     entry.foreignTransfer = LedgerForeignTransfer(destinationCurrencyCode: "CNY", destinationAmountMinor: inputAmount, destinationRate: "1.00000000", showsBaseReference: existing?.foreignTransfer?.showsBaseReference, sourceCurrencyCode: from.currencyCode, sourceAmountMinor: nativeSource, sourceRate: sourceRate)
                 } else {
                     guard existing?.foreignTransfer?.hasSourceSnapshot != true else { return "请保留这笔还款的原计价币种。" }
+                    let customDestinationRate = existing == nil ? (draft.transferDestinationRate?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } : nil
+                    let customNonReverseRate = (draft.transferDestinationRate?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
                     let proposedRate = crossForeign
-                        ? existing?.foreignTransfer?.destinationRate ?? LedgerCurrency.crossRate(sourceBaseRate: draft.exchangeRate ?? "", destinationBaseRate: cachedCurrencyRate(to.currencyCode))
-                        : reverse ? draft.exchangeRate : existing?.foreignTransfer?.destinationRate ?? LedgerCurrency.reciprocalRate(cachedCurrencyRate(to.currencyCode))
+                        ? existing?.foreignTransfer?.destinationRate ?? customDestinationRate ?? LedgerCurrency.crossRate(sourceBaseRate: draft.exchangeRate ?? "", destinationBaseRate: cachedCurrencyRate(to.currencyCode))
+                        : reverse ? draft.exchangeRate : customNonReverseRate ?? existing?.foreignTransfer?.destinationRate ?? LedgerCurrency.reciprocalRate(cachedCurrencyRate(to.currencyCode))
                     guard let rate = proposedRate, let native = LedgerCurrency.convert(inputAmount, rate: rate), native > 0 else { return "跨币种转入金额须大于零且汇率有效。" }
                     entry.foreignTransfer = LedgerForeignTransfer(destinationCurrencyCode: to.currencyCode, destinationAmountMinor: native, destinationRate: rate, showsBaseReference: existing?.foreignTransfer?.showsBaseReference)
                 }

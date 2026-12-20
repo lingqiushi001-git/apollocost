@@ -419,11 +419,8 @@ struct AccountGroupsAndSortView: View {
                 notice = store.deleteManagedAssetGroup(group.id, in: bookID)
             }
         case .restore(let account):
-            if account.includesInAssets == false {
-                Button("恢复并计入资产") { restore(account.id, includesInAssets: true) }
-                Button("恢复，继续不计入资产") { restore(account.id, includesInAssets: false) }
-            } else {
-                Button("恢复账户") { restore(account.id, includesInAssets: nil) }
+            Button(account.includesInAssets == false ? "恢复（仍不计入资产）" : "恢复账户") {
+                restore(account.id, includesInAssets: nil)
             }
         }
     }

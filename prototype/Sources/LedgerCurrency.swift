@@ -328,6 +328,63 @@ public enum LedgerCurrency {
         guard convert(original, rate: text) == converted else { return nil }
         return text
     }
+
+    /// Searches 8...10 decimal places for a rate where `convert(original, rate:) == converted`.
+    public static func exactRate(original: Int64, converted: Int64) -> String? {
+        guard original > 0, converted > 0 else { return nil }
+        for precision in 8...10 {
+            guard let candidate = rate(original: original, converted: converted, precision: precision) else { continue }
+            if let formatted = roundedRate(candidate, precision: precision),
+               convert(original, rate: formatted) == converted {
+                return formatted
+            }
+            return candidate
+        }
+        return nil
+    }
+
+    /// Computes formatted `numerator / denominator` at `precision` decimal places without requiring exact minor-unit roundtrip.
+    public static func roundedRatio(numerator: Int64, denominator: Int64, precision: Int = 8) -> String? {
+        guard numerator > 0, denominator > 0, (6...10).contains(precision) else { return nil }
+        var a = Decimal(numerator), b = Decimal(denominator), value = Decimal(), rounded = Decimal()
+        let status = NSDecimalDivide(&value, &a, &b, .plain)
+        guard status == .noError || status == .lossOfPrecision else { return nil }
+        NSDecimalRound(&rounded, &value, precision, .plain)
+        return roundedRate(NSDecimalNumber(decimal: rounded).stringValue, precision: precision)
+    }
+
+    /// Derives the implied foreign-to-CNY reference quote (`1 Foreign = X CNY`) from entered source and target amounts.
+    public static func baseRateToCNY(fromCurrency: String, toCurrency: String,
+                                     sourceMinor: Int64, targetMinor: Int64,
+                                     sourceBaseRate: String? = nil) -> (currencyCode: String, rateToCNY: String)? {
+        guard fromCurrency != toCurrency, sourceMinor > 0, targetMinor > 0,
+              codes.contains(fromCurrency), codes.contains(toCurrency) else { return nil }
+        if fromCurrency != "CNY" && toCurrency == "CNY" {
+            guard let rate = exactRate(original: sourceMinor, converted: targetMinor)
+                    ?? roundedRatio(numerator: targetMinor, denominator: sourceMinor),
+                  isValidCustomRate(rate, for: fromCurrency) else { return nil }
+            return (fromCurrency, rate)
+        }
+        if fromCurrency == "CNY" && toCurrency != "CNY" {
+            guard let rate = exactRate(original: targetMinor, converted: sourceMinor)
+                    ?? roundedRatio(numerator: sourceMinor, denominator: targetMinor),
+                  isValidCustomRate(rate, for: toCurrency) else { return nil }
+            return (toCurrency, rate)
+        }
+        let trimmedSourceBase = sourceBaseRate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !trimmedSourceBase.isEmpty, convert(0, rate: trimmedSourceBase) == 0,
+              var sourceMultiplier = Decimal(string: trimmedSourceBase, locale: Locale(identifier: "en_US_POSIX")) else {
+            return nil
+        }
+        var src = Decimal(sourceMinor), cnyTotal = Decimal(), dst = Decimal(targetMinor), rawRate = Decimal(), rounded = Decimal()
+        guard NSDecimalMultiply(&cnyTotal, &src, &sourceMultiplier, .plain) == .noError else { return nil }
+        let status = NSDecimalDivide(&rawRate, &cnyTotal, &dst, .plain)
+        guard status == .noError || status == .lossOfPrecision else { return nil }
+        NSDecimalRound(&rounded, &rawRate, 8, .plain)
+        guard let formatted = roundedRate(NSDecimalNumber(decimal: rounded).stringValue, precision: 8),
+              isValidCustomRate(formatted, for: toCurrency) else { return nil }
+        return (toCurrency, formatted)
+    }
 }
 
 extension LedgerEntry {

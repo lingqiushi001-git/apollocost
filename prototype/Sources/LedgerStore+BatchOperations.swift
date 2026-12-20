@@ -750,6 +750,13 @@ extension LedgerStore {
             guard linked.allSatisfy({ $0.date >= base.date || ($0.kind == .refund && base.date == source.date) }) else {
                 return "组合付款日期不能晚于关联退款或报销时间。"
             }
+            if linked.contains(where: \.isReimbursementReceipt) {
+                let oldSecond = Int64(source.date.timeIntervalSince1970.rounded(.down))
+                let newSecond = Int64(base.date.timeIntervalSince1970.rounded(.down))
+                guard newSecond == oldSecond else {
+                    return "已关联报销凭证的组合付款暂不支持修改日期，请先撤销报销凭证。"
+                }
+            }
         }
         return nil
     }

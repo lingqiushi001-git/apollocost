@@ -4,6 +4,7 @@ import SwiftUI
 struct TransactionLine: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let row: TransactionRow
     var showDate = false
 
@@ -22,7 +23,7 @@ struct TransactionLine: View {
                     if showDate { Text(row.entry.accountingDate, format: .dateTime.year().month().day()).font(.caption2) }
                 }
                 Spacer()
-                Text(LedgerMoneyDisplayOptions().direction(row.side == .fee ? "−" : "+", amount: row.displayAmount))
+                Text(moneyDisplay.direction(row.side == .fee ? "−" : "+", amount: row.displayAmount))
                     .monospacedDigit().font(.subheadline.bold()).foregroundStyle(color)
             }.frame(minHeight: 60).contentShape(Rectangle()).accessibilityElement(children: .combine)
         }

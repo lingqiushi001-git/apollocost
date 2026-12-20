@@ -341,6 +341,17 @@ extension LedgerStore {
         return nil
     }
 
+    @discardableResult
+    public func authorizeDefaultAutomaticRecurringIfUnset() -> String? {
+        guard storageUsable,
+              !LedgerBackupRestore.isRestoredCopy(fileURL),
+              preferences.object(forKey: LedgerLocalPreferenceSnapshot.automaticRecurringExecutionKey) == nil,
+              let bookID = activeBookID ?? books.first(where: { !$0.isArchived })?.id else {
+            return nil
+        }
+        return setAutomaticRecurringExecution(true, bookID: bookID)
+    }
+
     public func recurringFailureDetail(_ failure: LedgerRecurringFailure) -> String {
         let book = books.first { $0.id == failure.bookID }?.name ?? "账本"
         let plan = storedDocument.recurringPlans?.first { $0.id == failure.planID }

@@ -282,6 +282,8 @@ public enum LedgerIOSQuickRecordPolicy {
         toCurrency: String,
         draftCurrencyCode: String?,
         draftExchangeRate: String?,
+        draftTransferDestinationRate: String? = nil,
+        draftTransferSourceRate: String? = nil,
         inputMinor: Int64?,
         cachedRate: (String) -> String,
         moneyDisplay: LedgerMoneyDisplayOptions
@@ -291,16 +293,27 @@ public enum LedgerIOSQuickRecordPolicy {
         let trimmedDraftRate = draftExchangeRate?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .nilIfEmpty
+        let trimmedTransferDestRate = draftTransferDestinationRate?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .nilIfEmpty
+        let trimmedTransferSourceRate = draftTransferSourceRate?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .nilIfEmpty
 
         if fromCurrency != "CNY" && toCurrency == "CNY" {
             if (draftCurrencyCode ?? "CNY") == "CNY" {
-                let base = cachedRate(fromCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !base.isEmpty,
-                      LedgerCurrency.convert(0, rate: base) == 0,
-                      let sourceRate = LedgerCurrency.reciprocalRate(base) else {
+                let sourceRate: String?
+                if let explicit = trimmedTransferSourceRate, LedgerCurrency.convert(0, rate: explicit) == 0 {
+                    sourceRate = explicit
+                } else {
+                    let base = cachedRate(fromCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
+                    sourceRate = (!base.isEmpty && LedgerCurrency.convert(0, rate: base) == 0)
+                        ? LedgerCurrency.reciprocalRate(base) : nil
+                }
+                guard let sourceRate else {
                     return LedgerIOSTransferPreview(
                         rateText: "",
-                        summary: "未设置 \(fromCurrency) 参考汇率",
+                        summary: "未设置 \(fromCurrency) 参考汇率 · 点此填写",
                         isMissingRate: true
                     )
                 }
@@ -331,18 +344,34 @@ public enum LedgerIOSQuickRecordPolicy {
         }
 
         if fromCurrency == "CNY" && toCurrency != "CNY" {
-            let base = cachedRate(toCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !base.isEmpty,
-                  LedgerCurrency.convert(0, rate: base) == 0,
-                  let destRate = LedgerCurrency.reciprocalRate(base) else {
+            let destRate: String?
+            let customSummary: Bool
+            if let explicit = trimmedTransferDestRate, LedgerCurrency.convert(0, rate: explicit) == 0 {
+                destRate = explicit
+                customSummary = true
+            } else {
+                let base = cachedRate(toCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
+                destRate = (!base.isEmpty && LedgerCurrency.convert(0, rate: base) == 0)
+                    ? LedgerCurrency.reciprocalRate(base) : nil
+                customSummary = false
+            }
+            guard let destRate else {
                 return LedgerIOSTransferPreview(
                     rateText: "",
-                    summary: "未设置 \(toCurrency) 参考汇率",
+                    summary: "未设置 \(toCurrency) 参考汇率 · 点此填写",
                     isMissingRate: true
                 )
             }
             let converted = inputMinor.flatMap { LedgerCurrency.convert($0, rate: destRate) }
             let amountText = converted.map { moneyDisplay.currency($0, code: toCurrency) } ?? "—"
+            if customSummary {
+                return LedgerIOSTransferPreview(
+                    rateText: destRate,
+                    summary: "1 CNY = \(destRate) \(toCurrency) · 预计到账 \(amountText)",
+                    isMissingRate: false
+                )
+            }
+            let base = cachedRate(toCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
             return LedgerIOSTransferPreview(
                 rateText: base,
                 summary: "1 \(toCurrency) = \(base) CNY · 预计到账 \(amountText)",
@@ -350,9 +379,15 @@ public enum LedgerIOSQuickRecordPolicy {
             )
         }
 
-        let sourceBase = trimmedDraftRate ?? cachedRate(fromCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
-        let destBase = cachedRate(toCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let cross = LedgerCurrency.crossRate(sourceBaseRate: sourceBase, destinationBaseRate: destBase) else {
+        let cross: String?
+        if let explicit = trimmedTransferDestRate, LedgerCurrency.convert(0, rate: explicit) == 0 {
+            cross = explicit
+        } else {
+            let sourceBase = trimmedDraftRate ?? cachedRate(fromCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
+            let destBase = cachedRate(toCurrency).trimmingCharacters(in: .whitespacesAndNewlines)
+            cross = LedgerCurrency.crossRate(sourceBaseRate: sourceBase, destinationBaseRate: destBase)
+        }
+        guard let cross else {
             return LedgerIOSTransferPreview(
                 rateText: "",
                 summary: "请补充 \(fromCurrency) / \(toCurrency) 汇率",

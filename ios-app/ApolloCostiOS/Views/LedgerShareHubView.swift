@@ -194,6 +194,11 @@ struct LedgerShareHubView: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    if selectableEntries.count > 60 {
+                        Text("当前列表仅显示最近 60 条记录，更多流水请前往搜索详情导出。")
+                            .font(.caption2)
+                            .foregroundStyle(theme.muted)
+                    }
                 }
             }
         }

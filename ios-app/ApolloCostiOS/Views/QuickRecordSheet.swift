@@ -112,9 +112,11 @@ struct QuickRecordSheet: View {
         VStack(spacing: 0) {
             topBar.padding(.horizontal, 14).padding(.vertical, 6)
             if isExternalConfirmation {
-                Text("外链记账草稿 · 请核对并确认保存")
-                    .font(.footnote).foregroundStyle(theme.accentText)
+                Text("来自外部链接的预填草稿，请核对金额、账户与账本后再保存")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.orange)
                     .padding(.horizontal, 14)
+                    .padding(.vertical, 4)
             }
             if isTemplateEditor {
                 TextField("模板名称（最多 60 字）", text: $templateName)
@@ -209,9 +211,18 @@ struct QuickRecordSheet: View {
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showRateEditor) {
-            QuickRecordRateSheet(draft: draft, code: code, referenceRate: controller.rate(code))
-                .presentationDetents([.medium])
+            if let rateConfig = currentRateEditorConfig {
+                QuickRecordRateSheet(
+                    draft: draft,
+                    config: rateConfig,
+                    cachedRate: { controller.rate($0) },
+                    onUpdateCachedRate: { rate, targetCode in
+                        controller.store.updateCachedCurrencyRate(rate, for: targetCode)
+                    }
+                )
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+            }
         }
         .sheet(isPresented: $showSplitPayment) {
             NavigationStack {
@@ -421,6 +432,94 @@ struct QuickRecordSheet: View {
         }.ledgerCard().environment(\.ledgerNumberFonts, numberFonts)
     }
 
+    private var currentRateEditorConfig: QuickRecordRateSheet.Configuration? {
+        if draft.kind == .transfer,
+           let fromAccount = draft.fromAccountID.flatMap({ id in store.accounts.first(where: { $0.id == id }) }),
+           let toAccount = draft.toAccountID.flatMap({ id in store.accounts.first(where: { $0.id == id }) }),
+           fromAccount.currencyCode != toAccount.currencyCode {
+            let fromCode = fromAccount.currencyCode
+            let toCode = toAccount.currencyCode
+            if fromCode != "CNY" && toCode == "CNY" {
+                if (draft.currencyCode ?? "CNY") == "CNY" {
+                    let existingSourceRate = draft.transferSourceRate?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let base = controller.rate(fromCode).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let reference = (!base.isEmpty && LedgerCurrency.convert(0, rate: base) == 0)
+                        ? (LedgerCurrency.reciprocalRate(base) ?? "") : ""
+                    let initial = (existingSourceRate?.isEmpty == false ? existingSourceRate! : reference)
+                    return .init(
+                        mode: .transferSourcePricedInCNY(fromCurrency: fromCode, creditRateBase: base),
+                        sourceCode: "CNY",
+                        targetCode: fromCode,
+                        sourceLabel: "转入金额",
+                        targetLabel: "转出扣款",
+                        initialRate: initial,
+                        referenceRate: reference,
+                        foreignUpdateCode: fromCode
+                    )
+                } else {
+                    let reference = controller.rate(fromCode).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let current = draft.exchangeRate?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return .init(
+                        mode: .ordinary(code: fromCode),
+                        sourceCode: fromCode,
+                        targetCode: "CNY",
+                        sourceLabel: "转出金额",
+                        targetLabel: "转入人民币",
+                        initialRate: current?.isEmpty == false ? current! : reference,
+                        referenceRate: reference,
+                        foreignUpdateCode: fromCode
+                    )
+                }
+            }
+            if fromCode == "CNY" && toCode != "CNY" {
+                let existingDestRate = draft.transferDestinationRate?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let base = controller.rate(toCode).trimmingCharacters(in: .whitespacesAndNewlines)
+                let reference = (!base.isEmpty && LedgerCurrency.convert(0, rate: base) == 0)
+                    ? (LedgerCurrency.reciprocalRate(base) ?? "") : ""
+                let initial = (existingDestRate?.isEmpty == false ? existingDestRate! : reference)
+                return .init(
+                    mode: .transferCNYToForeign(toCurrency: toCode),
+                    sourceCode: "CNY",
+                    targetCode: toCode,
+                    sourceLabel: "转出人民币",
+                    targetLabel: "转入金额",
+                    initialRate: initial,
+                    referenceRate: reference,
+                    foreignUpdateCode: toCode
+                )
+            }
+            let existingCross = draft.transferDestinationRate?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sourceBase = (draft.exchangeRate?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+                ?? controller.rate(fromCode).trimmingCharacters(in: .whitespacesAndNewlines)
+            let destBase = controller.rate(toCode).trimmingCharacters(in: .whitespacesAndNewlines)
+            let reference = LedgerCurrency.crossRate(sourceBaseRate: sourceBase, destinationBaseRate: destBase) ?? ""
+            let initial = (existingCross?.isEmpty == false ? existingCross! : reference)
+            return .init(
+                mode: .transferForeignPair(fromCurrency: fromCode, toCurrency: toCode, sourceBaseRate: sourceBase),
+                sourceCode: fromCode,
+                targetCode: toCode,
+                sourceLabel: "转出金额",
+                targetLabel: "转入金额",
+                initialRate: initial,
+                referenceRate: reference,
+                foreignUpdateCode: toCode
+            )
+        }
+        guard code != "CNY" else { return nil }
+        let reference = controller.rate(code).trimmingCharacters(in: .whitespacesAndNewlines)
+        let current = draft.exchangeRate?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .init(
+            mode: .ordinary(code: code),
+            sourceCode: code,
+            targetCode: "CNY",
+            sourceLabel: "原币金额",
+            targetLabel: "目标人民币",
+            initialRate: current?.isEmpty == false ? current! : reference,
+            referenceRate: reference,
+            foreignUpdateCode: code
+        )
+    }
+
     private var transferFields: some View {
         let fromAccount = draft.fromAccountID.flatMap { id in store.accounts.first(where: { $0.id == id }) }
         let toAccount = draft.toAccountID.flatMap { id in store.accounts.first(where: { $0.id == id }) }
@@ -431,10 +530,18 @@ struct QuickRecordSheet: View {
                 toCurrency: toAccount.currencyCode,
                 draftCurrencyCode: draft.currencyCode,
                 draftExchangeRate: draft.exchangeRate,
+                draftTransferDestinationRate: draft.transferDestinationRate,
+                draftTransferSourceRate: draft.transferSourceRate,
                 inputMinor: QuickRecordCommit.previewMinor(draft),
                 cachedRate: controller.rate,
                 moneyDisplay: preferences.moneyDisplay
             )
+        }()
+        let rateLocked: Bool = {
+            guard let fromAccount, let toAccount,
+                  draft.editedEntrySnapshot?.foreignTransfer != nil else { return false }
+            return LedgerCurrency.isObservedForeignCashPair(fromAccount.currencyCode, toAccount.currencyCode)
+                || LedgerAccountValuation.supportsObservedCreditRepayment(from: fromAccount, to: toAccount)
         }()
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -452,7 +559,11 @@ struct QuickRecordSheet: View {
                         account: toAccount,
                         selection: draft.toAccountID,
                         excluding: draft.fromAccountID
-                    ) { draft.toAccountID = $0 }
+                    ) {
+                        draft.toAccountID = $0
+                        draft.transferDestinationRate = nil
+                        draft.transferSourceRate = nil
+                    }
                 }
                 Button(action: swapTransferAccounts) {
                     Image(systemName: "arrow.up.arrow.down")
@@ -470,12 +581,14 @@ struct QuickRecordSheet: View {
                 .accessibilityLabel("互换转出与转入账户")
             }
             if let transferPreview {
-                if code != "CNY" {
+                if rateLocked {
+                    transferPreviewRow(transferPreview, editable: false)
+                } else {
                     Button { showRateEditor = true } label: {
                         transferPreviewRow(transferPreview, editable: true)
-                    }.buttonStyle(.plain)
-                } else {
-                    transferPreviewRow(transferPreview, editable: false)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("编辑跨币汇率")
                 }
             }
             if draft.hasSameTransferAccount {
@@ -948,6 +1061,8 @@ struct QuickRecordSheet: View {
         fillMissingRate()
     }
     private func selectSource(_ id: UUID?) {
+        draft.transferDestinationRate = nil
+        draft.transferSourceRate = nil
         if id == nil {
             draft.fromAccountID = nil
             if code != "CNY" {
@@ -1024,60 +1139,154 @@ struct QuickRecordSheet: View {
 }
 
 private struct QuickRecordRateSheet: View {
+    struct Configuration {
+        enum Mode {
+            case ordinary(code: String)
+            case transferCNYToForeign(toCurrency: String)
+            case transferSourcePricedInCNY(fromCurrency: String, creditRateBase: String)
+            case transferForeignPair(fromCurrency: String, toCurrency: String, sourceBaseRate: String)
+        }
+        let mode: Mode
+        let sourceCode: String
+        let targetCode: String
+        let sourceLabel: String
+        let targetLabel: String
+        let initialRate: String
+        let referenceRate: String
+        let foreignUpdateCode: String
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
     @ObservedObject var draft: EntryDraft
-    let code: String
-    let referenceRate: String
-    @State private var rateText: String
-    @State private var error: String?
+    let config: Configuration
+    let cachedRate: (String) -> String
+    let onUpdateCachedRate: (String, String) -> String?
 
-    init(draft: EntryDraft, code: String, referenceRate: String) {
+    private let initialSourceText: String
+    @State private var sourceText: String
+    @State private var rateText: String
+    @State private var targetText: String
+    @State private var updatesReferenceRate = true
+    @State private var error: String?
+    @FocusState private var focus: Int?
+
+    init(
+        draft: EntryDraft,
+        config: Configuration,
+        cachedRate: @escaping (String) -> String,
+        onUpdateCachedRate: @escaping (String, String) -> String?
+    ) {
         self.draft = draft
-        self.code = code
-        self.referenceRate = referenceRate
-        let current = draft.exchangeRate?.trimmingCharacters(in: .whitespacesAndNewlines)
-        _rateText = State(initialValue: (current?.isEmpty == false ? current! : referenceRate))
+        self.config = config
+        self.cachedRate = cachedRate
+        self.onUpdateCachedRate = onUpdateCachedRate
+        let sourceString = QuickRecordCommit.previewMinor(draft).map(Money.inputString) ?? ""
+        self.initialSourceText = sourceString
+        _sourceText = State(initialValue: sourceString)
+        _rateText = State(initialValue: config.initialRate)
+        let converted = Money.parseMinorUnits(sourceString).flatMap {
+            LedgerCurrency.convert($0, rate: config.initialRate)
+        }.map(Money.inputString) ?? ""
+        _targetText = State(initialValue: converted)
+    }
+
+    private var derivedBaseQuote: (currencyCode: String, rateToCNY: String)? {
+        guard let sourceMinor = Money.parseMinorUnits(sourceText), sourceMinor > 0,
+              let targetMinor = Money.parseMinorUnits(targetText), targetMinor > 0 else { return nil }
+        let sourceBaseRate: String?
+        switch config.mode {
+        case .transferForeignPair(_, _, let base):
+            sourceBaseRate = base
+        default:
+            sourceBaseRate = nil
+        }
+        return LedgerCurrency.baseRateToCNY(
+            fromCurrency: config.sourceCode,
+            toCurrency: config.targetCode,
+            sourceMinor: sourceMinor,
+            targetMinor: targetMinor,
+            sourceBaseRate: sourceBaseRate
+        )
     }
 
     private var previewLine: String {
         let trimmed = rateText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              let minor = QuickRecordCommit.previewMinor(draft),
-              let converted = LedgerCurrency.convert(minor, rate: trimmed) else {
-            return "1 \(code) = \(trimmed.isEmpty ? "—" : trimmed) CNY"
+        guard let sourceMinor = Money.parseMinorUnits(sourceText), sourceMinor > 0,
+              let converted = LedgerCurrency.convert(sourceMinor, rate: trimmed) else {
+            return "1 \(config.sourceCode) = \(trimmed.isEmpty ? "—" : trimmed) \(config.targetCode)"
         }
-        return "\(LedgerCurrency.display(minor, code: code)) × \(trimmed) ≈ \(Money.display(converted))"
+        return "\(LedgerCurrency.display(sourceMinor, code: config.sourceCode)) × \(trimmed) ≈ \(LedgerCurrency.display(converted, code: config.targetCode))"
     }
 
     var body: some View {
         NavigationStack {
             LedgerForm {
-                Section("1 \(code) 折合人民币 (CNY)") {
+                Section("填写原币与目标币金额（自动反算汇率）") {
                     HStack {
-                        Text("1 \(code) =")
-                        TextField("输入汇率", text: $rateText)
+                        Text("\(config.sourceLabel) (\(config.sourceCode))")
+                        TextField("0.00", text: $sourceText)
+                            .focused($focus, equals: 0)
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .monospacedDigit()
-                        Text("CNY")
+                            .onChange(of: sourceText) {
+                                if focus != 2 { recalculateTarget() }
+                            }
+                    }
+                    HStack {
+                        Text("\(config.targetLabel) (\(config.targetCode))")
+                        TextField("0.00", text: $targetText)
+                            .focused($focus, equals: 2)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                            .onChange(of: targetText) {
+                                if focus == 2 { reverseCalculateRate() }
+                            }
+                    }
+                }
+                Section("汇率（1 \(config.sourceCode) 折合 \(config.targetCode)）") {
+                    HStack {
+                        Text("1 \(config.sourceCode) =")
+                        TextField("输入汇率", text: $rateText)
+                            .focused($focus, equals: 1)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                            .onChange(of: rateText) {
+                                if focus != 2 { recalculateTarget() }
+                            }
+                        Text(config.targetCode)
                     }
                     Text(previewLine)
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(theme.muted)
-                    if !referenceRate.isEmpty && rateText != referenceRate {
-                        Button("恢复本账本参考汇率 (\(referenceRate))") {
-                            rateText = referenceRate
-                            error = nil
+                    if let quote = derivedBaseQuote {
+                        Text("隐含参考汇率：1 \(quote.currencyCode) ≈ \(quote.rateToCNY) CNY")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(theme.muted)
+                    }
+                    if !config.referenceRate.isEmpty && rateText != config.referenceRate {
+                        Button("恢复参考汇率 (\(config.referenceRate))") {
+                            focus = 1
+                            rateText = config.referenceRate
+                            recalculateTarget()
                         }
                     }
+                }
+                Section {
+                    Toggle("同步更新本账本 \(config.foreignUpdateCode) 参考汇率", isOn: $updatesReferenceRate)
+                } footer: {
+                    Text("应用后仅影响本次草稿及开启同步后的默认参考汇率，不改变历史已入账流水。")
                 }
                 if let error {
                     Text(error).font(.footnote).foregroundStyle(theme.expense)
                 }
             }
-            .navigationTitle("编辑 \(code) 汇率")
+            .navigationTitle("编辑汇率与金额")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1090,13 +1299,77 @@ private struct QuickRecordRateSheet: View {
         }
     }
 
-    private func apply() {
+    private func recalculateTarget() {
+        error = nil
         let trimmed = rateText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard LedgerCurrency.isValidCustomRate(trimmed, for: code) else {
-            error = "请输入大于 0 的有效汇率（最多 10 位小数）。"
+        guard let sourceMinor = Money.parseMinorUnits(sourceText), sourceMinor > 0,
+              let converted = LedgerCurrency.convert(sourceMinor, rate: trimmed) else {
+            targetText = ""
             return
         }
-        draft.exchangeRate = trimmed
+        targetText = Money.inputString(converted)
+    }
+
+    private func reverseCalculateRate() {
+        error = nil
+        guard let original = Money.parseMinorUnits(sourceText), original > 0,
+              let target = Money.parseMinorUnits(targetText), target > 0 else { return }
+        if let exact = LedgerCurrency.exactRate(original: original, converted: target) {
+            rateText = exact
+        } else {
+            error = "当前 10 位汇率精度无法精确换算这组金额。"
+        }
+    }
+
+    private func apply() {
+        let trimmedRate = rateText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let sourceMinor = Money.parseMinorUnits(sourceText), sourceMinor > 0,
+              let converted = LedgerCurrency.convert(sourceMinor, rate: trimmedRate), converted > 0 else {
+            error = "请输入大于 0 的原币金额与有效汇率。"
+            return
+        }
+        if let targetMinor = Money.parseMinorUnits(targetText), targetMinor != converted {
+            guard targetMinor > 0,
+                  let exact = LedgerCurrency.exactRate(original: sourceMinor, converted: targetMinor) else {
+                error = "目标金额与当前汇率不一致，请重新核对。"
+                return
+            }
+            rateText = exact
+            targetText = Money.inputString(targetMinor)
+        }
+        let finalRate = rateText.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch config.mode {
+        case .ordinary(let code):
+            guard LedgerCurrency.isValidCustomRate(finalRate, for: code) else {
+                error = "请输入大于 0 的有效汇率（最多 10 位小数）。"
+                return
+            }
+            draft.exchangeRate = finalRate
+        case .transferCNYToForeign, .transferForeignPair:
+            guard LedgerCurrency.convert(0, rate: finalRate) == 0 else {
+                error = "请输入大于 0 的有效汇率。"
+                return
+            }
+            draft.transferDestinationRate = finalRate
+        case .transferSourcePricedInCNY:
+            guard LedgerCurrency.convert(0, rate: finalRate) == 0 else {
+                error = "请输入大于 0 的有效汇率。"
+                return
+            }
+            draft.transferSourceRate = finalRate
+        }
+        if sourceText != initialSourceText || draft.pendingAmountOperation != nil {
+            if draft.pendingAmountOperation != nil {
+                _ = draft.finishAmountCalculation()
+            }
+            draft.amountText = Money.inputString(sourceMinor)
+        }
+        if updatesReferenceRate, let quote = derivedBaseQuote {
+            if let rateError = onUpdateCachedRate(quote.rateToCNY, quote.currencyCode) {
+                error = rateError
+                return
+            }
+        }
         draft.validationMessage = nil
         dismiss()
     }

@@ -15,7 +15,6 @@ let package = Package(
                 "ApolloCostApp.swift",
                 "LedgerScreenshotImportPage.swift",
                 "LedgerViews.swift",
-                "LedgerViews.swift.orig",
                 "ReplicaAccountDetail.swift",
                 "ReplicaAccountGroups.swift",
                 "ReplicaAccountSort.swift",

@@ -13,6 +13,12 @@ struct HomeCalendarHeatmapView: View {
 
     private var store: LedgerStore { controller.store }
     private var calendar: Calendar { Calendar.current }
+    private var usesHeatmap: Bool { store.recordPreferencesSnapshot.usesHeatmapCalendar ?? false }
+    private var periodInterval: DateInterval {
+        store.periodRules.monthInterval(containing: controller.month)
+            ?? calendar.dateInterval(of: .month, for: controller.month)
+            ?? DateInterval(start: controller.month, duration: 0)
+    }
 
     private struct CalendarCell: Identifiable {
         let id: Date
@@ -22,9 +28,10 @@ struct HomeCalendarHeatmapView: View {
     }
 
     var body: some View {
-        let summaries = store.dailyIncomeExpenseSummaries(for: controller.month, calendar: calendar)
+        let interval = periodInterval
+        let summaries = store.dailyIncomeExpenseSummaries(in: interval, calendar: calendar)
         let summaryMap = Dictionary(uniqueKeysWithValues: summaries.map { (calendar.startOfDay(for: $0.start), $0) })
-        let cells = monthCells(summaryMap: summaryMap)
+        let cells = monthCells(interval: interval, summaryMap: summaryMap)
         let weekdays = weekdayHeaders()
 
         VStack(alignment: .leading, spacing: 10) {
@@ -103,7 +110,7 @@ struct HomeCalendarHeatmapView: View {
         let display = LedgerCalendarCellDisplay(
             expenseMinor: expense,
             incomeMinor: income,
-            usesHeatmap: true,
+            usesHeatmap: usesHeatmap,
             isSelected: isSelected,
             isOutsideMonth: !cell.inMonth
         )
@@ -133,12 +140,14 @@ struct HomeCalendarHeatmapView: View {
                         : theme.text
                     )
                 if cell.inMonth && (expense > 0 || income > 0) {
-                    Text(compactAmount(expense > 0 ? expense : income, isExpense: expense > 0))
+                    let isExpense = expense > 0
+                    let targetMinor = convertedMinor(isExpense ? expense : income)
+                    Text(targetMinor.map { compactAmount($0, isExpense: isExpense) } ?? "—")
                         .font(.system(size: 9, weight: .semibold))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                        .foregroundStyle(expense > 0 ? theme.expense : theme.income)
+                        .foregroundStyle(isExpense ? theme.expense : theme.income)
                 } else {
                     Text(" ")
                         .font(.system(size: 9))
@@ -166,21 +175,28 @@ struct HomeCalendarHeatmapView: View {
     }
 
     private func accessibilitySummary(expense: Int64, income: Int64, inMonth: Bool) -> String {
-        guard inMonth else { return "非本月日期" }
+        guard inMonth else { return "非本期日期" }
         if expense == 0 && income == 0 { return "无收支记录" }
-        return "支出 \(moneyDisplay.amount(expense))，收入 \(moneyDisplay.amount(income))"
+        return "支出 \(formatMoney(expense))，收入 \(formatMoney(income))"
+    }
+
+    private func convertedMinor(_ cnyMinor: Int64) -> Int64? {
+        guard currencyCode != "CNY" else { return cnyMinor }
+        guard let rate = LedgerCurrency.reciprocalRate(store.cachedCurrencyRate(currencyCode)) else { return nil }
+        return LedgerCurrency.convertSigned(cnyMinor, rate: rate)
     }
 
     private func compactAmount(_ minor: Int64, isExpense: Bool) -> String {
         let prefix = isExpense ? "-" : "+"
+        let symbol = currencyCode == "CNY" ? "" : LedgerCurrency.symbol(currencyCode)
         let major = Double(minor) / 100.0
         if major >= 10_000 {
-            return String(format: "%@%.1fw", prefix, major / 10_000.0)
+            return String(format: "%@%@%.1fw", prefix, symbol, major / 10_000.0)
         }
         if minor % 100 == 0 {
-            return "\(prefix)\(minor / 100)"
+            return "\(prefix)\(symbol)\(minor / 100)"
         }
-        return String(format: "%@%.0f", prefix, major)
+        return String(format: "%@%@%.0f", prefix, symbol, major)
     }
 
     private func weekdayHeaders() -> [String] {
@@ -190,21 +206,21 @@ struct HomeCalendarHeatmapView: View {
         return Array(base[shift...]) + Array(base[..<shift])
     }
 
-    private func monthCells(summaryMap: [Date: DailyIncomeExpenseSummary]) -> [CalendarCell] {
-        guard let monthInterval = calendar.dateInterval(of: .month, for: controller.month) else { return [] }
-        let monthStart = calendar.startOfDay(for: monthInterval.start)
+    private func monthCells(interval: DateInterval, summaryMap: [Date: DailyIncomeExpenseSummary]) -> [CalendarCell] {
+        let intervalStart = calendar.startOfDay(for: interval.start)
+        let intervalEnd = interval.end
         let firstWeekday = store.periodRules.firstWeekday == 1 ? 1 : 2
-        let startWeekday = calendar.component(.weekday, from: monthStart)
+        let startWeekday = calendar.component(.weekday, from: intervalStart)
         let leading = (startWeekday - firstWeekday + 7) % 7
-        guard let gridStart = calendar.date(byAdding: .day, value: -leading, to: monthStart) else { return [] }
+        guard let gridStart = calendar.date(byAdding: .day, value: -leading, to: intervalStart) else { return [] }
 
-        let dayCount = calendar.dateComponents([.day], from: monthStart, to: monthInterval.end).day ?? 30
+        let dayCount = max(1, calendar.dateComponents([.day], from: intervalStart, to: intervalEnd).day ?? 30)
         let totalSlots = ((leading + dayCount + 6) / 7) * 7
         return (0..<totalSlots).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: offset, to: gridStart) else { return nil }
             let dayStart = calendar.startOfDay(for: date)
-            let inMonth = calendar.isDate(dayStart, equalTo: monthStart, toGranularity: .month)
-            return CalendarCell(id: dayStart, date: dayStart, inMonth: inMonth, summary: summaryMap[dayStart])
+            let inPeriod = dayStart >= intervalStart && dayStart < intervalEnd
+            return CalendarCell(id: dayStart, date: dayStart, inMonth: inPeriod, summary: inPeriod ? summaryMap[dayStart] : nil)
         }
     }
 }

@@ -1823,23 +1823,28 @@ struct LedgerView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .padding(24)
-        } else if let storageMessage = store.storageMessage ?? viewState.preferenceMessage {
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Label(storageMessage, systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout)
-                        .foregroundStyle(.orange)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if store.committedBookSelectionWarning != nil, let bookID = store.activeBookID {
-                        Button("重试保存当前账本") { store.selectBook(bookID) }
-                    }
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                selectedContent
-            }
         } else {
-            selectedContent.safeAreaInset(edge: .top, spacing: 0) {
+            let bannered = Group {
+                if let storageMessage = store.storageMessage ?? viewState.preferenceMessage {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 12) {
+                            Label(storageMessage, systemImage: "exclamationmark.triangle.fill")
+                                .font(.callout)
+                                .foregroundStyle(.orange)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if store.committedBookSelectionWarning != nil, let bookID = store.activeBookID {
+                                Button("重试保存当前账本") { store.selectBook(bookID) }
+                            }
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 12)
+                        selectedContent
+                    }
+                } else {
+                    selectedContent
+                }
+            }
+            bannered.safeAreaInset(edge: .top, spacing: 0) {
                 if viewState.selection == .overview, let message = store.recurringExecutionMessage {
                     HStack {
                         Label(message, systemImage: "calendar.badge.exclamationmark").foregroundStyle(.orange)
@@ -2431,8 +2436,8 @@ struct OverviewEntryDetail: View {
                         .help(entry.isRecurringOwned ? "请先在周期管理删除计划；已入账账单会保留并解除关联。" : (isPlanManagedEntry ? "请从分期计划详情删除，以同时清除关联账单。" : ""))
                     if entry.kind == .expense && entry.relatedLoanAccountID == nil && !entry.isReimbursementAdjustment && !isPlanManagedEntry && !entry.isInstallmentInterest {
                         if entry.isReimbursable {
-                            if [.completed, .closed].contains(entry.reimbursementStatus) { detailAction("取消报销", icon: "record_claim", color: Color(red: 0.43, green: 0.34, blue: 0.83)) { state.cancelLinked = "claim" } }
-                            else if store.remainingReimbursementMinor(for: entry.id) > 0 { detailAction("报销", icon: "record_claim", color: .blue) { state.showsReimbursement = true } }
+                            if [.partial, .completed, .closed].contains(entry.reimbursementStatus) { detailAction("取消报销", icon: "record_claim", color: Color(red: 0.43, green: 0.34, blue: 0.83)) { state.cancelLinked = "claim" } }
+                            if entry.reimbursementStatus != .completed && entry.reimbursementStatus != .closed && store.remainingReimbursementMinor(for: entry.id) > 0 { detailAction("报销", icon: "record_claim", color: .blue) { state.showsReimbursement = true } }
                         }
                         if recordPreferences.values.refundsEnabled != false {
                             detailAction(store.refundedMinor(for: entry.id) > 0 ? "再次退款" : "退款", icon: "record_refund", color: .blue) {

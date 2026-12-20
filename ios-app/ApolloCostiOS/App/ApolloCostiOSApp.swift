@@ -259,31 +259,26 @@ private struct LedgerRootView: View {
 
     private var dock: some View {
         let config = dockConfig
+        let primaryItems = config.primaryBarItems.filter { $0 != .assistant }
+        let overflowItems = config.overflowBarItems.filter { $0 != .assistant }
         return HStack(spacing: 12) {
-            if config.showsLeadingAssistant {
-                assistantFloatingButton
-            }
             HStack(spacing: 4) {
-                ForEach(config.primaryBarItems) { item in
+                ForEach(primaryItems) { item in
                     let selected = isSelected(item)
                     Button { activate(item) } label: {
-                        dockLabel(dockTitle(item), icon: dockIcon(item), selected: selected, isAssistant: item == .assistant)
+                        dockLabel(dockTitle(item), icon: dockIcon(item), selected: selected, isAssistant: false)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                if !config.overflowBarItems.isEmpty {
-                    let overflowSelected = config.overflowBarItems.contains(where: isSelected)
+                if !overflowItems.isEmpty {
+                    let overflowSelected = overflowItems.contains(where: isSelected)
                     Menu {
-                        ForEach(config.overflowBarItems) { item in
+                        ForEach(overflowItems) { item in
                             Button {
                                 activate(item)
                             } label: {
-                                if item == .assistant {
-                                    Text("✦ " + dockTitle(item))
-                                } else {
-                                    Label(dockTitle(item), systemImage: dockIcon(item))
-                                }
+                                Label(dockTitle(item), systemImage: dockIcon(item))
                             }
                         }
                     } label: {
@@ -299,9 +294,6 @@ private struct LedgerRootView: View {
             .background(.ultraThinMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(.white.opacity(theme.dark ? 0.14 : 0.8)))
             .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
-            if config.showsTrailingAssistant {
-                assistantFloatingButton
-            }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)

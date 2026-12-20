@@ -603,6 +603,7 @@ private struct LedgerSearchFilterSheet: View {
 struct LedgerBillRow: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @Environment(\.dynamicTypeSize) private var dynamicType
     let entry: LedgerEntry
     var showDate = false
@@ -648,10 +649,13 @@ struct LedgerBillRow: View {
         let title = entry.note.isEmpty || isVoucher ? (entry.kind == .transfer ? store.transferDisplayTitle(entry) : store.entryTitle(entry)) : entry.note
         let accountAndCategory = entry.note.isEmpty || entry.kind == .transfer || entry.category.isEmpty
             ? accountText : accountText + " · " + entry.category
+        let showsBillImages = store.recordPreferencesSnapshot.showsBillImages == true
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Text(title).font(.subheadline.weight(.semibold)).lineLimit(dynamicType.isAccessibilitySize ? nil : 1)
-                if !entry.attachmentPaths.isEmpty { Image(systemName: "paperclip").font(.caption2).foregroundStyle(theme.muted) }
+                if showsBillImages && !entry.attachmentPaths.isEmpty {
+                    Image(systemName: "paperclip").font(.caption2).foregroundStyle(theme.muted)
+                }
             }
             Text(accountAndCategory).font(.caption).foregroundStyle(theme.muted).lineLimit(dynamicType.isAccessibilitySize ? nil : 2)
             if let plan = store.installmentDisplayContext(for: entry) {
@@ -673,8 +677,8 @@ struct LedgerBillRow: View {
             if adjustment != nil {
                 Text(LedgerCurrency.displayEntryAmount(entry)).strikethrough().font(.caption2).foregroundStyle(theme.muted)
             }
-            Text(LedgerMoneyDisplayOptions().direction(sign, amount: amount))
-                .font(.subheadline.bold()).monospacedDigit().foregroundStyle(theme.color(for: entry.kind))
+            Text(moneyDisplay.direction(sign, amount: amount))
+                .font(.subheadline.bold()).monospacedDigit().foregroundStyle(theme.billAmountColor(for: entry.kind))
             HStack(spacing: 3) {
                 Text(adjustment != nil ? "CNY" : code)
                 if adjustment == nil, let conversion = LedgerCurrency.displayConversion(entry, to: "CNY") {
@@ -783,7 +787,7 @@ struct LedgerBillDetail: View {
                         Section {
                             VStack(alignment: .leading, spacing: 7) {
                                 Text(controller.store.entryTitle(entry)).font(.headline)
-                                Text(LedgerCurrency.displayEntryAmount(entry)).ledgerHero(36).foregroundStyle(theme.color(for: entry.kind))
+                                Text(LedgerCurrency.displayEntryAmount(entry)).ledgerHero(36).foregroundStyle(theme.billAmountColor(for: entry.kind))
                             }.padding(.vertical, 6)
                             if let plan = controller.store.installmentDisplayContext(for: entry) {
                                 if let planID = entry.installmentPlanID, let owner = entry.bookID {

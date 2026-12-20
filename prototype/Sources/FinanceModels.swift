@@ -593,6 +593,7 @@ enum LedgerImportHistoryAction {
     case preserve
     case append(UUID), appendGroup(UUID)
     case delete(UUID), deleteGroup(UUID)
+    case deleteBook(UUID)
 }
 
 /// File import history is written together with the entries it identifies.
@@ -759,6 +760,14 @@ public struct LedgerImportHistory: Codable, Equatable, Identifiable {
             else if removed.count != 2 { throw InvalidHistory() }
             let ids = Set(removed.flatMap(\.entryIDs))
             guard new == old.filter({ $0.batchID != id }), after == before || after == before.subtracting(ids) else { throw InvalidHistory() }
+        case .deleteBook(let bookID):
+            let removed = old.filter { $0.bookID == bookID }
+            let ids = Set(removed.flatMap(\.entryIDs))
+            guard new == old.filter({ $0.bookID != bookID }),
+                  after.isSubset(of: before),
+                  before.subtracting(after).allSatisfy({ entryID in
+                      ids.contains(entryID) || previous.entries.first(where: { $0.id == entryID })?.bookID == bookID
+                  }) else { throw InvalidHistory() }
         }
         let retained = Set(old.flatMap(\.entryIDs))
         for entry in next.entries where !allowed.contains(entry.id) {
@@ -808,11 +817,16 @@ struct LedgerScreenshotImportReceipt: Codable, Equatable {
         }
     }
 
-    static func validateTransition(from previous: LedgerDocument, to next: LedgerDocument) throws {
+    static func validateTransition(from previous: LedgerDocument, to next: LedgerDocument,
+                                   deletingBookID: UUID? = nil) throws {
         try validate(previous)
         try validate(next)
         let current = Dictionary(uniqueKeysWithValues: (next.screenshotImportReceipts ?? []).map { ($0.imageHash, $0) })
         for old in previous.screenshotImportReceipts ?? [] {
+            if let deletingBookID, old.bookID == deletingBookID {
+                guard current[old.imageHash] == nil else { throw ValidationError.invalidReceipt }
+                continue
+            }
             guard let receipt = current[old.imageHash], old.bookID == receipt.bookID,
                   old.recognitionHash == receipt.recognitionHash, old.rowCount == receipt.rowCount,
                   Set(old.confirmedRows).isSubset(of: receipt.confirmedRows) else {
