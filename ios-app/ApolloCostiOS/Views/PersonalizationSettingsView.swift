@@ -148,6 +148,17 @@ struct PersonalizationSettingsView: View {
                         Text(label(metric.chineseTitle, metric.englishTitle)).tag(metric)
                     }
                 }
+                Picker(label("摘要显示币种", "Summary display currency"), selection: Binding(
+                    get: {
+                        let code = settings.values.homeSummaryDisplayCurrencyCode ?? "CNY"
+                        return LedgerCurrency.codes.contains(code) ? code : "CNY"
+                    },
+                    set: { code in settings.save { $0.homeSummaryDisplayCurrencyCode = code } }
+                )) {
+                    ForEach(LedgerCurrency.codes, id: \.self) { code in
+                        Text("\(LedgerCurrency.name(code)) · \(code)").tag(code)
+                    }
+                }
                 Toggle(label("显示日历热力图", "Show calendar heatmap"),
                        isOn: settings.binding(\.showsHomeCalendarHeatmap, default: true))
                 Toggle(label("开启预算功能", "Enable budgets"),

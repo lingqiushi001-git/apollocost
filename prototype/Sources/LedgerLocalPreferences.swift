@@ -228,6 +228,7 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         public var iosDockAssistantPlacement: String? = nil
         public var showsHomeCalendarHeatmap: Bool? = nil
         public var homeSummaryPrimaryMetric: String? = nil
+        public var homeSummaryDisplayCurrencyCode: String? = nil
         public var showsHomePendingReimbursement: Bool? = nil
         public var iosInlineCategories: Bool? = nil
         public var hidesAssetAmounts: Bool? = nil
@@ -502,6 +503,9 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         let currencyCodes = Set(LedgerRateValidation.codes)
         if let code = values.defaultRecordCurrencyCode, !currencyCodes.contains(code) {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "defaultRecordCurrencyCode")
+        }
+        if let code = values.homeSummaryDisplayCurrencyCode, !currencyCodes.contains(code) {
+            throw SnapshotError(code: .invalidRecordPreferences, detail: "homeSummaryDisplayCurrencyCode")
         }
         if let codes = values.enabledCurrencyCodes,
            codes.count > 4 || Set(codes).count != codes.count || !codes.allSatisfy(currencyCodes.contains) {

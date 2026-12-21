@@ -1,28 +1,87 @@
 import ApolloCostCore
+import AVFoundation
 import CoreTransferable
 import ImageIO
 import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
+
+private enum OCRImageStaging {
+    static let maximumNormalizedSide: CGFloat = 4_096
+    static let maximumPixelCount = 25_000_000
+    static let jpegQuality: CGFloat = 0.92
+
+    static func stagePickedImage(from receivedURL: URL) throws -> URL {
+        let info = try receivedURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard info.isRegularFile == true, let size = info.fileSize else {
+            throw ScreenshotFormError("请选择本机图片。")
+        }
+        guard let source = CGImageSourceCreateWithURL(receivedURL as CFURL, nil) else {
+            throw ScreenshotFormError("无法读取所选图片。")
+        }
+        let uti = CGImageSourceGetType(source) as String?
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        let withinDimensions = width > 0 && height > 0
+            && max(width, height) <= Int(maximumNormalizedSide)
+            && width * height <= maximumPixelCount
+        if let uti, ["public.png", "public.jpeg"].contains(uti),
+           size <= LedgerScreenshotRecognition.maximumFileBytes, withinDimensions {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(uti == "public.png" ? "png" : "jpg")
+            try FileManager.default.copyItem(at: receivedURL, to: url)
+            return url
+        }
+        guard let image = UIImage(contentsOfFile: receivedURL.path) else {
+            throw ScreenshotFormError("图片格式暂不支持或文件已损坏。")
+        }
+        return try writeNormalizedJPEG(from: image)
+    }
+
+    static func writeNormalizedJPEG(from image: UIImage) throws -> URL {
+        let pixelWidth = image.size.width * image.scale
+        let pixelHeight = image.size.height * image.scale
+        guard pixelWidth > 0, pixelHeight > 0 else {
+            throw ScreenshotFormError("图片尺寸无效。")
+        }
+        let maxSide = max(pixelWidth, pixelHeight)
+        let sideScale = maxSide > maximumNormalizedSide ? maximumNormalizedSide / maxSide : 1
+        let targetWidth = max(1, (pixelWidth * sideScale).rounded(.down))
+        let targetHeight = max(1, (pixelHeight * sideScale).rounded(.down))
+        let areaScale = targetWidth * targetHeight > CGFloat(maximumPixelCount)
+            ? sqrt(CGFloat(maximumPixelCount) / (targetWidth * targetHeight)) : 1
+        let finalSize = CGSize(
+            width: max(1, (targetWidth * areaScale).rounded(.down)),
+            height: max(1, (targetHeight * areaScale).rounded(.down))
+        )
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: finalSize, format: format)
+        let normalized = renderer.image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: finalSize))
+            image.draw(in: CGRect(origin: .zero, size: finalSize))
+        }
+        guard let data = normalized.jpegData(compressionQuality: jpegQuality),
+              data.count <= LedgerScreenshotRecognition.maximumFileBytes else {
+            throw ScreenshotFormError("图片体积超过 24 MiB 识别上限，请裁剪后重试。")
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("jpg")
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+}
 
 private struct LocalScreenshot: Transferable {
     let url: URL
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .image) { received in
-            let info = try received.file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard info.isRegularFile == true, let size = info.fileSize,
-                  size <= LedgerScreenshotRecognition.maximumFileBytes else {
-                throw ScreenshotFormError("请选择 24 MiB 以内的本机图片。")
-            }
-            guard let source = CGImageSourceCreateWithURL(received.file as CFURL, nil),
-                  let uti = CGImageSourceGetType(source) as String?, ["public.png", "public.jpeg"].contains(uti) else {
-                throw ScreenshotFormError("请选择 PNG 或 JPEG 图片。")
-            }
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                .appendingPathExtension(uti == "public.png" ? "png" : "jpg")
-            try FileManager.default.copyItem(at: received.file, to: url)
-            return Self(url: url)
+            Self(url: try OCRImageStaging.stagePickedImage(from: received.file))
         }
     }
 }
@@ -71,6 +130,7 @@ struct ScreenshotOCRView: View {
     @State private var temporaryPhotos: [URL] = []
     @State private var photos: [PhotosPickerItem] = []
     @State private var showFiles = false
+    @State private var showCamera = false
     @State private var pages: [ScreenshotPage] = []
     @State private var work: Task<Void, Never>?
     @State private var progress: String?
@@ -81,6 +141,7 @@ struct ScreenshotOCRView: View {
     private enum Source {
         case photo(PhotosPickerItem)
         case file(URL)
+        case camera(UIImage)
     }
 
     private var store: LedgerStore { controller.store }
@@ -96,11 +157,23 @@ struct ScreenshotOCRView: View {
             List {
                 Section {
                     PhotosPicker(selection: $photos, maxSelectionCount: LedgerScreenshotSession.maximumFiles, selectionBehavior: .ordered,
-                                 matching: .images, preferredItemEncoding: .current) {
-                        Label("从照片选择截图", systemImage: "photo.on.rectangle")
+                                 matching: .images, preferredItemEncoding: .compatible) {
+                        Label("上传图片（相册）", systemImage: "photo.on.rectangle.angled")
                     }
-                    Button { showFiles = true } label: { Label("从文件选择图片", systemImage: "folder") }
-                } footer: { Text("每批最多 12 张 PNG 或 JPEG，在本机离线识别。") }
+                    .accessibilityIdentifier("ocr.upload.photos")
+                    Button(action: openCamera) {
+                        Label("拍照识别", systemImage: "camera")
+                    }
+                    .accessibilityIdentifier("ocr.camera")
+                    Button { showFiles = true } label: {
+                        Label("从文件上传图片", systemImage: "folder")
+                    }
+                    .accessibilityIdentifier("ocr.upload.files")
+                } header: {
+                    Text("识别方式")
+                } footer: {
+                    Text("支持上传相册/文件图片（每批最多 12 张）或直接拍照识别，全程在本机离线完成。")
+                }
                 if let progressLabel {
                     Section { HStack { ProgressView(); Text(progressLabel); Spacer(); Button("取消") { cancel() } } }
                 }
@@ -159,6 +232,16 @@ struct ScreenshotOCRView: View {
                 case .failure(let error): if (error as NSError).code != NSUserCancelledError { message = error.localizedDescription }
                 }
             }
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraCaptureView(
+                    onCapture: { image in
+                        showCamera = false
+                        start([.camera(image)])
+                    },
+                    onCancel: { showCamera = false }
+                )
+                .ignoresSafeArea()
+            }
             .sheet(isPresented: Binding(get: { reviewID != nil }, set: { if !$0 { reviewID = nil } })) {
                 if let id = reviewID,
                    let i = pages.firstIndex(where: { $0.drafts.contains { $0.id == id } }),
@@ -214,6 +297,30 @@ struct ScreenshotOCRView: View {
         }
     }
 
+    private func openCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            message = "当前设备或模拟器暂不支持相机，请使用「上传图片（相册）」或「从文件上传图片」，或在真机上使用拍照识别。"
+            return
+        }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            showCamera = true
+        case .notDetermined:
+            Task { @MainActor in
+                let granted = await AVCaptureDevice.requestAccess(for: .video)
+                if granted {
+                    showCamera = true
+                } else {
+                    message = "未获得相机权限，请在系统设置中允许 ApolloCost 使用相机后重试。"
+                }
+            }
+        case .denied, .restricted:
+            message = "相机权限已关闭，请在系统设置中允许 ApolloCost 使用相机后重试。"
+        @unknown default:
+            message = "无法访问相机，请稍后再试。"
+        }
+    }
+
     private func start(_ sources: [Source]) {
         guard !sources.isEmpty else { return }
         guard sources.count <= LedgerScreenshotSession.maximumFiles else { message = "每批最多选择 12 张图片。"; return }
@@ -241,13 +348,22 @@ struct ScreenshotOCRView: View {
                         page = ScreenshotPage(title: file.lastPathComponent)
                     case .photo(let item):
                         guard let file = try await item.loadTransferable(type: LocalScreenshot.self) else {
-                            throw ScreenshotFormError("照片无法读取，请选择 PNG 或 JPEG。")
+                            throw ScreenshotFormError("照片无法读取，请尝试其他图片。")
                         }
                         if Task.isCancelled {
                             try? FileManager.default.removeItem(at: file.url)
                             return
                         }
                         url = file.url
+                        temporaryPhotos.append(url)
+                    case .camera(let image):
+                        page = ScreenshotPage(title: "拍照识别 \(i + 1)")
+                        let stagedURL = try OCRImageStaging.writeNormalizedJPEG(from: image)
+                        if Task.isCancelled {
+                            try? FileManager.default.removeItem(at: stagedURL)
+                            return
+                        }
+                        url = stagedURL
                         temporaryPhotos.append(url)
                     }
                     selections.append((page.id, url))
@@ -430,6 +546,49 @@ private struct ScreenshotConfirmation: View {
                     Button("确认入账") { commit(confirmed) }.disabled(!batch.similar.isSubset(of: confirmed))
                 }
             }
+        }
+    }
+}
+
+private struct CameraCaptureView: UIViewControllerRepresentable {
+    let onCapture: (UIImage) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onCapture: onCapture, onCancel: onCancel)
+    }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.mediaTypes = [UTType.image.identifier]
+        picker.allowsEditing = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let onCapture: (UIImage) -> Void
+        let onCancel: () -> Void
+
+        init(onCapture: @escaping (UIImage) -> Void, onCancel: @escaping () -> Void) {
+            self.onCapture = onCapture
+            self.onCancel = onCancel
+        }
+
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let image = info[.originalImage] as? UIImage {
+                onCapture(image)
+            } else {
+                onCancel()
+            }
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onCancel()
         }
     }
 }

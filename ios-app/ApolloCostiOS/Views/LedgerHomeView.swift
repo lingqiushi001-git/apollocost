@@ -10,7 +10,6 @@ struct LedgerHomeView: View {
     @State private var detail: TransactionRow?
     @State private var batchSelection: Set<LedgerSearchEntryIdentity>?
     @State private var preferenceError: String?
-    @State private var currency = "CNY"
     @State private var selectedDay: Date?
     @State private var refundSource: LedgerEntry?
     @State private var swipeDeletion: SwipeDeletionConfirmation?
@@ -30,6 +29,10 @@ struct LedgerHomeView: View {
 
     private var store: LedgerStore { controller.store }
     private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
+    private var currency: String {
+        let code = preferences.homeSummaryDisplayCurrencyCode ?? "CNY"
+        return LedgerCurrency.codes.contains(code) ? code : "CNY"
+    }
     private var assetsEnabled: Bool { preferences.assetsEnabled ?? true }
     private var dockConfig: LedgerIOSDockConfiguration {
         LedgerIOSDockConfiguration.resolve(values: preferences, assetsEnabled: assetsEnabled)
@@ -448,13 +451,6 @@ struct LedgerHomeView: View {
                 Button { sheet = .ocr } label: {
                     Label("截图 OCR", systemImage: "text.viewfinder")
                 }.modifier(LedgerChip())
-                Menu {
-                    ForEach(LedgerCurrency.codes, id: \.self) { code in
-                        Button { currency = code } label: {
-                            if code == currency { Label(code, systemImage: "checkmark") } else { Text(code) }
-                        }
-                    }
-                } label: { Text(currency) }.modifier(LedgerChip()).accessibilityLabel("摘要显示币种")
             }.buttonStyle(.plain)
         }.scrollIndicators(.hidden)
     }

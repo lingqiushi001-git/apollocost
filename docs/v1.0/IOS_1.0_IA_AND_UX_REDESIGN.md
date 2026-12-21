@@ -309,3 +309,22 @@ date: 2026-12-20
   7. iOS 17 模拟器 `swiftc -typecheck`：`IOS_TYPECHECK_PASS`（exit 0，0 错误）
   8. `git diff --check`：exit 0（零格式/空白问题）
 - **明确未做**：真机 / iOS 模拟器实际点击交互、设置子页左边缘右滑返回体验、大字号与 VoiceOver 朗读点检；StoreKit 2 购买接入待 Wave 3B 商业化立项。
+
+### 10.5 第 5 站体验收口迭代（Station 5.1：首页去币种噪音 + OCR 上传/拍照双入口，2026-12-21）
+- **改动背景**：基于 `iPhone 18 Pro` 模拟器首轮实屏预览反馈，将首页快捷操作区较突兀的 `CNY` 币种胶囊迁入「我的 → 个性化设置 → 账本首页」，并将截图 OCR 入口拆分为「上传图片（相册/文件）」与「拍照识别」双能力。
+- **改动清单（7 文件白名单，Schema v45 不变）**：
+  - Core 层：[LedgerLocalPreferences.swift](../../prototype/Sources/LedgerLocalPreferences.swift)（新增 `homeSummaryDisplayCurrencyCode: String?` 与币种白名单校验）；
+  - iOS 视图层：[LedgerHomeView.swift](../../ios-app/ApolloCostiOS/Views/LedgerHomeView.swift)（移除临时 `@State` 与首页 `CNY` 胶囊，改为读取 `homeSummaryDisplayCurrencyCode`）、[PersonalizationSettingsView.swift](../../ios-app/ApolloCostiOS/Views/PersonalizationSettingsView.swift)（在「账本首页」新增「摘要显示币种」Picker）、[ScreenshotOCRView.swift](../../ios-app/ApolloCostiOS/Views/ScreenshotOCRView.swift)（新增 `拍照识别` + 相机权限检查 + `CameraCaptureView` + `OCRImageStaging` 方向/像素归一化与 HEIC 转 JPEG，兼容相册/文件上传）、[Info.plist](../../ios-app/ApolloCostiOS/Info.plist)（补充 `NSCameraUsageDescription`）；
+  - 测试：[IOSStation5SettingsAndP02Tests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation5SettingsAndP02Tests.swift)（新增 `homeSummaryDisplayCurrencyPreferenceValidationAndV3BackupRoundTrip` 校验非法币种拒绝、重开持久化与 v3 备份回环）；
+  - 文档：本节。
+- **本地门禁与模拟器验证结果**：
+  1. `plutil -lint ios-app/ApolloCostiOS/Info.plist`：`OK`
+  2. `swift test --package-path prototype --disable-sandbox --manifest-cache local`：**178/178** 通过（XCTest `13/13` + Swift Testing `165/165`，22 Suites，0 失败）
+  3. `zsh prototype/scripts/run-core-regression.sh`：**5/5** 通过
+  4. `zsh prototype/scripts/verify-preference-migration.sh`：**32/32** 通过
+  5. `zsh prototype/scripts/verify-complete-local-backup.sh`：**57/57** 通过
+  6. `zsh ios-app/Verification/run-local-store-smoke.sh`：**7/7** 通过
+  7. `zsh prototype/scripts/build.sh`：exit 0，产出并签名 `prototype/.build/ApolloCost.app`
+  8. iOS 17 模拟器 `swiftc -typecheck`：`IOS_TYPECHECK_PASS`（exit 0）
+  9. `git diff --check`：exit 0；`xcodebuild` 模拟器 Debug 构建 `** BUILD SUCCEEDED **` 并已在 `iPhone 18 Pro` 重新启动预览（首页实屏确认 `CNY` 胶囊已移除）。
+- **真机待验边界**：模拟器无物理相机，点击「拍照识别」已做安全降级提示；相机权限弹窗、拍摄方向归一化与 HEIC 实拍 OCR 识别待真机复验。

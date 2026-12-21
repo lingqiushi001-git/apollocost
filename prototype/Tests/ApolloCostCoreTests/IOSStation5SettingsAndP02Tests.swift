@@ -109,4 +109,39 @@ struct IOSStation5SettingsAndP02Tests {
         #expect(restoredStore.recordPreferencesSnapshot.showsReimbursementReceipts == false)
         #expect(restoredStore.recordPreferencesSnapshot.pendingReimbursementAllDates == true)
     }
+
+    @Test func homeSummaryDisplayCurrencyPreferenceValidationAndV3BackupRoundTrip() throws {
+        defer { cleanup() }
+
+        let book = LedgerBook(name: "首页币种偏好账本")
+        let cash = LedgerAccount(name: "现金", openingBalanceMinor: 10_000, bookID: book.id, kind: .cash)
+        let store = try LedgerStartup.openLocalStore(at: ledgerURL) {
+            LedgerDocument(books: [book], accounts: [cash], categories: [], tags: [], entries: [])
+        }
+
+        #expect(store.recordPreferencesSnapshot.homeSummaryDisplayCurrencyCode == nil)
+        #expect(store.updateRecordPreferences { $0.homeSummaryDisplayCurrencyCode = "JPY" } != nil)
+
+        var invalidSnapshot = LedgerLocalPreferenceSnapshot()
+        invalidSnapshot.recordPreferences.homeSummaryDisplayCurrencyCode = "JPY"
+        #expect(throws: LedgerLocalPreferenceSnapshot.SnapshotError.self) {
+            try invalidSnapshot.validate()
+        }
+
+        #expect(store.updateRecordPreferences { $0.homeSummaryDisplayCurrencyCode = "USD" } == nil)
+        let reopened = try LedgerStartup.openLocalStore(at: ledgerURL)
+        #expect(reopened.recordPreferencesSnapshot.homeSummaryDisplayCurrencyCode == "USD")
+
+        let backupURL = root.appendingPathComponent("home-currency-backup.json")
+        let restoredDir = root.appendingPathComponent("restored-currency")
+        #expect(store.exportBackup(to: backupURL) == nil)
+        let prepared = try LedgerBackupRestore.prepare(backupURL)
+        try LedgerBackupRestore.restoreCopy(prepared, to: restoredDir)
+        let restoredStore = try LedgerStartup.openLocalStore(at: restoredDir.appendingPathComponent("ledger.json"))
+        #expect(restoredStore.recordPreferencesSnapshot.homeSummaryDisplayCurrencyCode == "USD")
+
+        #expect(store.updateRecordPreferences { $0.homeSummaryDisplayCurrencyCode = "CNY" } == nil)
+        let reopenedCNY = try LedgerStartup.openLocalStore(at: ledgerURL)
+        #expect(reopenedCNY.recordPreferencesSnapshot.homeSummaryDisplayCurrencyCode == "CNY")
+    }
 }
