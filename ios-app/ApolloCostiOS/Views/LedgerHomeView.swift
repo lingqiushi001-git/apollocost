@@ -1,5 +1,6 @@
 import ApolloCostCore
 import SwiftUI
+import UIKit
 
 struct LedgerHomeView: View {
     @EnvironmentObject private var controller: AppLedgerController
@@ -127,7 +128,10 @@ struct LedgerHomeView: View {
         .background(theme.background).foregroundStyle(theme.text)
         .overlay(alignment: .bottomTrailing) {
             if !dockConfig.showsRecordButtonInDock {
-                Button(action: onRecord) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onRecord()
+                } label: {
                     Label("记一笔", systemImage: "plus")
                         .font(.subheadline.bold())
                         .padding(.horizontal, 16)
@@ -429,7 +433,7 @@ struct LedgerHomeView: View {
             HStack {
                 secondaryMetricView(metric: metric, totals: totals)
                 Spacer()
-                if budgetEnabled, let remaining = balance.remaining {
+                if budgetEnabled, balance.budget != nil, let remaining = balance.remaining {
                     Text(remaining < 0 ? "超支 " : "余预算 ") + Text(display(remaining).replacingOccurrences(of: "-", with: "")).bold()
                 } else if metric != .balance {
                     Text("结余 ") + Text(display(netBalance)).bold()
@@ -467,6 +471,7 @@ struct LedgerHomeView: View {
     }
 
     private func shiftMonth(_ step: Int) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if let date = Calendar.current.date(byAdding: .month, value: step, to: period.start) { controller.month = date }
     }
     private func display(_ minor: Int64) -> String {

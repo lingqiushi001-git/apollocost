@@ -24,16 +24,30 @@ struct LedgerCategoryGlyph: View {
         if let category,
            !category.symbolName.contains("/"),
            let image = UIImage(named: "ReferenceIcons/" + category.symbolName) {
-            Image(uiImage: image).resizable().scaledToFit().frame(width: 22, height: 22)
+            Image(uiImage: image).renderingMode(.template).resizable().scaledToFit().frame(width: 22, height: 22)
         } else {
             Image(systemName: category.map { ledgerCategorySymbol($0) } ?? fallback)
         }
     }
 }
 
+private func ledgerSwatchRGB(_ hex: String) -> UInt32 {
+    UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x648D87
+}
+
 func ledgerSwatch(_ hex: String) -> Color {
-    let raw = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x648D87
+    let raw = ledgerSwatchRGB(hex)
     return Color(red: Double(raw >> 16 & 255) / 255, green: Double(raw >> 8 & 255) / 255, blue: Double(raw & 255) / 255)
+}
+
+func ledgerCategoryTint(_ hex: String, dark: Bool) -> Color {
+    guard dark else { return ledgerSwatch(hex) }
+    let raw = ledgerSwatchRGB(hex)
+    func lifted(_ value: UInt32) -> Double {
+        let channel = Double(value & 255) / 255
+        return channel + (1 - channel) * 0.35
+    }
+    return Color(red: lifted(raw >> 16), green: lifted(raw >> 8), blue: lifted(raw))
 }
 
 struct CategoryManagerSheet: View {

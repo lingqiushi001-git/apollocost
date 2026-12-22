@@ -68,7 +68,10 @@ date: 2026-12-22
 | **流水明细 / 日期 / 标签** | 系统 SF Pro + `.monospacedDigit()`，右对齐 |
 | **圆角体系** | 主分组卡 `18pt`（`ledgerCard()`）；日历单元 `8pt` continuous；工具徽标 `11pt`；操作条/底栏/标签 `Capsule()` |
 | **投影体系** | 中性黑柔影：卡片 `black.opacity(dark ? 0.14 : 0.045), radius: 6, y: 2`；底栏 `black.opacity(0.12), radius: 10, y: 5`；悬浮主按钮 `black.opacity(dark ? 0.28 : 0.14), radius: 10, y: 4`（禁彩色发光） |
-| **微交互时长** | 展开/收起、状态切换 `200–220ms`（`.easeOut` / `.easeInOut`）；抽屉 `220–300ms`；**禁止 > 400ms** 慢动画阻塞连续记账 |
+| **分类图标渲染** | `LedgerCategoryGlyph` 统一 `.renderingMode(.template)`；深色态经 `ledgerCategoryTint(_:dark:)` 将原色通道向白提亮 35%，底块透明度深色 `0.22` / 浅色 `0.12` |
+| **触觉反馈分级** | 键盘/分类/月份切换用 `UIImpactFeedbackGenerator(.light)`；分段/二级分类切换用 `UISelectionFeedbackGenerator`；保存结果用 `UINotificationFeedbackGenerator(.success / .warning)` |
+| **分段胶囊组件** | `StatisticsChoicePicker` 常规字号使用主题自适应双胶囊（浅色白卡+柔影，深色 `theme.soft` + `accent 0.35` 细边，`180ms easeOut`）；AX 大字号自动降级为原生 `.menu` |
+| **微交互时长** | 展开/收起、状态切换 `180–220ms`（`.easeOut` / `.easeInOut`）；抽屉 `220–300ms`；**禁止 > 400ms** 慢动画阻塞连续记账 |
 
 ---
 
@@ -94,7 +97,7 @@ date: 2026-12-22
 
 | 验收维度 | 核查内容 | P1 基线状态 |
 | :--- | :--- | :--- |
-| **1. 视觉与 Token 契约** | `LedgerTheme.swift` 4 配色 × 浅/深表面色值、3 语义色、中性柔影与 `DESIGN.md` 一一对应；无 `dark-glow` / 原型文案裸露 | 已通过（P1 核验） |
-| **2. 数据与字段契约** | Schema v45 不变，所有金额/汇率/退款/报销/预算数值均由 `ApolloCostCore` 只读接口产出，视图层零硬编码假字段 | 已通过（178/178） |
-| **3. 状态与行为回归** | 顶栏折行兜底、底栏渐隐不拦截点击、列表底部留白不遮挡 `+ 记一笔`、日历折叠保留日期筛选与动画、8 项本地门禁全通过 | 已通过（8/8 门禁） |
-| **4. 真实渲染证据** | `iPhone 18 Pro`（iOS 27.2）`argent` + `simctl` 5 大核心页 × 浅/深色 10 张实屏截图逐张目视确认；Dynamic Type AX 与 VoiceOver 列入 P3 | 已完成 P1 10 屏实拍验收 |
+| **1. 视觉与 Token 契约** | `LedgerTheme.swift` 4 配色 × 浅/深表面色值、3 语义色、中性柔影、模板图标深色提亮与分段胶囊组件均与 `DESIGN.md` 一一对应 | 已通过（P1 + P2 核验） |
+| **2. 数据与字段契约** | Schema v45 不变，所有金额/汇率/退款/报销/预算/日均收入数值均由 `ApolloCostCore` 只读接口产出，视图层零硬编码假字段 | 已通过（178/178） |
+| **3. 状态与行为回归** | 顶栏折行兜底、底栏渐隐不拦截点击、列表底部留白、空预算底栏回退 `结余`、日均收入钻取、触觉反馈与 8 项本地门禁全通过 | 已通过（P2 8/8 门禁） |
+| **4. 真实渲染证据** | `iPhone 18 Pro`（iOS 27.2）`argent` + `simctl` 浅/深色 + Dynamic Type AX（`accessibility-extra-large`）实屏核验；已登记 2 项首页 AX 换行/省略细项至 P3 | 已完成 P1 + P2 实拍验收 |

@@ -1,6 +1,7 @@
 import ApolloCostCore
 import Charts
 import SwiftUI
+import UIKit
 
 struct StatisticsFilterSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -154,6 +155,7 @@ struct StatisticsMetrics: View {
 
 struct StatisticsChoicePicker<Value: Hashable>: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.ledgerTheme) private var theme
     let title: String
     @Binding var selection: Value
     let choices: [Value]
@@ -163,7 +165,43 @@ struct StatisticsChoicePicker<Value: Hashable>: View {
         if dynamicType.isAccessibilitySize {
             picker.pickerStyle(.menu)
         } else {
-            picker.pickerStyle(.segmented)
+            HStack(spacing: 0) {
+                ForEach(choices, id: \.self) { option in
+                    let isSelected = selection == option
+                    Button {
+                        if selection != option {
+                            withAnimation(.easeOut(duration: 0.18)) { selection = option }
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
+                    } label: {
+                        Text(label(option))
+                            .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? theme.accentText : theme.muted)
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .background {
+                                if isSelected { selectedBackground }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(3)
+            .background(theme.background.opacity(theme.dark ? 0.95 : 0.85), in: Capsule())
+            .overlay(Capsule().strokeBorder(theme.hairline, lineWidth: 0.7).allowsHitTesting(false))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(title)
+        }
+    }
+
+    @ViewBuilder private var selectedBackground: some View {
+        if theme.dark {
+            Capsule().fill(theme.soft)
+                .overlay(Capsule().strokeBorder(theme.accent.opacity(0.35), lineWidth: 0.7))
+        } else {
+            Capsule().fill(theme.card)
+                .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
         }
     }
 

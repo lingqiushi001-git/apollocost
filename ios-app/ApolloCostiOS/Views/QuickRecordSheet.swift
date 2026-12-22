@@ -1,6 +1,7 @@
 import ApolloCostCore
 import SwiftUI
 import PhotosUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct LedgerRecordPresentation: Identifiable {
@@ -136,8 +137,16 @@ struct QuickRecordSheet: View {
                         }.padding()
                     }
                 }.padding(.horizontal, 14).padding(.vertical, 6)
+                    .padding(.bottom, isCategorized ? 16 : 0)
             }
             .scrollDismissesKeyboard(.interactively)
+            .overlay(alignment: .bottom) {
+                if isCategorized {
+                    LinearGradient(colors: [theme.background.opacity(0), theme.background], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 20)
+                        .allowsHitTesting(false)
+                }
+            }
             if isCategorized && usesInlineCategories { subcategoryStrip.padding(.horizontal, 14) }
             amountPanel.padding(.horizontal, 14).padding(.top, 5)
             VStack(spacing: 6) {
@@ -282,7 +291,7 @@ struct QuickRecordSheet: View {
             Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 40, height: 40).background(theme.card, in: Circle()) }
                 .buttonStyle(.plain).accessibilityLabel("关闭记账")
             if [.expense, .income, .transfer].contains(draft.kind) {
-                Picker("收支类型", selection: Binding(get: { draft.kind }, set: changeKind)) {
+                Picker("收支类型", selection: Binding(get: { draft.kind }, set: { changeKind($0, userInitiated: true) })) {
                     Text(EntryKind.expense.title).tag(EntryKind.expense)
                     Text(EntryKind.income.title).tag(EntryKind.income)
                     if assetSession.showsTransferChoice(currentIsTransfer: draft.kind == .transfer) {
@@ -314,6 +323,7 @@ struct QuickRecordSheet: View {
                     let selected = expandedParent == category.id || draft.selectedCategoryID == category.id
                     let hasChildren = !children(of: category.id).isEmpty
                     Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         if !usesInlineCategories && hasChildren {
                             categoryChoice = .init(parent: category.id)
                         } else {
@@ -326,8 +336,9 @@ struct QuickRecordSheet: View {
                         VStack(spacing: 4) {
                             ZStack(alignment: .topTrailing) {
                                 LedgerCategoryGlyph(category: category).frame(width: 36, height: 34)
-                                    .foregroundStyle(selected ? theme.accentText : ledgerSwatch(category.colorHex))
-                                    .background(selected ? theme.soft : ledgerSwatch(category.colorHex).opacity(0.11), in: RoundedRectangle(cornerRadius: 11))
+                                    .foregroundStyle(selected ? theme.accentText : ledgerCategoryTint(category.colorHex, dark: theme.dark))
+                                    .background(selected ? theme.soft : ledgerSwatch(category.colorHex).opacity(theme.dark ? 0.22 : 0.12),
+                                                in: RoundedRectangle(cornerRadius: 11))
                                 if hasChildren {
                                     Text("•••").font(.system(size: 7).bold()).padding(.horizontal, 3)
                                         .foregroundStyle(theme.accentText).background(theme.card, in: Capsule()).offset(x: 3, y: -1)
@@ -357,7 +368,10 @@ struct QuickRecordSheet: View {
                 HStack {
                     ForEach(categoryChoices(parent: parent)) { category in
                         let selected = draft.selectedCategoryID == category.id
-                        Button(category.name) { selectCategory(category) }
+                        Button(category.name) {
+                            if !selected { UISelectionFeedbackGenerator().selectionChanged() }
+                            selectCategory(category)
+                        }
                             .padding(.horizontal, 10).frame(minHeight: 34)
                             .foregroundStyle(selected ? theme.accentForeground : theme.text)
                             .background(selected ? theme.accent : theme.card, in: Capsule())
@@ -910,7 +924,10 @@ struct QuickRecordSheet: View {
                 HStack(spacing: 6) {
                     ForEach([AmountOperation.multiply, .divide], id: \.rawValue) { op in
                         let active = draft.pendingAmountOperation == op
-                        Button { operation(op) } label: {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            operation(op)
+                        } label: {
                             Text(op.rawValue)
                                 .font(.headline)
                                 .frame(maxWidth: .infinity, minHeight: 32)
@@ -972,13 +989,14 @@ struct QuickRecordSheet: View {
         notice = nil
         switch key {
         case "=": draft.validationMessage = draft.finishAmountCalculation()
-        case "完成", "保存", "确认保存": save(again: false)
-        case "再记", "保存再记": save(again: true)
+        case "完成", "保存", "确认保存": return save(again: false)
+        case "再记", "保存再记": return save(again: true)
         case "⌫": draft.replicaDeleteAmountKey()
         case "+": operation(.add)
         case "−": operation(.subtract)
         default: draft.appendAmountKey(key)
         }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
     private func operation(_ operation: AmountOperation) {
         notice = nil
@@ -1019,9 +1037,10 @@ struct QuickRecordSheet: View {
         recommendAccount()
     }
 
-    private func changeKind(_ kind: EntryKind) {
+    private func changeKind(_ kind: EntryKind, userInitiated: Bool = false) {
         guard kind != draft.kind else { return }
         guard assetSession.permitsKindChange(currentIsTransfer: draft.kind == .transfer, requestsTransfer: kind == .transfer) else { return }
+        if userInitiated { UISelectionFeedbackGenerator().selectionChanged() }
         draft.changeRecordKind(to: kind)
         expandedParent = nil
         manuallySelectedAccount = false
@@ -1081,26 +1100,35 @@ struct QuickRecordSheet: View {
         if code != "CNY", draft.exchangeRate?.isEmpty != false { draft.exchangeRate = controller.rate(code) }
     }
     private func save(again: Bool, confirmedAccount: Bool = false, confirming preview: LedgerStore.ExpenseEditPreview? = nil) {
+        func reportSaveResult(_ error: String?) {
+            draft.validationMessage = error
+            UINotificationFeedbackGenerator().notificationOccurred(error == nil ? .success : .warning)
+        }
+
         guard !didCompleteSave, !isExternalConfirmation || !again else { return }
-        guard controller.canWrite(bookID: openingBookID) else { draft.validationMessage = "账本已切换或只读，请重新打开记账。"; return }
+        guard controller.canWrite(bookID: openingBookID) else {
+            reportSaveResult("账本已切换或只读，请重新打开记账。")
+            return
+        }
         if isTemplateEditor {
             if draft.pendingAmountOperation != nil, let error = draft.finishAmountCalculation() {
-                draft.validationMessage = error
+                reportSaveResult(error)
                 return
             }
             if draft.amountText.isEmpty { draft.amountText = "0" }
             if draft.feeText.isEmpty { draft.feeText = "0" }
             if draft.discountText.isEmpty { draft.discountText = "0" }
-            draft.validationMessage = store.saveRecordTemplate(draft: draft, name: templateName,
+            let error = store.saveRecordTemplate(draft: draft, name: templateName,
                 editingID: draft.templateDraftOrigin?.originalTemplate?.id)
-            if draft.validationMessage == nil {
+            reportSaveResult(error)
+            if error == nil {
                 didCompleteSave = true
                 dismiss()
             }
             return
         }
         if let templateSourceBookID, draft.targetBookID != templateSourceBookID {
-            draft.validationMessage = "模板草稿须保存在模板所属账本。"
+            reportSaveResult("模板草稿须保存在模板所属账本。")
             return
         }
         if !confirmedAccount && isOrdinaryDraft && isCategorized && !draft.isSplitPayment && draft.accountID == nil
@@ -1118,7 +1146,7 @@ struct QuickRecordSheet: View {
         let remember = isOrdinaryDraft && [.expense, .income, .transfer].contains(savedKind)
             && store.recordPreferencesSnapshot.remembersLastRecordKind == true
         let error = QuickRecordCommit.save(draft, in: store, again: again, confirming: preview)
-        draft.validationMessage = error
+        reportSaveResult(error)
         guard error == nil else { return }
         let preferencesError = remember ? store.updateRecordPreferences { $0.lastRecordKind = savedKind.rawValue } : nil
         files.clear()

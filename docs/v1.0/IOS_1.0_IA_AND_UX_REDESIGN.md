@@ -350,3 +350,22 @@ date: 2026-12-20
   - 速记页深色模式下未选中分类网格对比度偏弱，且分类底排与二级胶囊条之间缺柔和渐隐；
   - 统计页 `收支统计` 2 列 × 5 项次指标末尾留白不对称，且深色态 `支出/收入` 分段选中胶囊缺主题色阶强调；
   - Haptics 触觉反馈、Dynamic Type AX 大字号与 VoiceOver 隐私遮罩走查（P3）。
+
+### 10.7 iOS 1.0 体验精修 P2（速记深色对比度/渐隐/触觉反馈 + 首页空预算口径 + 统计双细节 + Dynamic Type AX 走查，2026-12-22）
+- **协同方式与独立验收**：由本机 Codex `GPT-6.3-Astra (high)` 在隔离 Git worktree（`codex_b6ab2fd5ad1b9471`）内完成 5 个 Swift 视图修改（`+107/-20`），经主代理逐行审查 diff 无越界后无冲突合入主工作区，并完成全量门禁与 8 屏实拍验收（Schema v45 不变）。
+- **改动清单（7 文件白名单）**：
+  - 分类图标与色彩：[CategoryManagerSheet.swift](../../ios-app/ApolloCostiOS/Views/CategoryManagerSheet.swift)（`LedgerCategoryGlyph` 补 `.renderingMode(.template)`，新增 `ledgerCategoryTint(_:dark:)` 在深色态向白提亮 35%）；
+  - 速记工作台：[QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift)（深色分类图标提亮与底块透明度 `0.22`、分类滚动区底部 20pt 渐隐与 16pt 留白、键盘/分类/切换/保存 `.light` + `selection` + `.success/.warning` 三级 Haptics 触感反馈）；
+  - 账本首页：[LedgerHomeView.swift](../../ios-app/ApolloCostiOS/Views/LedgerHomeView.swift)（未设置月预算时底行右栏回退显示 `结余`，补充浮动 `+ 记一笔` 与月份切换触感反馈）；
+  - 统计页：[StatsCardSections.swift](../../ios-app/ApolloCostiOS/Views/StatsCardSections.swift)（补齐 `日均收入` 构成对称 2×3 次指标网格并修正 `openMetric` 映射）、[StatsSupportingViews.swift](../../ios-app/ApolloCostiOS/Views/StatsSupportingViews.swift)（`StatisticsChoicePicker` 升级为主题自适应胶囊分段控件，`180ms easeOut` 与选择触感，AX 大字号保留原生 `.menu`）；
+  - 文档：[DESIGN.md](./DESIGN.md)（补充模板图标、触觉分级与分段胶囊契约）、本节。
+- **8 项本地门禁实测全部通过**：
+  1. `swift test --package-path prototype --disable-sandbox --manifest-cache local`：**178/178** 通过（XCTest `13/13` + Swift Testing `165/165`，22 Suites，0 失败）
+  2. `zsh prototype/scripts/run-core-regression.sh`：**5/5** 通过（`ALL 5 CORE REGRESSION SUITES PASSED`）
+  3. `zsh prototype/scripts/verify-preference-migration.sh`：**32/32** 通过
+  4. `zsh prototype/scripts/verify-complete-local-backup.sh`：**57/57** 通过
+  5. `zsh ios-app/Verification/run-local-store-smoke.sh`：**7/7** 通过
+  6. `zsh prototype/scripts/build.sh`：exit 0，产出并签名 `prototype/.build/ApolloCost.app`
+  7. iOS 17 模拟器 `swiftc -typecheck`：`IOS_TYPECHECK_PASS`（exit 0）
+  8. `git diff --check`：exit 0；`xcodebuild` `** BUILD SUCCEEDED **`。
+- **实拍验收与新增 P3 细项**：已完成 `iPhone 18 Pro` 8 张验收截图（浅/深色首页、速记、统计 + AX 大字号首页/统计）；统计 AX 单列降级无裁切；新增记录 **2 项首页 AX 细项**待 P3 专项收口：① 账本胶囊 `maxWidth: 132` 在 `accessibility-extra-large` 下省略为 `...`；② 首页摘要卡底行 `收入 / 余预算` 尾数折行。其余 P3 项：4 套配色全量巡检、VoiceOver 隐私遮罩朗读与真机相机 OCR / `apollocost://` 外链实测。

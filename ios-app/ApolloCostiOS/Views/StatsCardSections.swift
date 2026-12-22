@@ -67,6 +67,7 @@ extension StatsView {
         ]
         let secondaryMetrics: [(String, Int64?, Color)] = [
             (cycle.averageUnit + "支出", data.average(.expense), theme.text),
+            (cycle.averageUnit + "收入", data.average(.income), theme.text),
             ("退款", totals?.refund, theme.text),
             ("退款收入", totals?.refundIncome, theme.text),
             ("优惠", totals?.discount, theme.text),
@@ -336,7 +337,8 @@ extension StatsView {
             "待报销": ("pending", .record), "待报销（全部日期）": ("pending", .record),
             "已报销": ("reimbursed", .record), "报销入账": ("reimbursementIncome", .record)
         ]
-        let metric = title == cycle.averageUnit + "支出" ? mapping["支出"] : mapping[title]
+        let metricTitle = title.hasPrefix(cycle.averageUnit) ? String(title.dropFirst(cycle.averageUnit.count)) : title
+        let metric = mapping[metricTitle]
         let allPending = title == "待报销（全部日期）"
         let interval = allPending ? allDates : data.period
         let snapshot = allPending ? LedgerStatisticsEngine.snapshot(document: store.searchDocument, scope: data.scope,
