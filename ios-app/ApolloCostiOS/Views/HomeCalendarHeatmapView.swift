@@ -9,7 +9,7 @@ struct HomeCalendarHeatmapView: View {
     let currencyCode: String
     let formatMoney: (Int64) -> String
 
-    @State private var isExpanded = true
+    @State private var isExpanded = false
 
     private var store: LedgerStore { controller.store }
     private var calendar: Calendar { Calendar.current }
@@ -33,13 +33,36 @@ struct HomeCalendarHeatmapView: View {
         let summaryMap = Dictionary(uniqueKeysWithValues: summaries.map { (calendar.startOfDay(for: $0.start), $0) })
         let cells = monthCells(interval: interval, summaryMap: summaryMap)
         let weekdays = weekdayHeaders()
+        let activeDays = summaries.filter { $0.expense > 0 || $0.income > 0 }.count
 
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Label("消费日历", systemImage: "calendar")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(theme.muted)
-                Spacer()
+                Button {
+                    withAnimation(.easeOut(duration: 0.22)) { isExpanded.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Label("消费日历", systemImage: "calendar")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(theme.muted)
+                        Spacer(minLength: 4)
+                        if !isExpanded && selectedDay == nil && activeDays > 0 {
+                            Text("\(activeDays) 天有记录")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(theme.muted)
+                        }
+                        if selectedDay == nil {
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.muted)
+                                .frame(width: 28, height: 32)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isExpanded ? "收起日历" : "展开日历")
+
                 if selectedDay != nil {
                     Button {
                         selectedDay = nil
@@ -53,18 +76,19 @@ struct HomeCalendarHeatmapView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("清除日期筛选，显示整月流水")
+
+                    Button {
+                        withAnimation(.easeOut(duration: 0.22)) { isExpanded.toggle() }
+                    } label: {
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.muted)
+                            .frame(width: 28, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isExpanded ? "收起日历" : "展开日历")
                 }
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
-                } label: {
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(theme.muted)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isExpanded ? "收起日历" : "展开日历")
             }
 
             if isExpanded {

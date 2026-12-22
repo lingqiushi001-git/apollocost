@@ -328,3 +328,25 @@ date: 2026-12-20
   8. iOS 17 模拟器 `swiftc -typecheck`：`IOS_TYPECHECK_PASS`（exit 0）
   9. `git diff --check`：exit 0；`xcodebuild` 模拟器 Debug 构建 `** BUILD SUCCEEDED **` 并已在 `iPhone 18 Pro` 重新启动预览（首页实屏确认 `CNY` 胶囊已移除）。
 - **真机待验边界**：模拟器无物理相机，点击「拍照识别」已做安全降级提示；相机权限弹窗、拍摄方向归一化与 HEIC 实拍 OCR 识别待真机复验。
+
+### 10.6 iOS 1.0 体验精修 P1（项目级 DESIGN.md + 全站底栏承托 + 首屏呼吸感与常驻速记，2026-12-22）
+- **改动背景**：基于 `iPhone 18 Pro`（iOS 27.2）`argent` + `simctl` 采集的 5 大核心页 × 浅/深色 10 屏体检结果，先建立项目级 [DESIGN.md](./DESIGN.md)，再集中修复首屏折行、底栏穿帮、日历占屏、`+ 记一笔` 易滚走及原型文案/截断 5 项硬伤。
+- **改动清单（7 文件白名单，Schema v45 不变）**：
+  - 文档总控：[DESIGN.md](./DESIGN.md)（新建，沉淀赛道 B / 清瓷液态玻璃审美铁律、4 配色 × 浅/深 Token 契约、组件边界与 4 维源码契约核查表）；本节；
+  - 全局导航：[ApolloCostiOSApp.swift](../../ios-app/ApolloCostiOS/App/ApolloCostiOSApp.swift)（在 `dock` 外层叠加延伸至底部安全区的 `LinearGradient` 渐隐承托层，消除 4 个主 Tab 底部透出半行文字穿帮）；
+  - 账本首页与日历：[LedgerHomeView.swift](../../ios-app/ApolloCostiOS/Views/LedgerHomeView.swift)（收敛顶栏账本胶囊/月份箭头/双圆按钮尺寸保持单行不折行；将 `+ 记一笔` 提至右下角常驻悬浮胶囊并补齐列表底部 `.contentMargins` 留白）、[HomeCalendarHeatmapView.swift](../../ios-app/ApolloCostiOS/Views/HomeCalendarHeatmapView.swift)（默认折叠并在收起态显示 `N 天有记录`，释放首屏直见当天流水）；
+  - 文案去原型化：[SettingsView.swift](../../ios-app/ApolloCostiOS/Views/SettingsView.swift)（工作台副标题改为 `本机离线存储`；`Free / Pro 权益说明` 去冗词消除 `...` 截断）、[AppLedgerController.swift](../../ios-app/ApolloCostiOS/State/AppLedgerController.swift)（合成账本名称统一为 `日常账本`）。
+- **本地门禁与 10 屏前后实拍验证**：
+  1. `swift test --package-path prototype --disable-sandbox --manifest-cache local`：**178/178** 通过（XCTest `13/13` + Swift Testing `165/165`，22 Suites，0 失败）
+  2. `zsh prototype/scripts/run-core-regression.sh`：**5/5** 通过（`ALL 5 CORE REGRESSION SUITES PASSED`）
+  3. `zsh prototype/scripts/verify-preference-migration.sh`：**32/32** 通过
+  4. `zsh prototype/scripts/verify-complete-local-backup.sh`：**57/57** 通过
+  5. `zsh ios-app/Verification/run-local-store-smoke.sh`：**7/7** 通过
+  6. `zsh prototype/scripts/build.sh`：exit 0，产出并签名 `prototype/.build/ApolloCost.app`
+  7. iOS 17 模拟器 `swiftc -typecheck`：`IOS_TYPECHECK_PASS`（exit 0）
+  8. `git diff --check`：exit 0；`xcodebuild`（临时传 `SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG` 验证健康合成数据）`** BUILD SUCCEEDED **`，已通过 10 张浅/深色实屏截图逐张目视确认。
+- **P2 待推进打磨项（已由 10 屏实拍定位）**：
+  - 首页空预算态底行右栏仍显示 `余预算 ¥0.00`（应回退 `结余 ¥0.00`）；
+  - 速记页深色模式下未选中分类网格对比度偏弱，且分类底排与二级胶囊条之间缺柔和渐隐；
+  - 统计页 `收支统计` 2 列 × 5 项次指标末尾留白不对称，且深色态 `支出/收入` 分段选中胶囊缺主题色阶强调；
+  - Haptics 触觉反馈、Dynamic Type AX 大字号与 VoiceOver 隐私遮罩走查（P3）。

@@ -121,9 +121,28 @@ struct LedgerHomeView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .contentMargins(.bottom, dockConfig.showsRecordButtonInDock ? 12 : 68, for: .scrollContent)
             .background(theme.background)
         }
         .background(theme.background).foregroundStyle(theme.text)
+        .overlay(alignment: .bottomTrailing) {
+            if !dockConfig.showsRecordButtonInDock {
+                Button(action: onRecord) {
+                    Label("记一笔", systemImage: "plus")
+                        .font(.subheadline.bold())
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 46)
+                        .foregroundStyle(theme.accentForeground)
+                        .background(theme.accent, in: Capsule())
+                        .shadow(color: .black.opacity(theme.dark ? 0.28 : 0.14), radius: 10, y: 4)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("ledger.add")
+                .padding(.trailing, 16)
+                .padding(.bottom, 10)
+            }
+        }
         .modifier(BatchEditSupport(selection: $batchSelection, selectable: selectable))
         .onChange(of: controller.month) { _, _ in selectedDay = nil }
         .onChange(of: store.activeBookID) { _, _ in selectedDay = nil }
@@ -304,6 +323,7 @@ struct LedgerHomeView: View {
                 Image(systemName: "chevron.down").font(.caption2)
             }
             .padding(.horizontal, 9).frame(minHeight: 32)
+            .frame(maxWidth: 132, alignment: .leading)
             .background(theme.card, in: Capsule())
             .overlay { Capsule().strokeBorder(theme.hairline, lineWidth: 0.7) }
             .frame(minHeight: 44)
@@ -312,19 +332,19 @@ struct LedgerHomeView: View {
 
     private var monthNavigation: some View {
         HStack(spacing: 0) {
-            Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left").frame(width: 30, height: 44) }
+            Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left").frame(width: 28, height: 44) }
                 .accessibilityLabel("上个月")
             Button { controller.month = Date() } label: {
                 Text(period.start, format: .dateTime.year().month())
                     .font(.subheadline.bold()).monospacedDigit().fixedSize().frame(minHeight: 44)
             }.accessibilityHint("回到本月")
-            Button { shiftMonth(1) } label: { Image(systemName: "chevron.right").frame(width: 30, height: 44) }
+            Button { shiftMonth(1) } label: { Image(systemName: "chevron.right").frame(width: 28, height: 44) }
                 .accessibilityLabel("下个月")
         }
     }
 
     private var headerActions: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             Button { sheet = .search } label: { headerIcon("magnifyingglass") }
                 .accessibilityLabel("搜索账单")
             Button { sheet = .share } label: { headerIcon("square.and.arrow.up") }
@@ -336,7 +356,7 @@ struct LedgerHomeView: View {
         Image(systemName: name).font(.subheadline.weight(.semibold))
             .frame(width: 32, height: 32).background(theme.card, in: Circle())
             .overlay { Circle().strokeBorder(theme.hairline, lineWidth: 0.7) }
-            .frame(width: 42, height: 44)
+            .frame(width: 36, height: 44)
     }
 
     private var summary: some View {
@@ -437,22 +457,13 @@ struct LedgerHomeView: View {
     }
 
     private var actions: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 7) {
-                if !dockConfig.showsRecordButtonInDock {
-                    Button(action: onRecord) {
-                        Label("记一笔", systemImage: "plus").font(.subheadline.bold())
-                            .padding(.horizontal, 12).frame(minHeight: 44)
-                            .foregroundStyle(theme.accentForeground).background(theme.accent, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .accessibilityIdentifier("ledger.add")
-                }
-                Button { sheet = .ocr } label: {
-                    Label("截图 OCR", systemImage: "text.viewfinder")
-                }.modifier(LedgerChip())
-            }.buttonStyle(.plain)
-        }.scrollIndicators(.hidden)
+        HStack(spacing: 8) {
+            Button { sheet = .ocr } label: {
+                Label("截图 OCR", systemImage: "text.viewfinder")
+            }.modifier(LedgerChip())
+            Spacer(minLength: 0)
+        }
+        .buttonStyle(.plain)
     }
 
     private func shiftMonth(_ step: Int) {

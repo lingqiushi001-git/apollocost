@@ -180,7 +180,7 @@ struct SettingsView: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.orange)
                     } else {
-                        Text(ledgerLocalized(locale, "本地存储 · Schema v45", "Local storage · Schema v45"))
+                        Text(ledgerLocalized(locale, "本机离线存储", "On-device offline storage"))
                             .font(.caption)
                             .foregroundStyle(theme.muted)
                     }
@@ -200,7 +200,7 @@ struct SettingsView: View {
                     Image(systemName: "seal")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(theme.accentText)
-                    Text(ledgerLocalized(locale, "Free / Pro 权益说明（规划预览）", "Free / Pro overview (planned)"))
+                    Text(ledgerLocalized(locale, "Free / Pro 权益说明", "Free / Pro overview"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(theme.text)
                         .lineLimit(1)

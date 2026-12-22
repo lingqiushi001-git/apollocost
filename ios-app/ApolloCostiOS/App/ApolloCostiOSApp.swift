@@ -297,7 +297,22 @@ private struct LedgerRootView: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
-        .padding(.vertical, 6)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .background(
+            LinearGradient(
+                stops: [
+                    .init(color: theme.background.opacity(0), location: 0.0),
+                    .init(color: theme.background.opacity(0.88), location: 0.38),
+                    .init(color: theme.background, location: 0.72),
+                    .init(color: theme.background, location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+        )
     }
 
     private var assistantFloatingButton: some View {

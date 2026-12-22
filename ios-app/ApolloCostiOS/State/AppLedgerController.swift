@@ -236,7 +236,7 @@ final class AppLedgerController: ObservableObject {
 /// All names, amounts and exchange rates here are synthetic. No source file is imported.
 enum SyntheticLedger {
     static func make(populated: Bool, now: Date = Date(), calendar: Calendar = .current) throws -> LedgerDocument {
-        let book = LedgerBook(name: populated ? "日常演示账本" : "日常账本", colorHex: "#158073",
+        let book = LedgerBook(name: "日常账本", colorHex: "#158073",
                               monthlyBudgetMinor: populated ? 450_000 : nil)
         guard let categories = ReferenceBookPresets.categories(index: 0, bookID: book.id) else {
             throw NSError(domain: "ApolloCost.Demo", code: 1, userInfo: [NSLocalizedDescriptionKey: "无法读取随应用提供的标准分类。"])
