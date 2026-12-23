@@ -16,7 +16,7 @@ struct LedgerHomeView: View {
     @State private var swipeDeletion: SwipeDeletionConfirmation?
 
     private enum HomeSheet: String, Identifiable {
-        case books, search, ocr, budget, installments, recurring, share
+        case books, search, ocr, budget, installments, recurring
         var id: Self { self }
     }
 
@@ -70,7 +70,6 @@ struct LedgerHomeView: View {
                         if showsPending {
                             ReimbursementPendingMetric().ledgerCard()
                         }
-                        actions
                     }
                     .padding(.vertical, 4)
                 }
@@ -158,7 +157,6 @@ struct LedgerHomeView: View {
             case .installments: InstallmentsView()
             case .recurring: RecurringView()
             case .budget: BudgetCenterView(date: controller.month)
-            case .share: LedgerShareHubView(initialPeriodDate: controller.month)
             }
         }
         .sheet(item: $detail) { TransactionDestination(row: $0) }
@@ -327,7 +325,7 @@ struct LedgerHomeView: View {
                 Image(systemName: "chevron.down").font(.caption2)
             }
             .padding(.horizontal, 9).frame(minHeight: 32)
-            .frame(maxWidth: 132, alignment: .leading)
+            .frame(maxWidth: dynamicType.isAccessibilitySize ? nil : 132, alignment: .leading)
             .background(theme.card, in: Capsule())
             .overlay { Capsule().strokeBorder(theme.hairline, lineWidth: 0.7) }
             .frame(minHeight: 44)
@@ -351,8 +349,10 @@ struct LedgerHomeView: View {
         HStack(spacing: 4) {
             Button { sheet = .search } label: { headerIcon("magnifyingglass") }
                 .accessibilityLabel("搜索账单")
-            Button { sheet = .share } label: { headerIcon("square.and.arrow.up") }
-                .accessibilityLabel("分享或导出账本")
+                .accessibilityIdentifier("ledger.search")
+            Button { sheet = .ocr } label: { headerIcon("text.viewfinder") }
+                .accessibilityLabel("截图 OCR")
+                .accessibilityIdentifier("ledger.ocr")
         }
     }
 
@@ -390,17 +390,7 @@ struct LedgerHomeView: View {
         }
 
         return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(heroTitle).font(.subheadline.weight(.semibold)).foregroundStyle(theme.muted)
-                Spacer()
-                if budgetEnabled, balance.budget != nil {
-                    Button { sheet = .budget } label: {
-                        Text(ratio.map { "已用 " + $0.formatted(.percent.precision(.fractionLength(2))) } ?? "月预算")
-                            .font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 6)
-                            .foregroundStyle(theme.accentText).background(theme.soft, in: Capsule())
-                    }.buttonStyle(.plain)
-                }
-            }
+            summaryHeader(heroTitle: heroTitle, budgetEnabled: budgetEnabled, balance: balance, ratio: ratio)
             Text(display(heroMinor)).ledgerHero(38).minimumScaleFactor(0.6).lineLimit(1)
                 .foregroundStyle(heroColor)
                 .monospacedDigit()
@@ -430,19 +420,88 @@ struct LedgerHomeView: View {
                 }
             }
 
-            HStack {
-                secondaryMetricView(metric: metric, totals: totals)
-                Spacer()
-                if budgetEnabled, balance.budget != nil, let remaining = balance.remaining {
-                    Text(remaining < 0 ? "超支 " : "余预算 ") + Text(display(remaining).replacingOccurrences(of: "-", with: "")).bold()
-                } else if metric != .balance {
-                    Text("结余 ") + Text(display(netBalance)).bold()
-                }
-            }
-            .font(.caption)
-            .monospacedDigit()
+            summaryFooter(metric: metric, totals: totals, netBalance: netBalance, budgetEnabled: budgetEnabled, balance: balance)
         }
         .ledgerCard()
+    }
+
+    @ViewBuilder
+    private func summaryHeader(
+        heroTitle: String,
+        budgetEnabled: Bool,
+        balance: LedgerBudgetBalance,
+        ratio: Decimal?
+    ) -> some View {
+        let titleView = Text(heroTitle)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(theme.muted)
+
+        let badgeView: AnyView? = {
+            guard budgetEnabled, balance.budget != nil else { return nil }
+            return AnyView(
+                Button { sheet = .budget } label: {
+                    Text(ratio.map { "已用 " + $0.formatted(.percent.precision(.fractionLength(2))) } ?? "月预算")
+                        .font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 6)
+                        .foregroundStyle(theme.accentText).background(theme.soft, in: Capsule())
+                }.buttonStyle(.plain)
+            )
+        }()
+
+        if dynamicType.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                titleView
+                if let badgeView { badgeView }
+            }
+        } else {
+            HStack {
+                titleView
+                Spacer()
+                if let badgeView { badgeView }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func summaryFooter(
+        metric: LedgerHomeSummaryMetric,
+        totals: (income: Int64, expense: Int64, netBalance: Int64),
+        netBalance: Int64,
+        budgetEnabled: Bool,
+        balance: LedgerBudgetBalance
+    ) -> some View {
+        let trailingText: Text? = {
+            if budgetEnabled, balance.budget != nil, let remaining = balance.remaining {
+                return Text(remaining < 0 ? "超支 " : "余预算 ") + Text(display(remaining).replacingOccurrences(of: "-", with: "")).bold()
+            } else if metric != .balance {
+                return Text("结余 ") + Text(display(netBalance)).bold()
+            }
+            return nil
+        }()
+
+        Group {
+            if dynamicType.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    secondaryMetricView(metric: metric, totals: totals)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if let trailingText {
+                        trailingText
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                }
+            } else {
+                HStack {
+                    secondaryMetricView(metric: metric, totals: totals)
+                    Spacer()
+                    if let trailingText {
+                        trailingText
+                    }
+                }
+            }
+        }
+        .font(.caption)
+        .monospacedDigit()
     }
 
     @ViewBuilder
@@ -453,21 +512,22 @@ struct LedgerHomeView: View {
         case .income:
             Text("支出 ") + Text(display(totals.expense)).foregroundColor(theme.expense).bold()
         case .balance:
-            HStack(spacing: 10) {
-                Text("收入 ") + Text(display(totals.income)).foregroundColor(theme.income).bold()
-                Text("支出 ") + Text(display(totals.expense)).foregroundColor(theme.expense).bold()
+            if dynamicType.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    (Text("收入 ") + Text(display(totals.income)).foregroundColor(theme.income).bold())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    (Text("支出 ") + Text(display(totals.expense)).foregroundColor(theme.expense).bold())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    Text("收入 ") + Text(display(totals.income)).foregroundColor(theme.income).bold()
+                    Text("支出 ") + Text(display(totals.expense)).foregroundColor(theme.expense).bold()
+                }
             }
         }
-    }
-
-    private var actions: some View {
-        HStack(spacing: 8) {
-            Button { sheet = .ocr } label: {
-                Label("截图 OCR", systemImage: "text.viewfinder")
-            }.modifier(LedgerChip())
-            Spacer(minLength: 0)
-        }
-        .buttonStyle(.plain)
     }
 
     private func shiftMonth(_ step: Int) {
@@ -479,15 +539,6 @@ struct LedgerHomeView: View {
         guard let rate = LedgerCurrency.reciprocalRate(controller.rate(currency)),
               let foreign = LedgerCurrency.convertSigned(minor, rate: rate) else { return "—" }
         return LedgerCurrency.display(foreign, code: currency)
-    }
-}
-
-private struct LedgerChip: ViewModifier {
-    @Environment(\.ledgerTheme) private var theme
-    func body(content: Content) -> some View {
-        content.font(.caption.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 42)
-            .foregroundStyle(theme.text).background(theme.card, in: Capsule())
-            .overlay { Capsule().strokeBorder(theme.hairline, lineWidth: 0.7) }
     }
 }
 

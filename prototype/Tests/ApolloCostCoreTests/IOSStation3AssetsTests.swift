@@ -237,4 +237,126 @@ struct IOSStation3AssetsTests {
         #expect(restored?.isArchived == false)
         #expect(restored?.includesInAssets == false)
     }
+
+    @Test func assetGroupingProjectionAutoFallbackAndDualViewSections() throws {
+        defer { cleanup() }
+
+        // 1. 无自定义分组自动回退按账户类型；有自定义分组默认自定义分组；显式偏好优先
+        #expect(LedgerIOSAssetGroupingProjection.resolvedMode(preferred: nil, hasCustomGroups: false) == .accountType)
+        #expect(LedgerIOSAssetGroupingProjection.resolvedMode(preferred: nil, hasCustomGroups: true) == .customGroups)
+        #expect(LedgerIOSAssetGroupingProjection.resolvedMode(preferred: .customGroups, hasCustomGroups: false) == .customGroups)
+        #expect(LedgerIOSAssetGroupingProjection.resolvedMode(preferred: .accountType, hasCustomGroups: true) == .accountType)
+
+        let book = LedgerBook(name: "P3 资产分组投影测试")
+        let dailyGroup = LedgerAssetGroup(name: "日常消费", sortOrder: 0)
+        let fxGroup = LedgerAssetGroup(name: "外币储备", sortOrder: 1)
+        let emptyGroup = LedgerAssetGroup(name: "旅行基金", sortOrder: 2)
+        let deletedGroupID = UUID()
+
+        var cash = LedgerAccount(name: "现金", openingBalanceMinor: 10_000, bookID: book.id, kind: .cash, sortOrder: 0)
+        cash.assetGroupID = dailyGroup.id
+
+        var card = LedgerAccount(name: "招行信用卡", openingBalanceMinor: -5_000, bookID: book.id, kind: .credit, sortOrder: 1)
+        card.assetGroupID = dailyGroup.id
+        card.includesInAssets = false
+
+        var bank = LedgerAccount(name: "工资卡", openingBalanceMinor: 50_000, bookID: book.id, kind: .bank, sortOrder: 2)
+        bank.assetGroupID = nil
+
+        var orphan = LedgerAccount(name: "历史账户", openingBalanceMinor: 8_000, bookID: book.id, kind: .wallet, sortOrder: 3)
+        orphan.assetGroupID = deletedGroupID
+
+        var usd = LedgerAccount(name: "美元账户", openingBalanceMinor: 2_000, bookID: book.id, kind: .cash, currencyCode: "USD", sortOrder: 4)
+        usd.assetValuationRate = "7.20"
+        usd.openingCurrencyCode = "USD"
+        usd.assetGroupID = fxGroup.id
+
+        let accounts = [cash, card, bank, orphan, usd]
+        let customGroups = [dailyGroup, fxGroup, emptyGroup]
+
+        // 2. 按账户类型：忽略自定义分组 assetGroupID，按 orderedKeys 排序，自动隐藏空系统分组
+        let typeSections = LedgerIOSAssetGroupingProjection.sections(
+            mode: .accountType,
+            accounts: accounts,
+            customGroups: customGroups,
+            orderedKeys: ["信用账户", "资金账户"]
+        )
+        #expect(typeSections.map(\.id) == ["信用账户", "资金账户"])
+        #expect(typeSections[0].accounts.map(\.name) == ["招行信用卡"])
+        #expect(typeSections[1].accounts.map(\.name) == ["现金", "工资卡", "历史账户", "美元账户"])
+
+        // 3. 自定义分组「全部」态：按 orderedKeys 排序，跳过空自定义分组，未归入及已删分组 ID 收归底部「未分组账户」
+        let customAll = LedgerIOSAssetGroupingProjection.sections(
+            mode: .customGroups,
+            accounts: accounts,
+            customGroups: customGroups,
+            orderedKeys: [fxGroup.id.uuidString, dailyGroup.id.uuidString]
+        )
+        #expect(customAll.map(\.title) == ["外币储备", "日常消费", LedgerIOSAssetGroupingProjection.ungroupedSectionTitle])
+        #expect(customAll[0].isCustomGroup == true && customAll[0].isUngrouped == false)
+        #expect(customAll[0].accounts.map(\.name) == ["美元账户"])
+        #expect(customAll[1].accounts.map(\.name) == ["现金", "招行信用卡"])
+        #expect(customAll[2].id == LedgerIOSAssetGroupingProjection.ungroupedSectionID)
+        #expect(customAll[2].isUngrouped == true)
+        #expect(customAll[2].accounts.map(\.name) == ["工资卡", "历史账户"])
+
+        // 全部分配完时不出现「未分组账户」
+        var assignedBank = bank
+        assignedBank.assetGroupID = dailyGroup.id
+        var assignedOrphan = orphan
+        assignedOrphan.assetGroupID = fxGroup.id
+        let fullyAssigned = LedgerIOSAssetGroupingProjection.sections(
+            mode: .customGroups,
+            accounts: [cash, card, assignedBank, assignedOrphan, usd],
+            customGroups: customGroups,
+            orderedKeys: [dailyGroup.id.uuidString, fxGroup.id.uuidString]
+        )
+        #expect(fullyAssigned.map(\.title) == ["日常消费", "外币储备"])
+        #expect(fullyAssigned.contains(where: \.isUngrouped) == false)
+
+        // 4. 单分组筛选态与小计校验（尊重 includesInAssets == false）
+        let store = try LedgerStartup.openLocalStore(at: ledgerURL) {
+            var doc = LedgerDocument(books: [book], accounts: accounts, categories: [], tags: [], entries: [])
+            doc.assetGroups = customGroups
+            return doc
+        }
+        let filteredDaily = LedgerIOSAssetGroupingProjection.sections(
+            mode: .customGroups,
+            accounts: accounts,
+            customGroups: customGroups,
+            orderedKeys: [],
+            selectedCustomGroupID: dailyGroup.id
+        )
+        #expect(filteredDaily.count == 1)
+        #expect(filteredDaily[0].title == "日常消费")
+        #expect(filteredDaily[0].accounts.map(\.name) == ["现金", "招行信用卡"])
+        let dailySubtotal = store.assetGroupBaseTotalMinor(
+            for: filteredDaily[0].accounts,
+            options: LedgerAssetOwnerOptions(isMultiBookEnabled: false, ownerSelectionEnabled: false),
+            asOf: nil
+        )
+        #expect(dailySubtotal == 10_000)
+
+        // 空自定义分组筛选态返回单空分区
+        let filteredEmpty = LedgerIOSAssetGroupingProjection.sections(
+            mode: .customGroups,
+            accounts: accounts,
+            customGroups: customGroups,
+            orderedKeys: [],
+            selectedCustomGroupID: emptyGroup.id
+        )
+        #expect(filteredEmpty.count == 1)
+        #expect(filteredEmpty[0].title == "旅行基金")
+        #expect(filteredEmpty[0].accounts.isEmpty)
+
+        // 无效/已删分组 ID 自动回落「全部」
+        let fallbackAll = LedgerIOSAssetGroupingProjection.sections(
+            mode: .customGroups,
+            accounts: accounts,
+            customGroups: customGroups,
+            orderedKeys: [fxGroup.id.uuidString, dailyGroup.id.uuidString],
+            selectedCustomGroupID: deletedGroupID
+        )
+        #expect(fallbackAll == customAll)
+    }
 }

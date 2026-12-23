@@ -402,8 +402,37 @@ date: 2026-12-20
 | **iOS** | `ios-app/ApolloCostiOS/Views/PersonalizationSettingsView.swift` | `AssetSettingsView` 借贷展示开关文案对齐（保留既有偏好字段兼容与备份回环） |
 | **Core（按需）** | `prototype/Sources/LedgerIOSPreferences.swift` | 如需持久化资产页视图偏好或补充只读分组投影辅助，按最小增量添加；不改 Schema v45 |
 | **Tests（按需）** | `prototype/Tests/ApolloCostCoreTests/IOSStation3AssetsTests.swift` | 如新增 Core 投影或偏好字段，补齐对应单测与 v3 备份回环断言 |
-| **Docs** | `docs/v1.0/DESIGN.md`、`docs/v1.0/IOS_1.0_IA_AND_UX_REDESIGN.md`、`docs/v1.0/README.md` | 同步 P3 契约与 8/8 门禁 + 实屏验收记录 |
+| **Docs** | `docs/v1.0/DESIGN.md`、`docs/v1.0/IOS_1.0_IA_AND_UX_REDESIGN.md`、`docs/v1.0/README.md` | 同步 P3 契约与 7/7 纯 iOS/Core 门禁 + 实屏验收记录 |
 
 ### 11.4 新对话验收门禁
-1. **8 项本地门禁全绿**：`swift test`、`run-core-regression.sh`、`verify-preference-migration.sh`、`verify-complete-local-backup.sh`、`run-local-store-smoke.sh`、`build.sh`、iOS 17 `swiftc -typecheck`、`git diff --check`。
+> [!IMPORTANT]
+> **平台红线**：未经用户主动指令开启 Mac 端前，禁止修改、编译或打包任何 iOS 移动端以外的版本（不再运行 `prototype/scripts/build.sh`）。
+
+1. **7 项纯 iOS/Core 本地门禁全绿**：`swift test`、`run-core-regression.sh`、`verify-preference-migration.sh`、`verify-complete-local-backup.sh`、`run-local-store-smoke.sh`、iOS 17 `swiftc -typecheck`、`git diff --check`。
 2. **`iPhone 18 Pro` 实屏前后对比验收**：首页（无孤立 OCR 行、单行顶栏、AX 无省略/折行）、资产页（无默认借贷双卡、浅灰外置分组头 + `0.5pt` 缩进细线、自定义分组视图 / 按账户类型视图切换、单分组筛选）及 4 套配色抽检。
+
+### 11.5 iOS 1.0 体验精修 P3 代码落地、7/7 纯 iOS/Core 门禁与实屏验收实测（2026-12-23）
+- **协同与回退依据**：按 `model-advisor` 三段分流规则，先探测 Codex 额度达标（5h 剩余 96%、7d 剩余 54%）并派发隔离 worktree（`codex_b28137dc33241474`）；实际执行 40 秒后触发账号额度限流（`You've hit your usage limit`，`touchedFiles: []`），已立即 `discard` 清理空 worktree；随后探测第二优先级 `grok` CLI 结果为未安装（`grok not found`），按规自动回退 **Antigravity 内置 Gemini** 直接完成实施与全量验收。
+- **改动清单（5 源码/测试文件 + 3 文档，Schema v45 不变，零禁止路径改动）**：
+  - Core 层：[LedgerIOSPreferences.swift](../../prototype/Sources/LedgerIOSPreferences.swift)（新增只读 `LedgerIOSAssetGroupingMode`、`LedgerIOSAssetGroupSection` 与 `LedgerIOSAssetGroupingProjection`：无自定义分组自动回退按账户类型、自定义分组顺序优先与 `未分组账户` 收归、单分组筛选及隐藏 0 账户系统空分组）；
+  - 账本首页：[LedgerHomeView.swift](../../ios-app/ApolloCostiOS/Views/LedgerHomeView.swift)（移除中间孤立 `actions` OCR 行与 `LedgerChip`；顶栏右上角改为「搜索 + 截图 OCR」双圆钮并移除 `HomeSheet.share`；修复 2 处 AX 大字号细节：`bookButton` 取消 `maxWidth: 132` 限制、`summary` 标题行与底行自动纵排且附加 `.lineLimit(1).minimumScaleFactor(0.75)`；完整保留「记一笔」底栏/悬浮自定义双形态）；
+  - 资产页：[AssetsView.swift](../../ios-app/ApolloCostiOS/Views/AssetsView.swift)（彻底移除默认借贷双白卡与 `Route.lent`，筛选口径解耦至 `showBorrowedInAssets` / `showLentInAssets`；净资产卡下新增 `自定义分组 / 按账户类型` 双视图分段胶囊、空自定义分组「去新建」引导与横向分组筛选胶囊条；分组 UI 极浅化为外置浅灰头〔名称+数量+轻箭头 / 小计〕+ 纯白账户容器卡〔`32×32` 类型图标 + `0.5pt` 左缩进细线〕并隐藏空系统分组；`总资产 / 总负债` 在 AX 档自动纵排）；
+  - 设置页：[PersonalizationSettingsView.swift](../../ios-app/ApolloCostiOS/Views/PersonalizationSettingsView.swift)（`AssetSettingsView` 移除旧「显示借款入口」开关，直接展示「账户列表显示借入账户 / 账户列表显示借出账户」，保留 Core `showsBorrowShortcuts` 历史兼容）；
+  - 测试：[IOSStation3AssetsTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation3AssetsTests.swift)（新增 `assetGroupingProjectionAutoFallbackAndDualViewSections`，覆盖自动回退、`.accountType` 忽略自定义分组并隐藏空分组、`.customGroups` 全部与单分组筛选、`未分组账户` 收归及 `assetGroupBaseTotalMinor` 小计断言）；
+  - 文档：[DESIGN.md](./DESIGN.md)、本节、[README.md](./README.md)。
+- **7 项纯 iOS/Core 本地门禁实测全部通过（7/7）**：
+  1. `CLANG_MODULE_CACHE_PATH=/tmp/apollocost-clang-cache swift test --package-path prototype --disable-sandbox --manifest-cache local`：**179/179** 通过（XCTest `13/13` + Swift Testing `166/166`，22 Suites，0 失败）
+  2. `zsh prototype/scripts/run-core-regression.sh`：**5/5** 通过（`ALL 5 CORE REGRESSION SUITES PASSED`）
+  3. `zsh prototype/scripts/verify-preference-migration.sh`：**32/32** 通过
+  4. `zsh prototype/scripts/verify-complete-local-backup.sh`：**57/57** 通过
+  5. `zsh ios-app/Verification/run-local-store-smoke.sh`：**7/7** 通过
+  6. iOS 17 模拟器全源码 `swiftc -typecheck`：`IOS_TYPECHECK_PASS`（exit 0，0 错误）
+  7. `git diff --check`：exit 0（零格式/空白问题）
+  - （注：按平台红线已剔除 Mac `prototype/scripts/build.sh` 门禁，并已清理此前临时产出的 `prototype/.build/ApolloCost.app`。）
+- **`iPhone 18 Pro`（iOS 27.2）实屏验收实测（`xcodebuild Debug ** BUILD SUCCEEDED **`）**：
+  - **首页（清瓷玉绿浅/深色 + OCR 弹窗 + AX）**：单行顶栏清爽不折行（`日常账本` + `< 2026年12月 >` + 搜索/OCR 双圆钮），中间无孤立 OCR 行，点击右上角 OCR 正常拉起 `ScreenshotOCRView`；AX 超大字号（`accessibility-extra-large`）下 `"日常账本"` 完整无省略，摘要卡标题行与底行 `收入 / 余预算` 自动纵排无尾数折行。
+  - **资产页（初始态 / 空自定义提示 / 真实自定义分组双视图）**：无默认「待还本金 / 待收本金」双白卡；无自定义分组时自动回退选中「按账户类型」并隐藏 0 账户空系统分组；外置浅灰分组头 + `0.5pt` 左缩进细线 + `32×32` 类型图标层次清晰；手动切「自定义分组」展示「尚未创建自定义分组 / 去新建」；新建「外币储备」并移入「美元钱包」后重启自动默认选中「自定义分组」，「全部」态按 `外币储备 (1) → 未分组账户 (4)` 展示，点选「外币储备」单分组筛选准确显示小计 `¥2,448.72`，分组头折叠/展开与回切「按账户类型」均正常。
+  - **隐私遮罩与 VoiceOver**：开启遮罩后屏幕全显示 `••••`，`argent` 无障碍树中净资产、总资产、总负债、分组小计与各账户原币/折合金额全部播报为「…已隐藏」，零真值泄露。
+  - **资产设置页**：确认已移除「显示借款入口」，仅清晰展示「账户列表显示借入账户 / 账户列表显示借出账户」。
+  - **4 套主题配色抽检**：清瓷玉绿（浅/深）、晴光金融蓝（浅/深）、暖杏茶褐（浅）、极简石墨（深）对比度与胶囊/分割线协调一致，无穿帮。
+- **真机待验边界**：物理相机 OCR 实拍与方向归一化、真机 `apollocost://` 外链唤起流程仍待真机复验。

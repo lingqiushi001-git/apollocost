@@ -498,14 +498,10 @@ struct AssetSettingsView: View {
                 ))
                 Toggle(label("显示本期信用卡账单", "Show current credit card bill"),
                        isOn: settings.binding(\.showsCurrentCreditBill, default: true))
-                Toggle(label("显示借款入口", "Show borrowing shortcuts"),
-                       isOn: settings.binding(\.showsBorrowShortcuts, default: true))
-                if settings.values.showsBorrowShortcuts ?? true {
-                    Toggle(label("资产首页显示借入", "Show borrowed on Assets home"),
-                           isOn: settings.binding(\.showBorrowedInAssets, default: true))
-                    Toggle(label("资产首页显示借出", "Show lent on Assets home"),
-                           isOn: settings.binding(\.showLentInAssets, default: true))
-                }
+                Toggle(label("账户列表显示借入账户", "Show borrowed accounts in list"),
+                       isOn: settings.binding(\.showBorrowedInAssets, default: true))
+                Toggle(label("账户列表显示借出账户", "Show lent accounts in list"),
+                       isOn: settings.binding(\.showLentInAssets, default: true))
                 Toggle(label("允许账户选择归属账本", "Allow account ownership by ledger"),
                        isOn: settings.binding(\.assetOwnerBookEnabled, default: false))
             }

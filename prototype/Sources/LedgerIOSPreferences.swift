@@ -510,6 +510,145 @@ public struct LedgerSettingsWorkbenchSummary: Equatable, Sendable {
     }
 }
 
+public enum LedgerIOSAssetGroupingMode: String, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
+    case customGroups
+    case accountType
+
+    public var id: Self { self }
+
+    public var chineseTitle: String {
+        switch self {
+        case .customGroups: return "自定义分组"
+        case .accountType: return "按账户类型"
+        }
+    }
+}
+
+public struct LedgerIOSAssetGroupSection: Identifiable, Equatable {
+    public let id: String
+    public let title: String
+    public let accounts: [LedgerAccount]
+    public let isCustomGroup: Bool
+    public let isUngrouped: Bool
+
+    public init(id: String, title: String, accounts: [LedgerAccount], isCustomGroup: Bool, isUngrouped: Bool) {
+        self.id = id
+        self.title = title
+        self.accounts = accounts
+        self.isCustomGroup = isCustomGroup
+        self.isUngrouped = isUngrouped
+    }
+}
+
+public enum LedgerIOSAssetGroupingProjection {
+    public static let ungroupedSectionID = "ios.assets.ungrouped"
+    public static let ungroupedSectionTitle = "未分组账户"
+
+    public static func resolvedMode(preferred: LedgerIOSAssetGroupingMode?, hasCustomGroups: Bool) -> LedgerIOSAssetGroupingMode {
+        if let preferred { return preferred }
+        return hasCustomGroups ? .customGroups : .accountType
+    }
+
+    public static func orderedCustomGroups(customGroups: [LedgerAssetGroup], orderedKeys: [String]) -> [LedgerAssetGroup] {
+        var byID: [String: LedgerAssetGroup] = [:]
+        for group in customGroups {
+            byID[group.id.uuidString] = group
+        }
+        var seen: Set<UUID> = []
+        var result: [LedgerAssetGroup] = []
+        for key in orderedKeys {
+            if let group = byID[key], seen.insert(group.id).inserted {
+                result.append(group)
+            }
+        }
+        for group in customGroups.sorted(by: { $0.sortOrder < $1.sortOrder }) {
+            if seen.insert(group.id).inserted {
+                result.append(group)
+            }
+        }
+        return result
+    }
+
+    public static func sections(
+        mode: LedgerIOSAssetGroupingMode,
+        accounts: [LedgerAccount],
+        customGroups: [LedgerAssetGroup],
+        orderedKeys: [String],
+        selectedCustomGroupID: UUID? = nil
+    ) -> [LedgerIOSAssetGroupSection] {
+        switch mode {
+        case .accountType:
+            let grouped = Dictionary(grouping: accounts, by: \.defaultAssetGroupKey)
+            let remaining = grouped.keys.filter { !orderedKeys.contains($0) && !LedgerAccountType.groups.contains($0) }.sorted()
+            var seen: Set<String> = []
+            let candidateKeys = (orderedKeys + LedgerAccountType.groups + remaining).filter { key in
+                grouped[key] != nil && seen.insert(key).inserted
+            }
+            return candidateKeys.compactMap { key in
+                guard let members = grouped[key], !members.isEmpty else { return nil }
+                return LedgerIOSAssetGroupSection(
+                    id: key,
+                    title: key,
+                    accounts: members,
+                    isCustomGroup: false,
+                    isUngrouped: false
+                )
+            }
+
+        case .customGroups:
+            let orderedCustom = orderedCustomGroups(customGroups: customGroups, orderedKeys: orderedKeys)
+            let validIDs = Set(orderedCustom.map(\.id))
+
+            if let selectedID = selectedCustomGroupID,
+               let target = orderedCustom.first(where: { $0.id == selectedID }) {
+                let members = accounts.filter { $0.assetGroupID == target.id }
+                return [
+                    LedgerIOSAssetGroupSection(
+                        id: target.id.uuidString,
+                        title: target.name,
+                        accounts: members,
+                        isCustomGroup: true,
+                        isUngrouped: false
+                    )
+                ]
+            }
+
+            var result: [LedgerIOSAssetGroupSection] = []
+            for group in orderedCustom {
+                let members = accounts.filter { $0.assetGroupID == group.id }
+                if !members.isEmpty {
+                    result.append(
+                        LedgerIOSAssetGroupSection(
+                            id: group.id.uuidString,
+                            title: group.name,
+                            accounts: members,
+                            isCustomGroup: true,
+                            isUngrouped: false
+                        )
+                    )
+                }
+            }
+
+            let ungrouped = accounts.filter { account in
+                guard let groupID = account.assetGroupID else { return true }
+                return !validIDs.contains(groupID)
+            }
+            if !ungrouped.isEmpty {
+                result.append(
+                    LedgerIOSAssetGroupSection(
+                        id: ungroupedSectionID,
+                        title: ungroupedSectionTitle,
+                        accounts: ungrouped,
+                        isCustomGroup: false,
+                        isUngrouped: true
+                    )
+                )
+            }
+            return result
+        }
+    }
+}
+
 private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }
