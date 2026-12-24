@@ -318,8 +318,10 @@ struct CategoryStatsDetailView: View {
 
     private func recordRow(_ row: TransactionRow, document: LedgerDocument, showsDate: Bool = false) -> some View {
         let category = document.categories.first { $0.id == row.entry.categoryID }
-        let parent = category?.parentID.flatMap { id in document.categories.first { $0.id == id } }
-        let title = row.side == .record ? [parent?.name, category?.name ?? row.entry.category].compactMap { $0 }.joined(separator: " / ") : row.side.title
+        let categoryStyle = LedgerCategoryDisplayStyle.resolve(from: store.recordPreferencesSnapshot.categoryDisplayStyle)
+        let title = row.side == .record ? LedgerCategoryDisplayStyle.format(
+            category: category, fallbackName: row.entry.category, categories: document.categories, style: categoryStyle
+        ) : row.side.title
         let account = document.accounts.first { $0.id == row.accountID }?.name
         let book = document.books.first { $0.id == row.entry.bookID }?.name
         let value = row.contribution(in: data?.category)

@@ -1,5 +1,6 @@
 import ApolloCostCore
 import SwiftUI
+import UIKit
 
 private enum BudgetSheet: Identifiable {
     case amount(LedgerCategory?), period, rules, carry, breakdown
@@ -28,6 +29,8 @@ private struct ExcludedBudgetRow: Hashable {
 struct BudgetCenterView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
+    @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.dismiss) private var dismiss
     @State private var cycle: LedgerBudgetCycle
     @State private var date: Date
@@ -66,9 +69,7 @@ struct BudgetCenterView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Picker("预算周期", selection: $cycle) {
-                        ForEach(LedgerBudgetCycle.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented)
+                    StatisticsChoicePicker(title: "预算周期", selection: $cycle, choices: LedgerBudgetCycle.allCases) { $0.title }
                     periodBar
                     totalCard
                     sectionTitle("一级分类")
@@ -126,8 +127,9 @@ struct BudgetCenterView: View {
                 .accessibilityLabel("上一预算周期")
             Spacer()
             Button { sheet = .period } label: {
-                Label(interval.map(BudgetPeriodLabel.text) ?? "选择日期", systemImage: "calendar")
-                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                Label(interval.map { BudgetPeriodLabel.compact($0, cycle: cycle) } ?? "选择日期", systemImage: "calendar")
+                    .font(dynamicType.isAccessibilitySize ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
             }
             Spacer()
             Button { movePeriod(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
@@ -137,6 +139,7 @@ struct BudgetCenterView: View {
 
     private func movePeriod(_ direction: Int) {
         guard let interval else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if direction > 0 { date = interval.end }
         else if let priorDay = Calendar.current.date(byAdding: .day, value: -1, to: interval.start) { date = priorDay }
     }
@@ -175,11 +178,6 @@ struct BudgetCenterView: View {
 
     private var settingsMenu: some View {
         Menu {
-            Toggle("开启预算功能", isOn: Binding(
-                get: { store.recordPreferencesSnapshot.budgetEnabled ?? true },
-                set: { enabled in error = store.updateRecordPreferences { $0.budgetEnabled = enabled } }
-            ))
-            Divider()
             Button("设置总预算") { sheet = .amount(nil) }.disabled(!canWrite)
             Button("合计一级分类预算") { error = write { store.sumCategoryBudgets(cycle: cycle, for: date) } }
                 .disabled(!canWrite)
@@ -214,7 +212,7 @@ struct BudgetCenterView: View {
     }
 
     private func sectionTitle(_ title: String) -> some View {
-        Text(title).font(.headline).foregroundStyle(theme.text)
+        Text(title).font(.footnote.weight(.medium)).foregroundStyle(theme.muted).padding(.horizontal, 6)
     }
 
     private func categories(parentID: UUID?) -> [LedgerCategory] {
@@ -235,7 +233,9 @@ struct BudgetCenterView: View {
         return LazyVStack(alignment: .leading, spacing: 0) {
             if rows.isEmpty { Text("暂无可显示的支出分类").font(.footnote).foregroundStyle(theme.muted) }
             ForEach(rows) { category in
-                if category.id != rows.first?.id { Divider() }
+                if category.id != rows.first?.id {
+                    Rectangle().fill(theme.hairline).frame(height: 0.5).padding(.leading, 38)
+                }
                 categoryRow(category, drillDown: parentID == nil && !categories(parentID: category.id).isEmpty)
                     .padding(.vertical, 9)
             }
@@ -271,23 +271,32 @@ struct BudgetCenterView: View {
     }
 
     private func rowBody(_ category: LedgerCategory, balance: LedgerBudgetBalance, drillDown: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                LedgerCategoryGlyph(category: category, fallback: "tag").foregroundStyle(ledgerSwatch(category.colorHex))
-                Text(category.name).font(.subheadline.weight(.semibold))
-                if balance.excluded {
-                    Text("不计入").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 3)
-                        .foregroundStyle(theme.muted).background(theme.soft, in: Capsule())
+        let tint = ledgerCategoryTint(category.colorHex, dark: theme.dark)
+        return HStack(spacing: 10) {
+            LedgerCategoryGlyph(category: category, fallback: "tag")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(tint).frame(width: 28, height: 28)
+                .background(tint.opacity(theme.dark ? 0.22 : 0.12), in: Circle())
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(category.name).font(.subheadline.weight(.semibold))
+                    if balance.excluded {
+                        Text("不计入").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 3)
+                            .foregroundStyle(theme.muted).background(theme.soft, in: Capsule())
+                    }
+                    Spacer()
+                    if drillDown { Image(systemName: "chevron.right").font(.caption).foregroundStyle(theme.muted) }
                 }
-                Spacer()
-                if drillDown { Image(systemName: "chevron.right").font(.caption).foregroundStyle(theme.muted) }
-            }
-            if !balance.excluded {
-                budgetProgress(balance, includingCarry: false)
-                Text("预算 " + (balance.budget.map(money) ?? "未设置") + " · 支出 " + money(balance.spent))
-                    .font(.caption).foregroundStyle(theme.muted)
-                if balance.budget != nil || balance.spent != 0 || (balance.carried ?? 0) != 0 {
-                    balanceLabel(balance).font(.caption.weight(.semibold))
+                if !balance.excluded {
+                    if let budget = balance.budget {
+                        budgetProgress(balance, includingCarry: false)
+                        Text("预算 " + money(budget) + " · 支出 " + money(balance.spent))
+                            .font(.caption).foregroundStyle(theme.muted)
+                        balanceLabel(balance).font(.caption.weight(.semibold))
+                    } else {
+                        Text(balance.spent > 0 ? "本期支出 " + money(balance.spent) + " · 未设预算" : "未设预算")
+                            .font(.caption).foregroundStyle(theme.muted).lineLimit(1).minimumScaleFactor(0.85)
+                    }
                 }
             }
         }.foregroundStyle(theme.text).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -312,7 +321,7 @@ struct BudgetCenterView: View {
             .foregroundStyle(over ? theme.expense : theme.text)
     }
 
-    private func money(_ minor: Int64) -> String { LedgerCurrency.display(minor, code: currency) }
+    private func money(_ minor: Int64) -> String { moneyDisplay.currency(minor, code: currency) }
     private func signedMoney(_ minor: Int64) -> String { (minor > 0 ? "+" : "") + money(minor) }
 
     private func write(_ operation: () -> String?) -> String? {
@@ -364,6 +373,34 @@ struct BudgetCenterView: View {
 }
 
 enum BudgetPeriodLabel {
+    static func compact(_ interval: DateInterval, cycle: LedgerBudgetCycle) -> String {
+        let calendar = Calendar.current
+        let start = interval.start
+        let end = calendar.date(byAdding: .day, value: -1, to: interval.end) ?? start
+        let sameYear = calendar.isDate(start, equalTo: end, toGranularity: .year)
+        let style = Date.FormatStyle.dateTime.locale(Locale(identifier: "zh_CN"))
+        switch cycle {
+        case .month:
+            if calendar.dateInterval(of: .month, for: start) == interval {
+                return start.formatted(style.year().month())
+            }
+            if !sameYear { return text(interval) }
+        case .year:
+            if calendar.dateInterval(of: .year, for: start) == interval {
+                return start.formatted(style.year())
+            }
+            return start.formatted(style.year().month()) + " – " + end.formatted(style.year().month())
+        case .week:
+            if !sameYear {
+                func numeric(_ date: Date) -> String {
+                    "\(calendar.component(.year, from: date)).\(calendar.component(.month, from: date)).\(calendar.component(.day, from: date))"
+                }
+                return numeric(start) + " – " + numeric(end)
+            }
+        }
+        return start.formatted(style.month().day()) + " – " + end.formatted(style.month().day())
+    }
+
     static func text(_ interval: DateInterval) -> String {
         let end = Calendar.current.date(byAdding: .day, value: -1, to: interval.end) ?? interval.start
         let style = Date.FormatStyle.dateTime.locale(Locale(identifier: "zh_CN")).year().month().day()

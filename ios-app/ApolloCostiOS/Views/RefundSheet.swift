@@ -37,7 +37,7 @@ struct RelatedTransactionSections: View {
                             Text(store.splitLineDescription(member)).font(.caption)
                         }.disabled(member.id == entry.id)
                     }
-                }
+                }.listRowBackground(theme.card)
             }
             if entry.kind == .transfer {
                 let rows = TransactionRow.transferComponents(entry)
@@ -46,29 +46,37 @@ struct RelatedTransactionSections: View {
                         ForEach(rows) { row in
                             Button { selectedRow = row } label: { LabeledContent(row.side.title, value: row.displayAmount) }
                         }
-                    }
+                    }.listRowBackground(theme.card)
                 }
             }
             if store.canRecordRefund(for: entry) {
-                Section("退款") {
-                    LabeledContent("实付", value: moneyDisplay.amount(entry.expensePaidMinor))
-                    LabeledContent("已退", value: moneyDisplay.amount(store.refundedMinor(for: entry.id)))
-                    LabeledContent("退款后净额", value: moneyDisplay.amount(store.remainingRefundMinor(for: entry.id)))
-                    let excess = LedgerRefundIncome.portions(for: entry, in: store.entries, includesExcluded: true)
-                        .reduce(Decimal(0)) { $0 + Decimal($1.amount) }
-                    if excess > 0 { LabeledContent("超退收入", value: moneyDisplay.aggregateAmount(excess)) }
-                    Button(refunds.isEmpty ? "登记退款" : "再次退款") { refundSource = entry }
-                    ForEach(refunds) { refund in
-                        Button { selectedRow = .init(entry: refund) } label: {
-                            VStack(alignment: .leading) {
-                                LabeledContent("退款凭证", value: moneyDisplay.entryAmount(refund))
-                                Text(refund.date, format: .dateTime.year().month().day()).font(.caption).foregroundStyle(theme.muted)
+                let refunds = self.refunds
+                if refunds.isEmpty {
+                    Section {
+                        Button { refundSource = entry } label: {
+                            Label("登记退款", systemImage: "arrowshape.turn.up.backward")
+                        }.foregroundStyle(theme.accentText)
+                    }.listRowBackground(theme.card)
+                } else {
+                    Section("退款") {
+                        LabeledContent("实付", value: moneyDisplay.amount(entry.expensePaidMinor))
+                        LabeledContent("已退", value: moneyDisplay.amount(store.refundedMinor(for: entry.id)))
+                        LabeledContent("退款后净额", value: moneyDisplay.amount(store.remainingRefundMinor(for: entry.id)))
+                        let excess = LedgerRefundIncome.portions(for: entry, in: store.entries, includesExcluded: true)
+                            .reduce(Decimal(0)) { $0 + Decimal($1.amount) }
+                        if excess > 0 { LabeledContent("超退收入", value: moneyDisplay.aggregateAmount(excess)) }
+                        Button("再次退款") { refundSource = entry }
+                        ForEach(refunds) { refund in
+                            Button { selectedRow = .init(entry: refund) } label: {
+                                VStack(alignment: .leading) {
+                                    LabeledContent("退款凭证", value: moneyDisplay.entryAmount(refund))
+                                    Text(refund.date, format: .dateTime.year().month().day()).font(.caption).foregroundStyle(theme.muted)
+                                }
                             }
                         }
-                    }
-                    if !refunds.isEmpty {
                         Button("撤销全部退款", role: .destructive) { cancellation = RefundGroup(source: entry, receipts: refunds) }
-                    }
+                            .foregroundStyle(theme.destructive)
+                    }.listRowBackground(theme.card)
                 }
             }
             if entry.kind == .refund {
@@ -90,9 +98,9 @@ struct RelatedTransactionSections: View {
                             LabeledContent("退款收入", value: moneyDisplay.amount(excess, directionRequested: "+"))
                         }
                     }
-                }
+                }.listRowBackground(theme.card)
             }
-            if let error { Text(error).foregroundStyle(theme.expense) }
+            if let error { Text(error).foregroundStyle(theme.expense).listRowBackground(theme.card) }
         }
         .sheet(item: $selectedRow) { TransactionDestination(row: $0) }
         .sheet(item: $refundSource) { RefundSheet(source: $0) }

@@ -90,7 +90,8 @@ struct LedgerTheme {
     var hairline: Color { Color(ledgerRGB: surface.hairline) }
     var text: Color { Color(ledgerRGB: dark ? 0xEFF4F3 : palette == .warmtea ? 0x271E17 : 0x131B1A) }
     var muted: Color { Color(ledgerRGB: dark ? 0x98A8A5 : palette == .warmtea ? 0x685B51 : 0x4E5D5A) }
-    private var red: Color { Color(ledgerRGB: dark ? 0xFF6B5B : 0xD64535) }
+    var destructive: Color { Color(ledgerRGB: dark ? 0xFF6B5B : 0xD64535) }
+    private var red: Color { destructive }
     private var green: Color { Color(ledgerRGB: dark ? 0x3CD083 : 0x16854C) }
     var transfer: Color { Color(ledgerRGB: dark ? 0x69ADFF : 0x1D75D6) }
     var expense: Color {

@@ -302,6 +302,8 @@ private struct SystemIconPhoto: Transferable {
 }
 
 private struct SystemIconEditor: View {
+    @Environment(\.ledgerTheme) private var theme
+    @State private var confirmsReset = false
     let title: String
     @ObservedObject var preferences: SystemIconPreferences
     @Environment(\.locale) private var locale
@@ -331,10 +333,10 @@ private struct SystemIconEditor: View {
                 }.disabled(importing)
                 if importing { ProgressView() }
                 Button(ledgerLocalized(locale, "还原默认颜色和图标", "Restore default color and icon"), role: .destructive) {
-                    preferences.reset(title)
-                    if preferences.hasOverride(title) { error = "图标还原失败。" }
-                    hex = preferences.color(for: title)
-                }.disabled(importing || !preferences.hasOverride(title))
+                    confirmsReset = true
+                }
+                .foregroundStyle(importing || !preferences.hasOverride(title) ? theme.muted : theme.destructive)
+                .disabled(importing || !preferences.hasOverride(title))
             } footer: {
                 Text(ledgerLocalized(locale, "支持 PNG、JPEG、HEIC、TIFF。应用颜色会替换自定义图片。",
                                      "Supports PNG, JPEG, HEIC, and TIFF. Applying a color replaces a custom image."))
@@ -343,6 +345,19 @@ private struct SystemIconEditor: View {
         .environment(\.ledgerSystemIcons, LedgerSystemIconAppearance(preferences: preferences))
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(ledgerLocalized(locale, "还原默认颜色和图标？", "Restore default color and icon?"),
+                            isPresented: $confirmsReset, titleVisibility: .visible) {
+            Button(ledgerLocalized(locale, "还原默认设置", "Restore defaults"), role: .destructive) {
+                guard !importing, preferences.hasOverride(title) else { return }
+                preferences.reset(title)
+                if preferences.hasOverride(title) { error = "图标还原失败。" }
+                hex = preferences.color(for: title)
+            }
+            Button(ledgerLocalized(locale, "取消", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(ledgerLocalized(locale, "当前自定义颜色或图片将被移除，无法恢复。",
+                                 "The custom color or image will be permanently removed."))
+        }
         .onAppear { hex = preferences.color(for: title) }
         .task(id: photo) {
             guard let photo else { return }

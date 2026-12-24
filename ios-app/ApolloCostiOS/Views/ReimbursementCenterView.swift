@@ -307,7 +307,10 @@ private struct ClaimRecordView: View {
                         Section("报销凭证") { ForEach(receipts) { receiptLink($0) } }.listRowBackground(theme.card)
                     }
                     if canWrite, row.isSettledReimbursement {
-                        Section { Button("撤销报销", role: .destructive) { open([row.id], completed: true) } }
+                        Section {
+                            Button("撤销报销", role: .destructive) { open([row.id], completed: true) }
+                                .foregroundStyle(theme.destructive)
+                        }.listRowBackground(theme.card)
                     }
                 }
             } else { ContentUnavailableView("账单已移除", systemImage: "doc") }
@@ -348,6 +351,7 @@ private struct ClaimRecordView: View {
                 Button(row.isGroupedReimbursementReceipt ? "撤销整组报销" : "撤销报销", role: .destructive) {
                     open(row.claimSourceIDs, completed: true)
                 }
+                .foregroundStyle(theme.destructive)
             }.listRowBackground(theme.card)
         }
     }

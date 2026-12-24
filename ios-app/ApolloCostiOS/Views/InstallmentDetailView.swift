@@ -111,6 +111,7 @@ struct InstallmentDetailView: View {
                 }
             }
             Button("删除计划", role: .destructive) { operation = .init(kind: .delete, plan: plan) }
+                .foregroundStyle(theme.destructive)
         }
     }
 
@@ -160,7 +161,13 @@ private struct InstallmentActionSheet: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
+    private enum DeleteConfirmation: String {
+        case keepBills = "仅删除计划，保留账单"
+        case deleteAll = "删除计划及其账单"
+    }
+
     let request: InstallmentActionRequest
+    @State private var pendingDeletion: DeleteConfirmation?
     @State private var count = 1
     @State private var error: String?
     @State private var postedMinor: Int64?
@@ -202,13 +209,14 @@ private struct InstallmentActionSheet: View {
                                 finish(store.closePendingInstallmentTerms(planID: plan.id, bookID: plan.bookID,
                                                                           capturedTermIDs: pending.map(\.id), now: Date()))
                             }
+                            .foregroundStyle(theme.destructive)
                         case .delete:
                             Text(plan.archivedAt != nil ? "选择是否保留已入账的本金和利息流水。" : "删除计划将同时删除已生成的本金和利息流水。")
                             if plan.archivedAt != nil {
                                 Button("仅删除计划，保留账单", role: .destructive) {
-                                    guard isCurrent() else { return }
-                                    finish(store.deleteArchivedInstallmentPlanKeepingBills(planID: plan.id, bookID: plan.bookID))
+                                    pendingDeletion = .keepBills
                                 }
+                                .foregroundStyle(theme.destructive)
                             } else if pending.isEmpty {
                                 Button("归档并保留计划") {
                                     guard isCurrent() else { return }
@@ -216,9 +224,9 @@ private struct InstallmentActionSheet: View {
                                 }
                             }
                             Button("删除计划及其账单", role: .destructive) {
-                                guard isCurrent() else { return }
-                                finish(store.deleteInstallmentPlan(plan.id))
+                                pendingDeletion = .deleteAll
                             }
+                            .foregroundStyle(theme.destructive)
                         }
                     }
                 }
@@ -227,6 +235,22 @@ private struct InstallmentActionSheet: View {
             .navigationTitle(request.kind.rawValue).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(postedMinor == nil ? "取消" : "关闭") { dismiss() } } }
             .sheet(item: $repayment, onDismiss: { dismiss() }) { QuickRecordSheet(presentation: $0) }
+        }
+        .confirmationDialog("删除分期计划「\(plan.name)」？", isPresented: Binding(
+            get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }
+        ), titleVisibility: .visible, presenting: pendingDeletion) { choice in
+            Button(choice.rawValue, role: .destructive) {
+                guard isCurrent() else { return }
+                switch choice {
+                case .keepBills:
+                    finish(store.deleteArchivedInstallmentPlanKeepingBills(planID: plan.id, bookID: plan.bookID))
+                case .deleteAll:
+                    finish(store.deleteInstallmentPlan(plan.id))
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { choice in
+            Text(choice == .keepBills ? "已入账的本金和利息账单将保留，计划删除后无法恢复。" : "已生成的本金和利息账单将一并删除，此操作无法撤销。")
         }
     }
 

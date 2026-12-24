@@ -169,6 +169,7 @@ struct BatchEditSupport: ViewModifier {
                 }
             }
             Button("删除", role: .destructive) { deletion = prepare(nil) }
+                .foregroundStyle(selected.isEmpty ? theme.muted : theme.destructive)
         }
         .frame(minHeight: 44)
         .buttonStyle(.borderless)

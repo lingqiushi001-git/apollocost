@@ -98,6 +98,23 @@ struct PersonalizationSettingsView: View {
                 LabeledContent(label("预览", "Preview"), value: settings.values.moneyDisplay.amount(123_450, directionRequested: "+"))
                     .monospacedDigit()
             }
+            Section {
+                let currentStyle = LedgerCategoryDisplayStyle.resolve(from: settings.values.categoryDisplayStyle)
+                Picker(label("分类展示样式", "Category display"), selection: Binding(
+                    get: { currentStyle },
+                    set: { style in settings.save { $0.categoryDisplayStyle = style.rawValue } }
+                )) {
+                    ForEach(LedgerCategoryDisplayStyle.allCases) { style in
+                        Text(label(style.chineseTitle, style.englishTitle)).tag(style)
+                    }
+                }
+                LabeledContent(label("预览", "Preview"), value: currentStyle.example)
+            } header: {
+                Text(label("账单与分类展示", "Bill & category display"))
+            } footer: {
+                Text(label("当账单没有二级分类时，将自动显示一级分类名称。",
+                           "When a bill has no subcategory, its parent category name is shown."))
+            }
             Section(label("批量报销分摊", "Batch reimbursement allocation")) {
                 let policy = settings.binding(\.batchReimbursementAllocationPolicy)
                 Picker(label("分摊方式", "Method"), selection: policy.mode) {

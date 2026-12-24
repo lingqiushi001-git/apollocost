@@ -14,6 +14,43 @@ struct IOSStation3AssetsTests {
         return calendar.date(from: components)!
     }
 
+    @Test func categoryDisplayStylesResolveAndFallBack() {
+        let bookID = UUID()
+        let parent = LedgerCategory(bookID: bookID, name: "餐饮", kind: .expense)
+        let child = LedgerCategory(bookID: bookID, name: "三餐", kind: .expense, parentID: parent.id)
+        #expect(LedgerCategoryDisplayStyle.resolve(from: nil) == .childOnly)
+        #expect(LedgerCategoryDisplayStyle.resolve(from: "invalid") == .childOnly)
+        let cases: [(LedgerCategoryDisplayStyle, String)] = [
+            (.parentAndChild, "餐饮 · 三餐"), (.parentOnly, "餐饮"), (.childOnly, "三餐")
+        ]
+        for (style, expected) in cases {
+            func format(_ category: LedgerCategory?, in pool: [LedgerCategory]) -> String {
+                LedgerCategoryDisplayStyle.format(category: category, fallbackName: "原分类", categories: pool, style: style)
+            }
+            #expect(format(child, in: [parent, child]) == expected)
+            #expect(format(parent, in: [parent, child]) == "餐饮")
+            #expect(format(child, in: [child]) == "三餐")
+            #expect(format(nil, in: []) == "原分类")
+        }
+    }
+
+    @Test func categoryDisplayStyleSnapshotRoundTripAndValidation() throws {
+        typealias Snapshot = LedgerLocalPreferenceSnapshot
+        var snapshot = Snapshot()
+        let legacy = try Snapshot.decode(snapshot.encoded())
+        #expect(legacy.recordPreferences.categoryDisplayStyle == nil)
+        for raw in ["parentAndChild", "parentOnly", "childOnly"] {
+            snapshot.recordPreferences.categoryDisplayStyle = raw
+            let decoded = try Snapshot.decode(snapshot.encoded())
+            #expect(decoded.recordPreferences.categoryDisplayStyle == raw)
+        }
+        snapshot.recordPreferences.categoryDisplayStyle = "invalid"
+        let error = Snapshot.SnapshotError(code: .invalidRecordPreferences, detail: "categoryDisplayStyle")
+        #expect(throws: error) { try snapshot.encoded() }
+        let invalidData = try JSONEncoder().encode(snapshot)
+        #expect(throws: error) { try Snapshot.decode(invalidData) }
+    }
+
     @Test func creditRowSummaryCoversBillingStatesAndDueSoon() throws {
         defer { cleanup() }
 

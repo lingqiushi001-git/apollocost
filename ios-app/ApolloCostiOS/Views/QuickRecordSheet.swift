@@ -1733,7 +1733,9 @@ struct LedgerImageFields: View {
                     Button("移除", role: .destructive) {
                         attachments = attachments.filter { $0 != selection }
                         if case let .file(url) = selection { files.discard(url) }
-                    }.disabled(loading)
+                    }
+                    .foregroundStyle(loading ? theme.muted : theme.destructive)
+                    .disabled(loading)
                 }
             }
             if loading { ProgressView("正在读取图片") }

@@ -3209,6 +3209,47 @@ public enum LedgerScreenshotRowStatus {
         accountForHistoricalDisplay(id)?.name ?? "未选择账户"
     }
 
+    public func formattedCategoryName(
+        for category: LedgerCategory?,
+        fallbackName: String,
+        in bookID: UUID? = nil,
+        style: LedgerCategoryDisplayStyle? = nil
+    ) -> String {
+        let resolvedStyle = style ?? LedgerCategoryDisplayStyle.resolve(from: recordPreferencesSnapshot.categoryDisplayStyle)
+        let pool: [LedgerCategory]
+        if let bookID, bookID != activeBookID {
+            pool = categories(in: bookID)
+        } else {
+            pool = categories
+        }
+        return LedgerCategoryDisplayStyle.format(
+            category: category,
+            fallbackName: fallbackName,
+            categories: pool,
+            style: resolvedStyle
+        )
+    }
+
+    public func entryTitle(_ entry: LedgerEntry, categoryStyle: LedgerCategoryDisplayStyle) -> String {
+        if entry.isReimbursementAdjustment { return entry.kind == .expense ? "报销支出" : "报销收入" }
+        if entry.claimSourceIDs.count > 1 { return "批量报销" }
+        if entry.kind == .income && entry.sourceExpenseID != nil { return "报销入账" }
+        switch entry.kind {
+        case .expense, .income:
+            let pool = entry.bookID.map { categories(in: $0) } ?? categories
+            let category = pool.first { $0.id == entry.categoryID }
+            let fallback = entry.category.isEmpty ? entry.kind.title : entry.category
+            return LedgerCategoryDisplayStyle.format(
+                category: category,
+                fallbackName: fallback,
+                categories: pool,
+                style: categoryStyle
+            )
+        default:
+            return entryTitle(entry)
+        }
+    }
+
     public func entryTitle(_ entry: LedgerEntry) -> String {
         if entry.isReimbursementAdjustment { return entry.kind == .expense ? "报销支出" : "报销收入" }
         if entry.claimSourceIDs.count > 1 { return "批量报销" }

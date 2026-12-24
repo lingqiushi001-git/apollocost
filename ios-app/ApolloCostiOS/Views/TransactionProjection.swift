@@ -88,6 +88,7 @@ private struct TransactionComponentDetail: View {
                         Text("这笔转账由周期计划管理。").foregroundStyle(theme.muted)
                     } else {
                         Button("删除" + row.side.title, role: .destructive) { pending = current.entry }
+                            .foregroundStyle(theme.destructive)
                     }
                     if let error { Text(error).foregroundStyle(theme.expense) }
                 }.navigationTitle(row.side.title).navigationBarTitleDisplayMode(.inline)

@@ -175,6 +175,7 @@ struct RecurringDetailView: View {
                         }
                         Button("编辑计划") { editing = true }.disabled(plan.consumedCount != 0)
                         Button("删除计划", role: .destructive) { deleting = true }
+                            .foregroundStyle(theme.destructive)
                     } footer: {
                         if plan.consumedCount > 0 { Text("此计划已有入账或跳期记录，金额和执行安排已锁定。") }
                     }.disabled(!controller.canWrite(bookID: plan.bookID))

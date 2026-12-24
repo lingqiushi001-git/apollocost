@@ -145,6 +145,7 @@ struct SplitPaymentEditor: View {
                                     if expandedDiscountLineID == line.id { expandedDiscountLineID = nil }
                                     lines.removeAll { $0.id == line.id }
                                 } label: { Image(systemName: "minus.circle") }
+                                    .foregroundStyle(theme.destructive)
                                     .buttonStyle(.borderless).accessibilityLabel("移除该分摊")
                             }
                             HStack(spacing: 8) {

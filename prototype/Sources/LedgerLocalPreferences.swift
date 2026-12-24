@@ -234,6 +234,7 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         public var hidesAssetAmounts: Bool? = nil
         public var iosPaletteID: String? = nil
         public var statisticsColorsBalance: Bool? = nil
+        public var categoryDisplayStyle: String? = nil
 
         public init(
             automaticRemarks: Bool = true,
@@ -482,6 +483,10 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
     }
 
     static func validate(_ values: RecordValues) throws {
+        if let style = values.categoryDisplayStyle,
+           !["parentAndChild", "parentOnly", "childOnly"].contains(style) {
+            throw SnapshotError(code: .invalidRecordPreferences, detail: "categoryDisplayStyle")
+        }
         if let mode = values.batchReimbursementAllocationMode, BatchReimbursementAllocationMode(rawValue: mode) == nil {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "batchReimbursementAllocationMode")
         }

@@ -97,8 +97,10 @@ struct ImportCenterView: View {
                             }
                             Spacer()
                             Text("\(batch.operationCount) 笔").font(.subheadline).monospacedDigit()
-                            Button { deleting = batch } label: { Image(systemName: "trash") }
-                                .buttonStyle(.borderless).accessibilityLabel("删除导入批次")
+                            Button(role: .destructive) { deleting = batch } label: {
+                                Image(systemName: "trash").foregroundStyle(theme.destructive)
+                            }
+                            .buttonStyle(.borderless).accessibilityLabel("删除导入批次")
                         }
                     }
                 }

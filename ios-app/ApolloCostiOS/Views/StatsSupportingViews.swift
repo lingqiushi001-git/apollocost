@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 
 struct StatisticsFilterSheet: View {
+    @Environment(\.ledgerTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @Binding var scope: LedgerSearchFilter
     let document: LedgerDocument
@@ -17,14 +18,19 @@ struct StatisticsFilterSheet: View {
                     StatisticsChoicePicker(title: "标签匹配", selection: $draft.matchesAllTags, choices: [false, true]) {
                         $0 ? "全部匹配" : "任意匹配"
                     }
+                    .padding(.vertical, 2)
                     let tags = document.tags.filter { $0.isArchived != true }.sorted { $0.sortOrder < $1.sortOrder }
-                    if tags.isEmpty { Text("暂无可筛选标签").foregroundStyle(.secondary) }
+                    if tags.isEmpty {
+                        Text("暂无可筛选标签").foregroundStyle(theme.muted)
+                            .padding(.vertical, 2)
+                    }
                     ForEach(tags) { tag in
                         option(tag.name, subtitle: bookName(tag.bookID), id: tag.id, selection: $draft.tagIDs)
                     }
                 } header: { Text("标签") }
                 Section("账本") {
                     Toggle("排除已归档账本", isOn: $draft.excludesArchivedBooks)
+                        .padding(.vertical, 2)
                     ForEach(document.books.sorted { $0.sortOrder < $1.sortOrder }) { book in
                         option(book.name + (book.isArchived ? "（已归档）" : ""), id: book.id, selection: $draft.bookIDs)
                             .disabled(book.isArchived && draft.excludesArchivedBooks && !draft.bookIDs.contains(book.id))
@@ -38,9 +44,12 @@ struct StatisticsFilterSheet: View {
                 }
                 Section {
                     Button("重置筛选") { scope = LedgerSearchFilter(); dismiss() }
+                        .padding(.vertical, 2)
                         .disabled(draft == LedgerSearchFilter() && scope == LedgerSearchFilter())
                 }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .navigationTitle("筛选统计")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -61,33 +70,31 @@ struct StatisticsFilterSheet: View {
         Toggle(isOn: Binding(get: { selection.wrappedValue.contains(id) }, set: { isOn in
             if isOn { selection.wrappedValue.insert(id) } else { selection.wrappedValue.remove(id) }
         })) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(name)
-                if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+                if let subtitle { Text(subtitle).font(.caption).foregroundStyle(theme.muted) }
             }
         }
-        .toggleStyle(.checkboxCompatible)
+        .toggleStyle(StatisticsCheckmarkStyle())
     }
 }
 
-private extension ToggleStyle where Self == StatisticsCheckmarkStyle {
-    static var checkboxCompatible: Self { StatisticsCheckmarkStyle() }
-}
-
-private struct StatisticsCheckmarkStyle: ToggleStyle {
+struct StatisticsCheckmarkStyle: ToggleStyle {
     @Environment(\.ledgerTheme) private var theme
     func makeBody(configuration: Configuration) -> some View {
         Button {
             configuration.isOn.toggle()
         } label: {
-            HStack {
+            HStack(spacing: 12) {
                 configuration.label
                 Spacer()
                 Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
                     .foregroundStyle(configuration.isOn ? theme.accentText : theme.muted)
                     .accessibilityHidden(true)
             }
-            .frame(minHeight: 33)
+            .frame(minHeight: 36)
+            .padding(.vertical, 2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

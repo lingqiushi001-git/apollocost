@@ -1,10 +1,12 @@
 import ApolloCostCore
 import SwiftUI
+import UIKit
 
 struct AccountDetailView: View {
     let accountID: UUID
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @Environment(\.dismiss) private var dismiss
     @State private var bookAtOpening: UUID?
@@ -25,6 +27,7 @@ struct AccountDetailView: View {
 
     private var store: LedgerStore { controller.store }
     private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
+    private var categoryDisplayStyle: LedgerCategoryDisplayStyle { .resolve(from: preferences.categoryDisplayStyle) }
     private var ownerEnabled: Bool { preferences.assetOwnerBookEnabled ?? false }
     private var throughToday: Bool { preferences.assetsOnlyThroughToday ?? true }
     private var amountsHidden: Bool { preferences.hidesAssetAmounts ?? false }
@@ -40,14 +43,18 @@ struct AccountDetailView: View {
             if let account {
                 let allRows = store.assetDisplayLedgerRows(for: accountID, options: owners)
                 let visibleRows = statementRows(allRows, account: account, asOf: Date())
-                LedgerForm {
-                    summary(account)
-                    if account.kind == .credit { statement(account) }
-                    transactions(account, rows: visibleRows)
-                    if !canManage {
-                        Text("仅可查看。请在归属账本内重新打开以修改。").font(.footnote).foregroundStyle(theme.muted)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        summary(account)
+                        if account.kind == .credit { statement(account) }
+                        transactions(account, rows: visibleRows)
+                        if !canManage {
+                            Text("仅可查看。请在归属账本内重新打开以修改。").font(.footnote).foregroundStyle(theme.muted)
+                        }
                     }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
                 }
+                .background(theme.background)
                 .onAppear {
                     if !didInitializeExpansion {
                         didInitializeExpansion = true
@@ -168,23 +175,47 @@ struct AccountDetailView: View {
         }
     }
 
+    private func accountIconName(for account: LedgerAccount) -> String {
+        switch account.kind {
+        case .cash: "banknote"
+        case .bank: "building.columns"
+        case .wallet: "wallet.bifold"
+        case .credit: "creditcard"
+        case .prepaid: "giftcard"
+        case .investment: "chart.line.uptrend.xyaxis"
+        case .savings: "yensign.circle"
+        case .loan: account.displayType.usesDebtBalance ? "arrow.down.left.circle" : "arrow.up.right.circle"
+        case .other: "tray"
+        }
+    }
+
     private func summary(_ account: LedgerAccount) -> some View {
         let balance = store.assetDisplayBalanceMinor(for: accountID, options: owners, asOf: cutoff)
         let debt = account.kind == .credit
         let shown = debt ? CreditBillingCalendar.creditDisplayDebtMinor(from: balance) : balance
-        return Section {
-            VStack(alignment: .leading, spacing: 7) {
-                Text(debt ? "当前欠款" : "账户余额").font(.subheadline).foregroundStyle(theme.muted)
-                Text(display(shown, code: account.currencyCode)).ledgerHero(32).minimumScaleFactor(0.55).lineLimit(1)
-                Text([account.bankName, account.displayType.title, account.currencyCode].compactMap { $0 }.joined(separator: " · "))
-                    .font(.footnote).foregroundStyle(theme.muted)
-                if let note = account.note, !note.isEmpty { Text(note).font(.subheadline) }
-            }.padding(.vertical, 4)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: accountIconName(for: account))
+                    .font(.system(size: 16, weight: .medium)).foregroundStyle(theme.accentText)
+                    .frame(width: 36, height: 36)
+                    .background(theme.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(debt ? "当前欠款" : "账户余额").font(.subheadline.weight(.semibold))
+                    Text([account.bankName, account.displayType.title, account.currencyCode].compactMap { $0 }.joined(separator: " · "))
+                        .font(.footnote).foregroundStyle(theme.muted)
+                }
+            }
+            Text(display(shown, code: account.currencyCode))
+                .ledgerHero(34).monospacedDigit().minimumScaleFactor(0.55).lineLimit(1)
+            if let note = account.note, !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(theme.muted) }
             if debt {
+                Rectangle().fill(theme.hairline).frame(height: 0.5)
                 LabeledContent("总信用额度", value: display(account.creditLimitMinor, code: account.currencyCode))
                 LabeledContent("可用额度", value: display(store.estimatedCreditAvailableMinor(for: accountID, asOf: cutoff, options: owners),
                                                         code: account.currencyCode))
                 if let amounts = store.installmentDebtProjection(for: accountID, asOf: cutoff, options: owners) {
+                    Rectangle().fill(theme.hairline).frame(height: 0.5)
                     DisclosureGroup("分期额度明细") {
                         creditAmount("本金占额（扣除恢复后）", amounts.reservedPrincipalMinor)
                         creditAmount("利息占额", amounts.reservedInterestMinor)
@@ -196,6 +227,7 @@ struct AccountDetailView: View {
                     Button("查看消费分期") { showsInstallments = true }
                 }
                 if let due = CreditBillingCalendar().nextDueDate(account: account, asOf: Date()) {
+                    Rectangle().fill(theme.hairline).frame(height: 0.5)
                     LabeledContent("下次还款日", value: due.formatted(.dateTime.year().month().day()))
                 }
             }
@@ -203,6 +235,25 @@ struct AccountDetailView: View {
                 quickActions(account)
             }
         }
+        .font(.subheadline)
+        .foregroundStyle(theme.text)
+        .tint(theme.accentText)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ledgerCard(radius: 22)
+    }
+
+    private func quickButton(_ title: String, icon: String, prominent: Bool = false,
+                             perform: @escaping () -> Void) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            perform()
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12).frame(minHeight: 36)
+                .foregroundStyle(prominent ? theme.accentForeground : theme.accentText)
+                .background(prominent ? theme.accent : theme.soft, in: Capsule())
+        }.buttonStyle(.plain)
     }
 
     @ViewBuilder private func quickActions(_ account: LedgerAccount) -> some View {
@@ -210,11 +261,11 @@ struct AccountDetailView: View {
         let creditDue = account.kind == .credit
             ? store.creditRowSummary(for: accountID, asOf: Date(), options: owners)?.statementOutstandingMinor
             : nil
-        if canQuickRecord || account.kind == .credit || account.kind != .loan {
+        if account.kind != .loan {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     if canQuickRecord {
-                        Button("记一笔") {
+                        quickButton("记一笔", icon: "plus") {
                             let draft = store.makeDraft(kind: .expense, defaultAccountID: account.id)
                             recorder = LedgerRecordPresentation(
                                 draft: draft,
@@ -222,32 +273,20 @@ struct AccountDetailView: View {
                                 usesOrdinaryPreferences: false
                             )
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
                     }
                     if account.kind == .credit {
                         if let due = creditDue, due > 0, account.currencyCode == "CNY" {
-                            Button("还本期账单") { action = .repay(due) }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
+                            quickButton("还本期账单", icon: "creditcard", prominent: true) { action = .repay(due) }
                                 .accessibilityIdentifier("account.quickRepayStatement")
                         } else {
-                            Button("还本期账单") {}
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .disabled(true)
+                            quickButton("还本期账单", icon: "creditcard") {}
+                                .disabled(true).opacity(0.5)
                         }
                         if account.bookID == bookAtOpening {
-                            Button("消费分期") { showsInstallments = true }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                            quickButton("消费分期", icon: "calendar") { showsInstallments = true }
                         }
                     }
-                    if account.kind != .loan {
-                        Button("调整余额") { action = .adjust }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                    }
+                    quickButton("调整余额", icon: "slider.horizontal.3") { action = .adjust }
                 }
                 .padding(.vertical, 2)
             }
@@ -260,93 +299,145 @@ struct AccountDetailView: View {
         }
     }
 
-    @ViewBuilder private func statement(_ account: LedgerAccount) -> some View {
+    private func statement(_ account: LedgerAccount) -> some View {
         let now = Date()
         let billing = CreditBillingCalendar()
-        if let closed = billing.latestClosedStatement(account: account, asOf: now),
-           let open = billing.statementMonth(containing: now, account: account) {
-            let amount = unbilled ? store.creditUnbilledChargesMinor(for: accountID, asOf: now, options: owners)
-                                  : store.creditStatementOutstandingMinor(for: accountID, asOf: now, options: owners)
-            Section("信用账单") {
-                Picker("账单状态", selection: $unbilled) { Text("已出账").tag(false); Text("未出账").tag(true) }
-                    .pickerStyle(.segmented)
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("信用账单").font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+            if let closed = billing.latestClosedStatement(account: account, asOf: now),
+               let open = billing.statementMonth(containing: now, account: account) {
+                let amount = unbilled ? store.creditUnbilledChargesMinor(for: accountID, asOf: now, options: owners)
+                                      : store.creditStatementOutstandingMinor(for: accountID, asOf: now, options: owners)
+                StatisticsChoicePicker(title: "账单状态", selection: $unbilled, choices: [false, true]) { $0 ? "未出账" : "已出账" }
                 LabeledContent((unbilled ? open : closed.month).formatted(.dateTime.year().month()) + (unbilled ? " · 未出账金额" : " · 剩余应还"),
                                value: display(amount, code: account.currencyCode))
+                    .font(.subheadline).monospacedDigit()
                 if !unbilled, let amount, amount > 0, canManage, !account.isArchived {
                     Button("还本期账单") { action = .repay(amount) }
                         .accessibilityIdentifier("account.repayStatement")
                 }
+            } else {
+                Text("尚未设置账单日").foregroundStyle(theme.muted)
             }
-        } else { Section("信用账单") { Text("尚未设置账单日").foregroundStyle(theme.muted) } }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ledgerCard()
     }
 
     private func statementRows(_ rows: [LedgerStore.AccountLedgerRow], account: LedgerAccount, asOf now: Date) -> [LedgerStore.AccountLedgerRow] {
         CreditBillingCalendar().filterStatementItems(rows, date: \.entry.accountingDate, account: account, unbilled: unbilled, cutoff: cutoff, asOf: now)
     }
 
-    private func transactions(_ account: LedgerAccount, rows: [LedgerStore.AccountLedgerRow]) -> some View {
+    @ViewBuilder private func transactions(_ account: LedgerAccount, rows: [LedgerStore.AccountLedgerRow]) -> some View {
         let billing = CreditBillingCalendar()
         let grouped = Dictionary(grouping: rows) { row in
             billing.statementMonthOrCalendarMonth(for: row.entry.accountingDate, account: account)
         }
-        return Section(account.kind == .credit ? "账单周期流水" : "账户流水") {
-            if grouped.isEmpty { Text("暂无流水").foregroundStyle(theme.muted) }
-            ForEach(grouped.keys.sorted(by: >), id: \.self) { month in
-                let items = grouped[month] ?? []
-                DisclosureGroup(isExpanded: Binding(get: { expanded.contains(month) }, set: { open in
-                    if open { expanded.insert(month) } else { expanded.remove(month) }
-                })) {
-                    ForEach(items, id: \.bookEntryID) { row in
-                        let detail = LedgerTransferCalculation(row.entry, accountID: accountID, currency: account.currencyCode)
-                        HStack(alignment: .center, spacing: 8) {
-                            Button {
-                                if row.entry.bookID == store.activeBookID {
-                                    selectedBill = row.entry
-                                } else {
-                                    error = "该流水归属其他账本，请切换至对应账本查看详情。"
-                                }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack {
-                                        Text(row.entry.category.isEmpty ? row.entry.kind.title : row.entry.category)
-                                            .foregroundStyle(theme.text)
-                                        Spacer()
-                                        let shownChange = detail.map(\.accountChange) ?? row.change
-                                        Text(displaySignedChange(shownChange, code: account.currencyCode))
-                                            .monospacedDigit()
-                                            .foregroundStyle(theme.billAmountColor(for: row.entry.kind))
-                                    }
-                                    Text(row.entry.accountingDate.formatted(.dateTime.month().day()) + " · 余额 " + display(row.balance, code: account.currencyCode))
-                                        .font(.caption)
-                                        .foregroundStyle(theme.muted)
-                                    if !row.entry.note.isEmpty {
-                                        Text(row.entry.note).font(.caption).foregroundStyle(theme.muted)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-
-                            if let detail, !amountsHidden {
-                                Button("汇率") { calculation = detail }
-                                    .font(.caption.weight(.semibold))
-                                    .buttonStyle(.bordered)
-                                    .buttonBorderShape(.capsule)
-                                    .controlSize(.mini)
-                                    .accessibilityLabel("查看汇率计算")
-                            }
-                        }
+        Text(account.kind == .credit ? "账单周期流水" : "账户流水")
+            .font(.footnote.weight(.medium)).foregroundStyle(theme.muted).padding(.horizontal, 6)
+        if grouped.isEmpty {
+            Text("暂无流水").foregroundStyle(theme.muted).padding(.horizontal, 6)
+        }
+        ForEach(grouped.keys.sorted(by: >), id: \.self) { month in
+            let items = grouped[month] ?? []
+            let isOpen = expanded.contains(month)
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        if isOpen { expanded.remove(month) } else { expanded.insert(month) }
                     }
                 } label: {
-                    HStack {
+                    HStack(spacing: 6) {
                         Text(month.formatted(.dateTime.year().month()))
+                        Text("\(items.count) 笔").font(.caption)
+                        Image(systemName: "chevron.right").font(.caption2)
+                            .rotationEffect(.degrees(isOpen ? 90 : 0))
                         Spacer()
-                        Text("\(items.count) 笔").font(.caption).foregroundStyle(theme.muted)
                     }
+                    .font(.footnote.weight(.medium)).foregroundStyle(theme.muted)
+                    .padding(.horizontal, 6).frame(minHeight: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(isOpen ? "已展开" : "已折叠")
+                if isOpen {
+                    LazyVStack(spacing: 0) {
+                        ForEach(items, id: \.bookEntryID) { row in
+                            if row.bookEntryID != items.first?.bookEntryID {
+                                Rectangle().fill(theme.hairline).frame(height: 0.5).padding(.leading, 56)
+                            }
+                            transactionRow(row, account: account)
+                        }
+                    }
+                    .background(theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: .black.opacity(theme.dark ? 0.14 : 0.045), radius: 6, y: 2)
+                    .transition(.opacity)
                 }
             }
         }
+    }
+
+    private func transactionRow(_ row: LedgerStore.AccountLedgerRow, account: LedgerAccount) -> some View {
+        let entry = row.entry
+        let detail = LedgerTransferCalculation(entry, accountID: accountID, currency: account.currencyCode)
+        let category = entry.bookID.flatMap { store.categories(in: $0).first { $0.id == entry.categoryID } }
+        let tint = category.map { ledgerCategoryTint($0.colorHex, dark: theme.dark) } ?? theme.accentText
+        let layout = dynamicType.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Button {
+                if entry.bookID == store.activeBookID {
+                    selectedBill = entry
+                } else {
+                    error = "该流水归属其他账本，请切换至对应账本查看详情。"
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    LedgerCategoryGlyph(category: category, fallback: entry.kind == .transfer ? "arrow.left.arrow.right" : "tag.fill")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(tint)
+                        .frame(width: 34, height: 34)
+                        .background(tint.opacity(theme.dark ? 0.22 : 0.12), in: Circle())
+                        .accessibilityHidden(true)
+                    layout {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(store.entryTitle(entry, categoryStyle: categoryDisplayStyle))
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(theme.text)
+                            Text(entry.accountingDate.formatted(.dateTime.month().day()))
+                                .font(.caption).foregroundStyle(theme.muted)
+                            if !entry.note.isEmpty {
+                                Text(entry.note).font(.caption).foregroundStyle(theme.muted)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: dynamicType.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
+                            Text(displaySignedChange(detail.map(\.accountChange) ?? row.change, code: account.currencyCode))
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .lineLimit(dynamicType.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.65)
+                                .foregroundStyle(theme.billAmountColor(for: entry.kind))
+                            Text("余额 " + display(row.balance, code: account.currencyCode))
+                                .font(.caption.monospacedDigit()).foregroundStyle(theme.muted)
+                                .lineLimit(dynamicType.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.75)
+                        }
+                        .layoutPriority(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let detail, !amountsHidden {
+                Button { calculation = detail } label: {
+                    Text("汇率").font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.accentText)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(theme.soft, in: Capsule())
+                        .fixedSize()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("查看汇率计算")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
     }
 
     @ViewBuilder private func management(_ account: LedgerAccount, hasRows: Bool) -> some View {
@@ -379,6 +470,7 @@ struct AccountDetailView: View {
                 if hasRows { error = "此账户仍有关联流水，请归档以保留历史记录。" }
                 else { openManagedAction(.delete) }
             }
+            .foregroundStyle(theme.destructive)
         }
     }
 
@@ -437,6 +529,7 @@ private struct AccountActionSheet: View {
     @State private var code = Int.random(in: 1000...9999)
     @State private var enteredCode = ""
     @State private var confirmsOpeningDeletion = false
+    @State private var confirmsAccountDeletion = false
     @State private var error: String?
     @State private var snapshot: LedgerAccount?
     @State private var terms = CreditTermsDraft()
@@ -466,6 +559,7 @@ private struct AccountActionSheet: View {
                             Toggle("修改期初日期", isOn: $changesDate)
                             if changesDate { DatePicker("新日期", selection: $date) }
                             Button("删除期初记录", role: .destructive) { confirmsOpeningDeletion = true }
+                                .foregroundStyle(theme.destructive)
                         }
                     }
                 case .repay(let minor):
@@ -481,9 +575,14 @@ private struct AccountActionSheet: View {
                     }
                 case .delete:
                     Section {
-                        Text("将从全部账本删除「\(account.name)」。输入 \(code) 确认。")
+                        Text("将从全部账本永久删除「\(account.name)」，此操作无法撤销。")
+                            .foregroundStyle(theme.destructive)
+                        Text("请输入校验码 \(String(code))。")
                         TextField("四位校验码", text: $enteredCode).keyboardType(.numberPad)
                             .accessibilityIdentifier("account.deletionCode")
+                        Button("永久删除账户", role: .destructive) { confirmsAccountDeletion = true }
+                            .foregroundStyle(ready ? theme.destructive : theme.muted)
+                            .disabled(!ready)
                     }
                 }
                 if let error { Text(error).foregroundStyle(theme.expense) }
@@ -492,9 +591,21 @@ private struct AccountActionSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(action == .delete ? "删除" : "确认") { commit() }.disabled(!ready)
+                    if action == .delete {
+                        Button("删除", role: .destructive) { confirmsAccountDeletion = true }
+                            .foregroundStyle(ready ? theme.destructive : theme.muted)
+                            .disabled(!ready)
+                    } else {
+                        Button("确认") { commit() }.disabled(!ready)
+                    }
                 }
             }
+        }
+        .confirmationDialog("永久删除资产账户「\(account.name)」？", isPresented: $confirmsAccountDeletion, titleVisibility: .visible) {
+            Button("永久删除账户", role: .destructive) { commit() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将从全部账本永久删除该空账户，此操作无法撤销。")
         }
         .confirmationDialog("删除期初记录并将期初余额清零？", isPresented: $confirmsOpeningDeletion, titleVisibility: .visible) {
             Button("删除期初记录", role: .destructive) { commit(deleteOpening: true) }

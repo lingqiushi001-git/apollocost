@@ -4,6 +4,7 @@ import SwiftUI
 struct HomeCalendarHeatmapView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @Binding var selectedDay: Date?
     let currencyCode: String
@@ -36,58 +37,24 @@ struct HomeCalendarHeatmapView: View {
         let activeDays = summaries.filter { $0.expense > 0 || $0.income > 0 }.count
 
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Button {
-                    withAnimation(.easeOut(duration: 0.22)) { isExpanded.toggle() }
-                } label: {
-                    HStack(spacing: 8) {
-                        Label("消费日历", systemImage: "calendar")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(theme.muted)
-                        Spacer(minLength: 4)
-                        if !isExpanded && selectedDay == nil && activeDays > 0 {
-                            Text("\(activeDays) 天有记录")
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(theme.muted)
-                        }
-                        if selectedDay == nil {
-                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(theme.muted)
-                                .frame(width: 28, height: 32)
-                        }
+            if dynamicType.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    calendarToggle(activeDays: activeDays)
+                    if selectedDay != nil {
+                        clearDayButton
+                    } else if activeDays > 0 {
+                        activityLabel(activeDays)
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isExpanded ? "收起日历" : "展开日历")
-
-                if selectedDay != nil {
-                    Button {
-                        selectedDay = nil
-                    } label: {
-                        Text("显示整月")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .foregroundStyle(theme.accentText)
-                            .background(theme.soft, in: Capsule())
+            } else {
+                HStack(spacing: 8) {
+                    calendarToggle(activeDays: activeDays)
+                    if selectedDay != nil {
+                        clearDayButton
+                        Button(action: toggleCalendar) { disclosureArrow.contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(isExpanded ? "收起日历" : "展开日历")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("清除日期筛选，显示整月流水")
-
-                    Button {
-                        withAnimation(.easeOut(duration: 0.22)) { isExpanded.toggle() }
-                    } label: {
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(theme.muted)
-                            .frame(width: 28, height: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isExpanded ? "收起日历" : "展开日历")
                 }
             }
 
@@ -124,6 +91,55 @@ struct HomeCalendarHeatmapView: View {
             }
         }
         .ledgerCard()
+    }
+
+    private func toggleCalendar() {
+        withAnimation(.easeOut(duration: 0.22)) { isExpanded.toggle() }
+    }
+
+    private func calendarToggle(activeDays: Int) -> some View {
+        Button(action: toggleCalendar) {
+            HStack(spacing: 8) {
+                Label("消费日历", systemImage: "calendar")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(theme.muted)
+                Spacer(minLength: 4)
+                if !dynamicType.isAccessibilitySize && !isExpanded && selectedDay == nil && activeDays > 0 {
+                    activityLabel(activeDays)
+                }
+                if dynamicType.isAccessibilitySize || selectedDay == nil { disclosureArrow }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isExpanded ? "收起日历" : "展开日历")
+    }
+
+    private var disclosureArrow: some View {
+        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(theme.muted)
+            .frame(width: 28, height: 32)
+    }
+
+    private func activityLabel(_ activeDays: Int) -> some View {
+        Text("\(activeDays) 天有记录")
+            .font(.caption).monospacedDigit().foregroundStyle(theme.muted)
+            .lineLimit(1).minimumScaleFactor(0.75)
+    }
+
+    private var clearDayButton: some View {
+        Button { selectedDay = nil } label: {
+            Text("显示整月")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .foregroundStyle(theme.accentText)
+                .background(theme.soft, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("清除日期筛选，显示整月流水")
     }
 
     private func dayCellView(_ cell: CalendarCell) -> some View {

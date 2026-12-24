@@ -436,3 +436,51 @@ date: 2026-12-20
   - **资产设置页**：确认已移除「显示借款入口」，仅清晰展示「账户列表显示借入账户 / 账户列表显示借出账户」。
   - **4 套主题配色抽检**：清瓷玉绿（浅/深）、晴光金融蓝（浅/深）、暖杏茶褐（浅）、极简石墨（深）对比度与胶囊/分割线协调一致，无穿帮。
 - **真机待验边界**：物理相机 OCR 实拍与方向归一化、真机 `apollocost://` 外链唤起流程仍待真机复验。
+
+---
+
+## 十二、iOS 1.0 体验精修 P4（L2 高频二级页清瓷统一 + 逻辑与铁律收口）（2026-12-24 已落地）
+
+> [!NOTE]
+> 本节严格保持 **Schema v45** 与既有 17 项核心财务规则，**零触碰 Mac 端**（未修改任何 Mac 源码、未运行 `prototype/scripts/build.sh`），全部改动仅限 5 个 iOS 视图文件与 3 份文档。
+
+### 12.1 协同方式与改动清单（5 视图文件 + 3 文档）
+- **协同方式**：探测本机 Codex 额度充足（5h 剩余 100%〔窗口已重置〕、7d 剩余 39%），经 `agy-powertools_external` 派发 Codex `GPT-6.3-Astra (high)` 在隔离临时 worktree 内完成 5 个 iOS 视图修改（`+391/-224`），经主代理逐行审查 diff 无越界后合入主工作区并清理临时目录。
+- **改动清单**：
+  - 预算中心：[BudgetCenterView.swift](../../ios-app/ApolloCostiOS/Views/BudgetCenterView.swift)（修复未设分类预算误报红字 `超支` Bug，未设预算隐藏空进度条与孤立 `—` 仅显 `本期支出 ¥X · 未设预算` / `未设预算`；新增 `BudgetPeriodLabel.compact(_:cycle:)` 消除 `2026年12月` 折行；周期切换升级为主题自适应 `StatisticsChoicePicker`；顶栏 `…` 移除 `开启预算功能` 开关；分类图标接 `ledgerCategoryTint` + 柔底圆，全量接入 `ledgerMoneyDisplay` 与 `0.5pt` 左缩进细线）；
+  - 搜索与账单详情：[LedgerSearchView.swift](../../ios-app/ApolloCostiOS/Views/LedgerSearchView.swift)（工具栏移除 `…` 设置开关保持纯粹检索；结果列表升级 `.insetGrouped` + 清瓷圆角卡与柔和投影；`LedgerBillRow` 深色分类图标提亮；`LedgerBillDetail` 统一 `.listRowBackground(theme.card)` 修复深色 `#1C1C1E` 漂移，顶部升级为 `44×44` 分类图标 + 类型胶囊 Hero 抬头，全量接入 `ledgerMoneyDisplay`）；
+  - 退款明细区：[RefundSheet.swift](../../ios-app/ApolloCostiOS/Views/RefundSheet.swift)（`RelatedTransactionSections` 零退款支出仅显示单行轻量「登记退款」，有退款时完整保留实付/已退/净额/凭证与撤销；全部 `Section` 对齐 `theme.card`）；
+  - 账户详情：[AccountDetailView.swift](../../ios-app/ApolloCostiOS/Views/AccountDetailView.swift)（主容器升级为清瓷 `ScrollView` + `LazyVStack`：摘要卡配 `36×36` 账户类型图标与轻量化主题胶囊快捷操作条；信用账单卡切换改用 `StatisticsChoicePicker`；流水区改用外置浅灰月份头 + 纯白容器卡 + `32×32` 分类图标 + `0.5pt` 左缩进细线，完整保留 R04 独立 `汇率` 胶囊、默认展开最近月份与 R08 归档恢复）；
+  - 首页日历 AX：[HomeCalendarHeatmapView.swift](../../ios-app/ApolloCostiOS/Views/HomeCalendarHeatmapView.swift)（`accessibility-extra-large` 下收起/展开标题栏改为上下纵排，彻底消除 `"消 / 费日历"` 与 `"3 天有 / 记录"` 断词折行）。
+
+### 12.2 7/7 纯 iOS/Core 本地门禁实测结果
+1. `CLANG_MODULE_CACHE_PATH=/tmp/apollocost-clang-cache swift test --package-path prototype --disable-sandbox --manifest-cache local`：**179/179** 通过（XCTest `13/13` + Swift Testing `166/166`，22 Suites，0 失败）
+2. `zsh prototype/scripts/run-core-regression.sh`：**5/5** 通过（`ALL 5 CORE REGRESSION SUITES PASSED`）
+3. `zsh prototype/scripts/verify-preference-migration.sh`：**32/32** 通过
+4. `zsh prototype/scripts/verify-complete-local-backup.sh`：**57/57** 通过
+5. `zsh ios-app/Verification/run-local-store-smoke.sh`：**7/7** 通过
+6. iOS 17 模拟器全源码 `swiftc -typecheck`：`IOS_TYPECHECK_PASS`（exit 0，0 错误）
+7. `git diff --check`：exit 0（零格式/空白问题）
+
+### 12.3 `iPhone 18 Pro`（iOS 27.2）实屏验收实测（`xcodebuild Debug ** BUILD SUCCEEDED **`）
+截图已留存至对话 artifact `p4-screenshots/` 并逐张目视确认：
+- **首页日历 AX（`accessibility-extra-large`）**：`"消费日历"` 与 `"3 天有记录"` 上下纵排完整显示，零中文断词。
+- **预算中心（浅/深色）**：未设预算「餐饮」显示 `本期支出 ¥36.80 · 未设预算`（无红字 `超支`），其余未设预算分类仅单行 `未设预算`（无空进度条）；顶部 `2026年12月` 单行居中；`周 / 月 / 年` 为清瓷主题胶囊；`…` 菜单已无 `开启预算功能` 开关。
+- **搜索账单（浅/深色）**：工具栏仅留 `筛选` 与 `排序`；汇总卡带柔和投影；明细列表为清瓷圆角白卡/深墨卡。
+- **账户详情（浅/深色）**：摘要卡配类型图标与轻量化胶囊快捷操作条；外置浅灰月份头 + 纯白容器卡 + 分类图标；点击独立 `汇率` 胶囊仅弹「汇率计算」半高抽屉不误触详情页。
+- **账单详情（浅/深色）**：深色态卡片表面恢复清瓷 `#161D1C`（无 `#1C1C1E` 漂移）；顶部 `44×44` 分类图标 + `支出` 胶囊 + `$9.90` Hero 抬头清爽；零退款消费底部仅单行轻量「登记退款」。
+
+### 12.4 P4.1 用户实屏验收 3 点整改（2026-12-24 已落地，待用户确认提交）
+- **协同方式**：探测 Codex 额度充足（5h 剩余 100%、7d 剩余 38%，`decision: "CODEX"`），经 `agy-powertools_external` 派发本机 Codex `gpt-6.3-astra (high)` 完成 20 个 Swift 文件修改与 7/7 门禁验证；后续在实屏目视审查发现统计筛选行偏高，微调 `StatsSupportingViews.swift` 收敛行高并复验 `IOS_TYPECHECK_PASS`。全程零触碰 Mac 端与 `prototype/scripts/build.sh`。
+- **3 点整改明细**：
+  1. **全站删除按钮红化 + 强制二次确认弹窗**：`LedgerTheme.swift` 新增独立 `destructive` 警示红（浅 `#D64535` / 深 `#FF6B5B`，不随 `LedgerColorMode` 变色）；修复 `LedgerPresentationPreferences` / `LedgerForm` 覆盖系统破坏性红的问题，全站 12 处删除/撤销/移除/还原按钮统一显式红化；补齐 **删除空资产账户（`AccountActionSheet(.delete)` 校验码后表单内与顶栏红色按钮 + `.confirmationDialog` 二次确认）**、**清空搜索历史**、**删除分期计划（保留账单/连带账单两档）**、**还原默认颜色和图标** 的 `.confirmationDialog` 确认弹窗。
+  2. **检索和筛选页面舒展排版美化**：`LedgerSearchView` 快捷搜索升级清瓷白卡、胶囊/汇总卡增留白与投影、`PaymentRows` 改 `top/bottom: 8pt`；`LedgerSearchFilterSheet` 与 `StatisticsFilterSheet` 统一 `defaultMinListRowHeight: 48`、`listSectionSpacing: 16`、`checkmark.circle.fill / circle` 清爽勾选行（统计筛选收敛为 `minHeight: 36pt` + `padding(.vertical, 2)`，整屏完整展示全部 5 个账户无空旷感），并补充表单底部「重置全部筛选」。
+  3. **账户详情快照余额右置 + 个性化分类展示层级**：Core 新增 `LedgerCategoryDisplayStyle`（`parentAndChild` / `parentOnly` / `childOnly`，默认 `.childOnly` 兼容存量）、`LedgerLocalPreferenceSnapshot.RecordValues.categoryDisplayStyle`（带白名单校验，Schema v45 不变）及 `LedgerStore.formattedCategoryName` / `entryTitle(_:categoryStyle:)`；`PersonalizationSettingsView` 新增「账单与分类展示」Picker 与实时预览；`AccountDetailView` 将快照余额移至右侧变动金额下方右对齐（左侧保留分类名 + 日期/备注）；`LedgerBillRow`、`LedgerBillDetail`、`CategoryStatsDetailView` 全量接入。
+- **7/7 纯 iOS/Core 本地门禁**：Core `181/181`（XCTest 13 + Swift Testing 168，22 Suites）、核心回归 `5/5`（531/531 项，第 5 套在临时目录做 iOS 适配不触碰 Mac 视图）、偏好迁移 `32/32`、完整备份恢复 `57/57`、iOS 本地存储冒烟 `7/7`、iOS 17 `swiftc -typecheck` `IOS_TYPECHECK_PASS`、`git diff --check` exit 0。（另跑通 23/23 补充检查，66 个受保护文件校验一致。）
+- **`iPhone 18 Pro`（iOS 27.2）实屏截图验收（artifact `p4-1-screenshots/`）**：
+  - 账户详情（浅/深色）：快照余额清晰右置于变动金额下方；
+  - 账户管理 & 删除空账户「英镑钱包」：管理抽屉「删除账户」鲜明警示红，输入校验码前灰/后红，点击弹原生 Liquid Glass `.confirmationDialog`（*注：iOS 27 popover 样式不显示独立「取消」按钮，点击弹窗外侧即可取消*）；
+  - 账单详情底部「删除账单」：鲜明警示红；
+  - 搜索页 + 账单筛选抽屉（浅/深色，含展开账户）+ 统计筛选抽屉（行高微调后重截）：清瓷舒展、整屏比例匀称；
+  - 个性化设置切换：`一级 + 二级`（`餐饮 · 三餐` / `交通 · 地铁`）、`仅一级分类`（`餐饮` / `交通`）即时生效，验完已恢复默认「仅二级分类」与浅色模式。
+- **当前状态**：尚未执行 `git commit` / `git push`，待用户验收后确认提交。

@@ -1,5 +1,59 @@
 import Foundation
 
+public enum LedgerCategoryDisplayStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case parentAndChild
+    case parentOnly
+    case childOnly
+
+    public var id: Self { self }
+
+    public var chineseTitle: String {
+        switch self {
+        case .parentAndChild: return "一级 + 二级"
+        case .parentOnly: return "仅一级分类"
+        case .childOnly: return "仅二级分类"
+        }
+    }
+
+    public var englishTitle: String {
+        switch self {
+        case .parentAndChild: return "Parent & subcategory"
+        case .parentOnly: return "Parent only"
+        case .childOnly: return "Subcategory only"
+        }
+    }
+
+    public var example: String {
+        switch self {
+        case .parentAndChild: return "餐饮 · 三餐"
+        case .parentOnly: return "餐饮"
+        case .childOnly: return "三餐"
+        }
+    }
+
+    public static func resolve(from raw: String?) -> Self {
+        raw.flatMap(Self.init(rawValue:)) ?? .childOnly
+    }
+
+    public static func format(
+        category: LedgerCategory?,
+        fallbackName: String,
+        categories: [LedgerCategory],
+        style: Self
+    ) -> String {
+        guard let category else { return fallbackName }
+        guard let parentID = category.parentID,
+              let parent = categories.first(where: { $0.id == parentID }) else {
+            return category.name
+        }
+        switch style {
+        case .parentAndChild: return "\(parent.name) · \(category.name)"
+        case .parentOnly: return parent.name
+        case .childOnly: return category.name
+        }
+    }
+}
+
 public enum LedgerIOSDockItem: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
     case book, trend, asset, settings, saving, add, assistant
 
