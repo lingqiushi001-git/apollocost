@@ -4,6 +4,7 @@ import SwiftUI
 private let savingsViewBoundary = "仅更新目标进度，不会转账或改变账户余额。"
 
 struct SavingsView: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -17,8 +18,14 @@ struct SavingsView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    Text(savingsViewBoundary).font(.subheadline).foregroundStyle(theme.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading).ledgerCard()
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle").foregroundStyle(theme.accentText)
+                        Text(savingsViewBoundary)
+                    }
+                    .font(.subheadline).foregroundStyle(theme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(theme.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     if let book = store.activeBook {
                         Label(book.name, systemImage: "book.closed").font(.subheadline.weight(.semibold))
                         if book.currencyCode != "CNY" {
@@ -28,7 +35,8 @@ struct SavingsView: View {
                                 unavailable("此账本已归档或当前只读，存钱计划暂不可修改。")
                             }
                             if store.savingsPlans.isEmpty {
-                                ContentUnavailableView("暂无存钱计划", systemImage: "target")
+                                ContentUnavailableView("暂无存钱计划", systemImage: "target",
+                                                       description: Text("点右上角加号，为旅行、备用金等目标设立存钱计划。"))
                             }
                             ForEach(store.savingsPlans) { plan in planCard(plan, bookID: book.id) }
                         }
@@ -98,18 +106,18 @@ struct SavingsView: View {
                     }.accessibilityLabel("管理存钱计划")
                 }
             }
-            Text(Money.display(balance)).ledgerHero(30).minimumScaleFactor(0.6).lineLimit(1)
-                .accessibilityLabel("已存 " + Money.display(balance))
+            Text(moneyDisplay.amount(balance)).ledgerHero(30).minimumScaleFactor(0.6).lineLimit(1)
+                .accessibilityLabel("已存 " + moneyDisplay.amount(balance))
             ProgressView(value: min(progress, 1))
                 .tint(theme.accent)
                 .accessibilityLabel("存钱进度")
                 .accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0...1))))
             VStack(alignment: .leading, spacing: 4) {
                 LabeledContent("进度", value: progress.formatted(.percent.precision(.fractionLength(0...1))))
-                LabeledContent("目标", value: Money.display(plan.targetMinor))
-                LabeledContent("还需", value: Money.display(max(plan.targetMinor - balance, 0)))
+                LabeledContent("目标", value: moneyDisplay.amount(plan.targetMinor))
+                LabeledContent("还需", value: moneyDisplay.amount(max(plan.targetMinor - balance, 0)))
             }.font(.subheadline).monospacedDigit().foregroundStyle(theme.muted)
-            Divider()
+            Rectangle().fill(theme.hairline).frame(height: 0.5)
             LabeledContent("参考账户", value: accountName(plan.associatedAccountID)).font(.subheadline)
             if canWrite {
                 ViewThatFits(in: .horizontal) {
@@ -117,7 +125,7 @@ struct SavingsView: View {
                     VStack(alignment: .leading) { planActions(plan, bookID: bookID) }
                 }
             }
-            Divider()
+            Rectangle().fill(theme.hairline).frame(height: 0.5)
             DisclosureGroup("存取记录") {
                 if plan.movements.isEmpty {
                     Text("暂无存取记录").font(.footnote).foregroundStyle(theme.muted)
@@ -125,7 +133,7 @@ struct SavingsView: View {
                 }
                 ForEach(plan.movements.reversed()) { movement in
                     LabeledContent {
-                        Text((movement.direction == .deposit ? "+" : "−") + Money.display(movement.amountMinor))
+                        Text((movement.direction == .deposit ? "+" : "−") + moneyDisplay.amount(movement.amountMinor))
                             .monospacedDigit()
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
@@ -140,12 +148,24 @@ struct SavingsView: View {
     }
 
     @ViewBuilder private func planActions(_ plan: LedgerSavingsPlan, bookID: UUID) -> some View {
-        Button("更改账户") { request = .init(bookID: bookID, action: .account(plan)) }
-            .buttonStyle(.bordered)
-        Button("取出") { request = .init(bookID: bookID, action: .movement(plan, .withdrawal)) }
-            .buttonStyle(.bordered).disabled((plan.balanceMinor ?? 0) == 0)
-        Button("存入") { request = .init(bookID: bookID, action: .movement(plan, .deposit)) }
-            .buttonStyle(.borderedProminent)
+        planButton("更改账户", icon: "wallet.pass", bookID: bookID, action: .account(plan))
+        planButton("取出", icon: "minus.circle", bookID: bookID, action: .movement(plan, .withdrawal))
+            .disabled((plan.balanceMinor ?? 0) == 0)
+        planButton("存入", icon: "plus.circle", bookID: bookID, action: .movement(plan, .deposit), prominent: true)
+    }
+
+    private func planButton(_ title: String, icon: String, bookID: UUID,
+                            action: SavingsViewRequest.Action, prominent: Bool = false) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            request = .init(bookID: bookID, action: action)
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12).frame(minHeight: 36)
+                .foregroundStyle(prominent ? theme.accentForeground : theme.accentText)
+                .background(prominent ? theme.accent : theme.soft, in: Capsule())
+        }.buttonStyle(.plain)
     }
 
     private func accountName(_ id: UUID?) -> String {
@@ -176,6 +196,7 @@ private struct SavingsViewRequest: Identifiable {
 }
 
 private struct SavingsViewEditor: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -211,7 +232,7 @@ private struct SavingsViewEditor: View {
                     case .account:
                         accountPicker
                     case .movement(let plan, let direction):
-                        LabeledContent(plan.name, value: Money.display(plan.balanceMinor ?? 0))
+                        LabeledContent(plan.name, value: moneyDisplay.amount(plan.balanceMinor ?? 0))
                         TextField(direction.title + "金额（¥）", text: $amount).keyboardType(.decimalPad)
                     }
                 } footer: { Text(savingsViewBoundary) }
@@ -220,6 +241,8 @@ private struct SavingsViewEditor: View {
                         .foregroundStyle(theme.expense)
                 }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .navigationTitle(request.action.title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }

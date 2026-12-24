@@ -43,6 +43,7 @@ struct AccountChoice: View {
 }
 
 struct SplitPaymentEditor: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
@@ -221,6 +222,8 @@ struct SplitPaymentEditor: View {
             if let message { Text(message).foregroundStyle(theme.expense) }
             Button("应用付款方式", action: apply)
         }
+        .environment(\.defaultMinListRowHeight, 48)
+        .listSectionSpacing(16)
         .safeAreaInset(edge: .top, spacing: 0) {
             if combination {
                 balanceBar
@@ -254,8 +257,8 @@ struct SplitPaymentEditor: View {
 
     private var balanceBar: some View {
         let summary = LedgerIOSSplitBalanceSummary.evaluate(totalText: total, lineAmountTexts: lines.map(\.amountText))
-        let totalLabel: String = summary.totalMinor.map(Money.display)
-            ?? (summary.allocatedMinor > 0 ? Money.display(summary.allocatedMinor) + " (自动)" : "未填")
+        let totalLabel: String = summary.totalMinor.map { moneyDisplay.amount($0) }
+            ?? (summary.allocatedMinor > 0 ? moneyDisplay.amount(summary.allocatedMinor) + " (自动)" : "未填")
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -264,7 +267,7 @@ struct SplitPaymentEditor: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("已分").font(.caption2).foregroundStyle(theme.muted)
-                    Text(Money.display(summary.allocatedMinor)).font(.caption.bold()).foregroundStyle(theme.text)
+                    Text(moneyDisplay.amount(summary.allocatedMinor)).font(.caption.bold()).foregroundStyle(theme.text)
                 }
                 Spacer()
                 balanceBadge(for: summary.status)
@@ -299,14 +302,14 @@ struct SplitPaymentEditor: View {
                 .foregroundStyle(theme.income)
                 .background(theme.income.opacity(0.14), in: Capsule())
         case .remaining(let remaining):
-            Text("待分 \(Money.display(remaining))")
+            Text("待分 \(moneyDisplay.amount(remaining))")
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
                 .foregroundStyle(theme.accentText)
                 .background(theme.soft, in: Capsule())
         case .exceeded(let over):
-            Text("超出 \(Money.display(over))")
+            Text("超出 \(moneyDisplay.amount(over))")
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)

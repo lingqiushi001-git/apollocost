@@ -2,6 +2,7 @@ import ApolloCostCore
 import SwiftUI
 
 struct TemplatesView: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -96,7 +97,7 @@ struct TemplatesView: View {
             if expanded { collapsed.remove(kind) } else { collapsed.insert(kind) }
         })) {
             ForEach(templates) { template in
-                Divider()
+                Rectangle().fill(theme.hairline).frame(height: 0.5).padding(.leading, 46)
                 templateRow(template)
             }
         } label: {
@@ -107,7 +108,8 @@ struct TemplatesView: View {
     private func templateRow(_ template: LedgerRecordTemplate) -> some View {
         let entry = template.entry
         let category = store.categories.first { $0.id == entry.categoryID }
-        let tint = category.map { ledgerSwatch($0.colorHex) } ?? theme.color(for: entry.kind)
+        let categoryStyle = LedgerCategoryDisplayStyle.resolve(from: store.recordPreferencesSnapshot.categoryDisplayStyle)
+        let tint = category.map { ledgerCategoryTint($0.colorHex, dark: theme.dark) } ?? theme.color(for: entry.kind)
         let detailsLayout = dynamicType.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
@@ -116,17 +118,17 @@ struct TemplatesView: View {
                 HStack(alignment: .top, spacing: 10) {
                     LedgerCategoryGlyph(category: category, fallback: entry.kind == .transfer ? "arrow.left.arrow.right" : "tag.fill")
                         .foregroundStyle(tint).frame(width: 36, height: 36)
-                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .background(tint.opacity(theme.dark ? 0.22 : 0.12), in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityHidden(true)
                     detailsLayout {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(template.name).font(.subheadline.bold()).foregroundStyle(theme.text)
-                            Text(category.map { store.categoryDisplayName(for: $0) } ?? entry.category)
+                            Text(store.formattedCategoryName(for: category, fallbackName: entry.category, style: categoryStyle))
                             Text(accountLabel(template))
                             if !entry.note.isEmpty { Text(entry.note).lineLimit(2) }
                         }.font(.caption).foregroundStyle(theme.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(LedgerMoneyDisplayOptions().entryAmount(entry))
+                        Text(moneyDisplay.entryAmount(entry))
                             .font(.subheadline.weight(.semibold)).monospacedDigit()
                             .foregroundStyle(theme.color(for: entry.kind)).minimumScaleFactor(0.75)
                     }
@@ -239,6 +241,8 @@ public struct SaveAsTemplateSheet: View {
                     Text(message).font(.footnote).foregroundStyle(theme.expense)
                 }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .navigationTitle("存为模板").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }

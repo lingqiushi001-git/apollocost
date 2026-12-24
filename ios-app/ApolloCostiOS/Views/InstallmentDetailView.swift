@@ -2,6 +2,7 @@ import ApolloCostCore
 import SwiftUI
 
 struct InstallmentDetailView: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
@@ -22,9 +23,9 @@ struct InstallmentDetailView: View {
                 Section {
                     Text(plan.name).font(.headline)
                     LabeledContent("合同本金") {
-                        Text(Money.display(plan.principalMinor)).ledgerHero(28).monospacedDigit()
+                        Text(moneyDisplay.amount(plan.principalMinor)).ledgerHero(28).monospacedDigit()
                     }
-                    LabeledContent("合同总利息", value: Money.display(plan.interestMinor)).monospacedDigit()
+                    LabeledContent("合同总利息", value: moneyDisplay.amount(plan.interestMinor)).monospacedDigit()
                     LabeledContent("账户", value: store.accounts.first { $0.id == plan.creditAccountID }?.name ?? "未知账户")
                     LabeledContent("分类", value: store.categories.first { $0.id == plan.categoryID }?.name ?? "未知分类")
                 }
@@ -39,6 +40,8 @@ struct InstallmentDetailView: View {
                 ContentUnavailableView("当前账本中找不到计划", systemImage: "calendar.badge.exclamationmark")
             }
         }
+        .environment(\.defaultMinListRowHeight, 48)
+        .listSectionSpacing(16)
         .navigationTitle("计划详情").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $edit) { InstallmentEditor(request: $0) }
         .sheet(item: $operation, onDismiss: { if plan == nil { dismiss() } }) { request in
@@ -57,17 +60,17 @@ struct InstallmentDetailView: View {
             LabeledContent("已入账利息", value: aggregate(actual, interest: true, exact: plan.precisionDigits == 3))
             LabeledContent("待入账本金", value: aggregate(pending, interest: false, exact: plan.precisionDigits == 3))
             LabeledContent("待入账利息", value: aggregate(pending, interest: true, exact: plan.precisionDigits == 3))
-            LabeledContent("提前计入的待入账欠款", value: projection.map { Money.display($0.virtualDebtMinor) } ?? "不可用")
-            LabeledContent("本金占用额度", value: projection.map { Money.display($0.reservedPrincipalMinor) } ?? "不可用")
-            LabeledContent("利息占用额度", value: projection.map { Money.display($0.reservedInterestMinor) } ?? "不可用")
-            LabeledContent("剩余专项恢复额度", value: projection.map { Money.display($0.remainingRestorationMinor) } ?? "不可用")
+            LabeledContent("提前计入的待入账欠款", value: projection.map { moneyDisplay.amount($0.virtualDebtMinor) } ?? "不可用")
+            LabeledContent("本金占用额度", value: projection.map { moneyDisplay.amount($0.reservedPrincipalMinor) } ?? "不可用")
+            LabeledContent("利息占用额度", value: projection.map { moneyDisplay.amount($0.reservedInterestMinor) } ?? "不可用")
+            LabeledContent("剩余专项恢复额度", value: projection.map { moneyDisplay.amount($0.remainingRestorationMinor) } ?? "不可用")
         }.monospacedDigit()
     }
 
     private func aggregate(_ terms: [LedgerInstallmentTerm], interest: Bool, exact: Bool) -> String {
         let amount = try? LedgerInstallmentDomain.contractAmount(for: terms, component: interest ? .interest : .principal,
                                                                 precisionDigits: exact ? 3 : 2)
-        return amount.map(InstallmentAmount.text) ?? "不可用"
+        return amount.map { InstallmentAmount.text($0, moneyDisplay: moneyDisplay) } ?? "不可用"
     }
 
     private func configuration(_ plan: LedgerInstallmentPlan) -> some View {
@@ -82,7 +85,7 @@ struct InstallmentDetailView: View {
                 LabeledContent("利息占额", value: plan.interestCreditOccupancyMode == "upfront" ? "创建时全额占用" : "分期占用")
                 LabeledContent("本金计欠", value: plan.principalDebtMode == .upfront ? "创建时计入" : "分期计入")
                 LabeledContent("利息计欠", value: plan.interestDebtMode == .upfront ? "创建时计入" : "分期计入")
-                LabeledContent("合同恢复额度", value: Money.display(plan.creditRestorationMinor ?? 0)).monospacedDigit()
+                LabeledContent("合同恢复额度", value: moneyDisplay.amount(plan.creditRestorationMinor ?? 0)).monospacedDigit()
                 LabeledContent("可报销", value: plan.isReimbursable == true ? "是" : "否")
                 LabeledContent("不计收支", value: plan.excludeFromIncomeExpense == true ? "是" : "否")
                 LabeledContent("不计预算", value: plan.excludeFromBudget == true ? "是" : "否")
@@ -121,6 +124,7 @@ struct InstallmentDetailView: View {
 }
 
 private struct InstallmentTermRow: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @Environment(\.ledgerTheme) private var theme
     let term: LedgerInstallmentTerm
     let entries: [LedgerEntry]
@@ -135,16 +139,16 @@ private struct InstallmentTermRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             LabeledContent("第 \(term.sequence) 期", value: status).font(.headline)
-            Text("本金 \(InstallmentAmount.term(term, interest: false))　利息 \(InstallmentAmount.term(term, interest: true))")
+            Text("本金 \(InstallmentAmount.term(term, interest: false, moneyDisplay: moneyDisplay))　利息 \(InstallmentAmount.term(term, interest: true, moneyDisplay: moneyDisplay))")
                 .monospacedDigit()
             let format = Date.FormatStyle(date: .abbreviated, time: .shortened, timeZone: TimeZone(identifier: zone) ?? .current)
             Text("计划时间　" + term.plannedAt.formatted(format))
             if let date = term.closedWithoutPostingAt { Text("完结时间　" + date.formatted(format)) }
             if let id = term.postedPrincipalEntryID, let entry = entries.first(where: { $0.id == id }) {
-                Text("本金账单　" + entry.date.formatted(format) + "　" + Money.display(entry.amountMinor)).monospacedDigit()
+                Text("本金账单　" + entry.date.formatted(format) + "　" + moneyDisplay.amount(entry.amountMinor)).monospacedDigit()
             }
             if let id = term.postedInterestEntryID, let entry = entries.first(where: { $0.id == id }) {
-                Text("利息账单　" + entry.date.formatted(format) + "　" + Money.display(entry.amountMinor)).monospacedDigit()
+                Text("利息账单　" + entry.date.formatted(format) + "　" + moneyDisplay.amount(entry.amountMinor)).monospacedDigit()
             }
         }.font(.subheadline).foregroundStyle(theme.text).padding(.vertical, 3)
     }
@@ -158,6 +162,7 @@ private struct InstallmentActionRequest: Identifiable {
 }
 
 private struct InstallmentActionSheet: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
@@ -183,9 +188,9 @@ private struct InstallmentActionSheet: View {
                 if let postedMinor {
                     Section("已成功入账 \(count) 期") {
                         if let postedMilles {
-                            LabeledContent("合同精确本息", value: InstallmentAmount.text(.milles(postedMilles))).monospacedDigit()
+                            LabeledContent("合同精确本息", value: InstallmentAmount.text(.milles(postedMilles), moneyDisplay: moneyDisplay)).monospacedDigit()
                         }
-                        LabeledContent("实际入账本息", value: Money.display(postedMinor)).monospacedDigit()
+                        LabeledContent("实际入账本息", value: moneyDisplay.amount(postedMinor)).monospacedDigit()
                         Button("去还款") {
                             guard controller.canWrite(bookID: plan.bookID) else { error = "账本已变化，请重新打开。"; return }
                             repayment = .init(draft: store.makeRepaymentDraft(accountID: plan.creditAccountID, initialAmountMinor: postedMinor))
@@ -198,7 +203,7 @@ private struct InstallmentActionSheet: View {
                         case .post:
                             Stepper("本次入账 \(count) 期", value: $count, in: 1...max(1, pending.count))
                             if let total = try? LedgerInstallmentDomain.postingAmountMinor(for: Array(pending.prefix(count))) {
-                                LabeledContent("实际入账本息", value: Money.display(total)).monospacedDigit()
+                                LabeledContent("实际入账本息", value: moneyDisplay.amount(total)).monospacedDigit()
                             }
                             Button("确认入账") { post(advance: true) }
                         case .finish:
@@ -232,6 +237,8 @@ private struct InstallmentActionSheet: View {
                 }
                 if let error { Text(error).foregroundStyle(theme.expense) }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .navigationTitle(request.kind.rawValue).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(postedMinor == nil ? "取消" : "关闭") { dismiss() } } }
             .sheet(item: $repayment, onDismiss: { dismiss() }) { QuickRecordSheet(presentation: $0) }

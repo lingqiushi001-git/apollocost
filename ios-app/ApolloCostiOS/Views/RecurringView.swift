@@ -12,6 +12,7 @@ extension LedgerRecurringEntryKind {
 }
 
 struct RecurringView: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
@@ -57,7 +58,7 @@ struct RecurringView: View {
                                 HStack {
                                     Text(plan.name).font(.headline)
                                     Spacer()
-                                    Text(plan.nominalDisplay).ledgerHero(19).monospacedDigit()
+                                    Text(plan.nominalDisplay(using: moneyDisplay)).ledgerHero(19).monospacedDigit()
                                         .foregroundStyle(theme.color(for: plan.kind.ledgerEntryKind))
                                 }
                                 Text(plan.stateLabel(now: Date())).font(.caption).foregroundStyle(theme.muted)
@@ -67,6 +68,8 @@ struct RecurringView: View {
                 }
                 if let notice { Text(notice).foregroundStyle(theme.muted) }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .navigationTitle("周期记账").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
@@ -85,9 +88,9 @@ struct RecurringView: View {
 }
 
 private extension LedgerRecurringPlan {
-    var nominalDisplay: String {
-        if let foreignAmount { return LedgerCurrency.display(foreignAmount.originalMinor, code: foreignAmount.currencyCode) }
-        return Money.display(amountMinor)
+    func nominalDisplay(using moneyDisplay: LedgerMoneyDisplayOptions) -> String {
+        if let foreignAmount { return moneyDisplay.currency(foreignAmount.originalMinor, code: foreignAmount.currencyCode) }
+        return moneyDisplay.amount(amountMinor)
     }
 
     func stateLabel(now: Date) -> String {
@@ -102,6 +105,7 @@ private extension LedgerRecurringPlan {
 }
 
 struct RecurringDetailView: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
@@ -122,12 +126,12 @@ struct RecurringDetailView: View {
                 LedgerForm {
                     Section(plan.name) {
                         LabeledContent(plan.kind.title) {
-                            Text(plan.nominalDisplay).ledgerHero(23).monospacedDigit()
+                            Text(plan.nominalDisplay(using: moneyDisplay)).ledgerHero(23).monospacedDigit()
                                 .foregroundStyle(theme.color(for: plan.kind.ledgerEntryKind))
                         }
                         if let foreign = plan.foreignAmount {
                             LabeledContent("计划汇率", value: foreign.exchangeRate)
-                            LabeledContent("计划折算金额", value: Money.display(plan.amountMinor))
+                            LabeledContent("计划折算金额", value: moneyDisplay.amount(plan.amountMinor))
                         }
                         if let transfer = plan.transfer {
                             LabeledContent("转出账户", value: accountName(transfer.fromAccountID))
@@ -140,7 +144,11 @@ struct RecurringDetailView: View {
                             }
                         } else {
                             LabeledContent("账户", value: accountName(plan.accountID))
-                            LabeledContent("分类", value: store.categories(in: plan.bookID).first { $0.id == plan.categoryID }?.name ?? "分类不可用")
+                            let category = store.categories(in: plan.bookID).first { $0.id == plan.categoryID }
+                            let categoryStyle = LedgerCategoryDisplayStyle.resolve(from: store.recordPreferencesSnapshot.categoryDisplayStyle)
+                            LabeledContent("分类", value: store.formattedCategoryName(
+                                for: category, fallbackName: "分类不可用", in: plan.bookID, style: categoryStyle
+                            ))
                         }
                         if !plan.note.isEmpty { LabeledContent("备注", value: plan.note) }
                         if let tagIDs = plan.tagIDs {
@@ -197,13 +205,15 @@ struct RecurringDetailView: View {
                                         .font(.caption).foregroundStyle(theme.muted)
                                     if let rate = item.executionExchangeRate,
                                        let amounts = plan.postingAmounts(at: rate) {
-                                        Text("\(Money.display(amounts.principal)) · 执行参考汇率 \(rate) · \(item.rateSource?.rawValue ?? "")").font(.caption).monospacedDigit()
+                                        Text("\(moneyDisplay.amount(amounts.principal)) · 执行参考汇率 \(rate) · \(item.rateSource?.rawValue ?? "")").font(.caption).monospacedDigit()
                                     }
                                 }.padding(.vertical, 2)
                             }
                         }
                     }
                 }
+                .environment(\.defaultMinListRowHeight, 48)
+                .listSectionSpacing(16)
                 .sheet(isPresented: $editing) {
                     RecurringEditor(originBookID: plan.bookID, plan: plan) { destination in
                         message = "计划已保存到“\(destination)”。"
@@ -241,7 +251,7 @@ struct RecurringDetailView: View {
     private func accountName(_ id: UUID?) -> String { id.map { store.accountName($0) } ?? "外部账户" }
 
     private func amountWithAccount(_ minor: Int64, account: UUID?, plan: LedgerRecurringPlan) -> String {
-        LedgerCurrency.display(minor, code: plan.foreignAmount?.currencyCode ?? "CNY") + " · " + accountName(account)
+        moneyDisplay.currency(minor, code: plan.foreignAmount?.currencyCode ?? "CNY") + " · " + accountName(account)
     }
 
     private func canPost(_ plan: LedgerRecurringPlan, now: Date) -> Bool {
@@ -273,19 +283,21 @@ struct RecurringDetailView: View {
                         LabeledContent("账户", value: accountName(item.plan.accountID))
                     }
                     if let rate = item.rate {
-                        LabeledContent("原币金额", value: item.plan.nominalDisplay)
+                        LabeledContent("原币金额", value: item.plan.nominalDisplay(using: moneyDisplay))
                         LabeledContent("本次执行汇率", value: rate)
                     }
-                    LabeledContent("入账本金", value: Money.display(item.amounts.principal))
+                    LabeledContent("入账本金", value: moneyDisplay.amount(item.amounts.principal))
                     if item.amounts.fee > 0 {
-                        LabeledContent("手续费", value: Money.display(item.amounts.fee) + " · " + accountName(item.plan.transfer?.feeAccountID))
+                        LabeledContent("手续费", value: moneyDisplay.amount(item.amounts.fee) + " · " + accountName(item.plan.transfer?.feeAccountID))
                     }
                     if item.amounts.discount > 0 {
-                        LabeledContent("优惠", value: Money.display(item.amounts.discount) + " · " + accountName(item.plan.transfer?.discountAccountID))
+                        LabeledContent("优惠", value: moneyDisplay.amount(item.amounts.discount) + " · " + accountName(item.plan.transfer?.discountAccountID))
                     }
                 }
                 if let confirmationError { Text(confirmationError).foregroundStyle(theme.expense) }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .navigationTitle("确认本次入账").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { pending = nil } }

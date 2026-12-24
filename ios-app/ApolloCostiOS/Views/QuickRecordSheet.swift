@@ -31,6 +31,7 @@ struct LedgerRecordPresentation: Identifiable {
 struct QuickRecordSheet: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
     @StateObject private var draft: EntryDraft
@@ -203,6 +204,8 @@ struct QuickRecordSheet: View {
                             .disabled(isTemplateFlow && !controller.canWrite(bookID: recordBookID))
                     }
                 }
+                .environment(\.defaultMinListRowHeight, 48)
+                .listSectionSpacing(16)
                 .navigationTitle("选择分类")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -288,16 +291,19 @@ struct QuickRecordSheet: View {
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 40, height: 40).background(theme.card, in: Circle()) }
-                .buttonStyle(.plain).accessibilityLabel("关闭记账")
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").frame(width: 40, height: 40)
+                    .background(theme.card, in: Circle())
+                    .shadow(color: .black.opacity(theme.dark ? 0.18 : 0.05), radius: 4, y: 1)
+            }
+            .buttonStyle(.plain).accessibilityLabel("关闭记账")
             if [.expense, .income, .transfer].contains(draft.kind) {
-                Picker("收支类型", selection: Binding(get: { draft.kind }, set: { changeKind($0, userInitiated: true) })) {
-                    Text(EntryKind.expense.title).tag(EntryKind.expense)
-                    Text(EntryKind.income.title).tag(EntryKind.income)
-                    if assetSession.showsTransferChoice(currentIsTransfer: draft.kind == .transfer) {
-                        Text(EntryKind.transfer.title).tag(EntryKind.transfer)
-                    }
-                }.pickerStyle(.segmented)
+                let showsTransfer = assetSession.showsTransferChoice(currentIsTransfer: draft.kind == .transfer)
+                StatisticsChoicePicker(
+                    title: "收支类型",
+                    selection: Binding(get: { draft.kind }, set: { changeKind($0, userInitiated: true) }),
+                    choices: showsTransfer ? [.expense, .income, .transfer] : [.expense, .income]
+                ) { $0.title }
             } else { Text(draft.kind.title).font(.headline).frame(maxWidth: .infinity) }
             if LedgerIOSQuickRecordPolicy.showsCurrencyCapsule(values: preferences, currentCode: code) {
                 Menu {
@@ -365,7 +371,7 @@ struct QuickRecordSheet: View {
            let parent = roots.first(where: { $0.id == expandedParent }),
            !children(of: parent.id).isEmpty {
             ScrollView(.horizontal) {
-                HStack {
+                HStack(spacing: 8) {
                     ForEach(categoryChoices(parent: parent)) { category in
                         let selected = draft.selectedCategoryID == category.id
                         Button(category.name) {
@@ -378,7 +384,8 @@ struct QuickRecordSheet: View {
                             .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                     Button { categoryRequest = .init(parent: expandedParent) } label: { Label("加二级", systemImage: "plus") }
-                        .padding(.horizontal, 8).frame(minHeight: 34).foregroundStyle(theme.accentText)
+                        .padding(.horizontal, 10).frame(minHeight: 34)
+                        .background(theme.soft, in: Capsule()).foregroundStyle(theme.accentText)
                         .disabled(isTemplateFlow && !controller.canWrite(bookID: recordBookID))
                 }.buttonStyle(.plain).font(.caption.weight(.semibold))
             }.scrollIndicators(.hidden)
@@ -395,7 +402,7 @@ struct QuickRecordSheet: View {
 
     private func categoryLabel(_ category: LedgerCategory) -> some View {
         HStack {
-            LedgerCategoryGlyph(category: category).foregroundStyle(ledgerSwatch(category.colorHex))
+            LedgerCategoryGlyph(category: category).foregroundStyle(ledgerCategoryTint(category.colorHex, dark: theme.dark))
             Text(category.name)
             Spacer()
             if draft.selectedCategoryID == category.id {
@@ -747,7 +754,13 @@ struct QuickRecordSheet: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
                     ForEach(ordered.filter { available($0) }) { option in
-                        optionChip(option, compact: compact)
+                        let selected = optionSelected(option)
+                        optionChip(option, compact: compact, selected: selected)
+                            .overlay {
+                                if !selected {
+                                    Capsule().strokeBorder(theme.hairline, lineWidth: 0.5).allowsHitTesting(false)
+                                }
+                            }
                     }
                 }.buttonStyle(.plain).font(.caption.weight(.semibold))
             }.scrollIndicators(.hidden)
@@ -759,8 +772,7 @@ struct QuickRecordSheet: View {
     }
 
     @ViewBuilder
-    private func optionChip(_ option: LedgerRecordOption, compact: Bool) -> some View {
-        let selected = optionSelected(option)
+    private func optionChip(_ option: LedgerRecordOption, compact: Bool, selected: Bool) -> some View {
         switch option {
         case .account:
             if !draft.isSplitPayment {
@@ -889,12 +901,8 @@ struct QuickRecordSheet: View {
         showSplitPayment = true
     }
 
-    @ViewBuilder private func optionGlyph(_ option: LedgerRecordOption) -> some View {
-        if option == .fee || option == .discount {
-            LedgerSystemIconBadge(title: option.rawValue, size: 19)
-        } else {
-            Image(systemName: option.symbol)
-        }
+    private func optionGlyph(_ option: LedgerRecordOption) -> some View {
+        Image(systemName: option.symbol)
     }
 
     private func available(_ option: LedgerRecordOption) -> Bool {
@@ -1040,7 +1048,8 @@ struct QuickRecordSheet: View {
     private func changeKind(_ kind: EntryKind, userInitiated: Bool = false) {
         guard kind != draft.kind else { return }
         guard assetSession.permitsKindChange(currentIsTransfer: draft.kind == .transfer, requestsTransfer: kind == .transfer) else { return }
-        if userInitiated { UISelectionFeedbackGenerator().selectionChanged() }
+        // 普通胶囊已内置触感，仅给辅助字号的菜单补齐。
+        if userInitiated && dynamicType.isAccessibilitySize { UISelectionFeedbackGenerator().selectionChanged() }
         draft.changeRecordKind(to: kind)
         expandedParent = nil
         manuallySelectedAccount = false
@@ -1314,6 +1323,8 @@ private struct QuickRecordRateSheet: View {
                     Text(error).font(.footnote).foregroundStyle(theme.expense)
                 }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .navigationTitle("编辑汇率与金额")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1574,6 +1585,8 @@ private struct RecordOptions: View {
                     if available(.image) { fields(for: .image) }
                 }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .navigationTitle(option?.title(locale: locale) ?? (isTemplateEditor ? "模板选项" : "账单选项"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() }.disabled(loading) } }
@@ -1619,7 +1632,10 @@ private struct RecordOptions: View {
             } else {
                 let selected = tags.filter { draft.tagIDs.contains($0.id) }.map(\.name)
                 NavigationLink {
-                    LedgerForm { tagFields }.navigationTitle("标签")
+                    LedgerForm { tagFields }
+                        .environment(\.defaultMinListRowHeight, 48)
+                        .listSectionSpacing(16)
+                        .navigationTitle("标签")
                 } label: {
                     LabeledContent("标签", value: selected.isEmpty ? "未选择" : selected.joined(separator: "、"))
                 }

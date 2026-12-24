@@ -24,24 +24,32 @@ struct InstallmentsView: View {
         NavigationStack {
             LedgerForm {
                 Section {
-                    Button {
-                        guard let book = store.activeBookID else { return }
-                        creation = .init(track: .create, bookID: book, initialAccountID: initialAccountID)
-                    } label: { Label("新建消费分期", systemImage: "plus.circle.fill") }
-                    .disabled(!controller.canWrite(bookID: store.activeBookID))
                     NavigationLink { InstallmentArchiveView(accountID: initialAccountID) } label: {
                         Label("分期归档", systemImage: "archivebox")
                     }
                 }
                 Section(initialAccountID.flatMap { id in store.accounts.first { $0.id == id }?.name } ?? "当前计划") {
                     if plans.isEmpty {
-                        ContentUnavailableView("暂无消费分期", systemImage: "calendar.badge.clock")
+                        ContentUnavailableView("暂无消费分期", systemImage: "calendar.badge.clock",
+                                               description: Text("点右上角加号，记录一笔信用卡消费分期。"))
                     }
                     ForEach(plans) { plan in InstallmentPlanLink(plan: plan) }
                 }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .navigationTitle("消费分期")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("新建消费分期", systemImage: "plus") {
+                        guard let book = store.activeBookID else { return }
+                        creation = .init(track: .create, bookID: book, initialAccountID: initialAccountID)
+                    }
+                    .disabled(!controller.canWrite(bookID: store.activeBookID))
+                }
+            }
             .sheet(item: $creation) { InstallmentEditor(request: $0) }
         }
         .tint(theme.accentText)
@@ -56,21 +64,23 @@ private struct InstallmentArchiveView: View {
     var body: some View {
         let plans = controller.store.archivedInstallmentPlans.filter { accountID == nil || $0.creditAccountID == accountID }
         LedgerForm {
-            Picker("分期类型", selection: $bills) {
-                Text("消费分期").tag(false)
-                Text("账单分期").tag(true)
-            }.pickerStyle(.segmented)
+            StatisticsChoicePicker(title: "分期类型", selection: $bills, choices: [false, true]) {
+                $0 ? "账单分期" : "消费分期"
+            }
             if bills || plans.isEmpty {
                 ContentUnavailableView(bills ? "暂无已归档的账单分期" : "暂无已归档的消费分期", systemImage: "archivebox")
             } else {
                 ForEach(plans) { plan in InstallmentPlanLink(plan: plan) }
             }
         }
-        .navigationTitle("分期归档")
+        .environment(\.defaultMinListRowHeight, 48)
+        .listSectionSpacing(16)
+        .navigationTitle("分期归档").navigationBarTitleDisplayMode(.inline)
     }
 }
 
 private struct InstallmentPlanLink: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @Environment(\.ledgerTheme) private var theme
     let plan: LedgerInstallmentPlan
 
@@ -95,7 +105,7 @@ private struct InstallmentPlanLink: View {
     }
 
     private var amount: some View {
-        Text(Money.display(plan.principalMinor)).ledgerHero(21).monospacedDigit().foregroundStyle(theme.text)
+        Text(moneyDisplay.amount(plan.principalMinor)).ledgerHero(21).monospacedDigit().foregroundStyle(theme.text)
     }
 }
 
@@ -112,9 +122,9 @@ struct InstallmentEditRequest: Identifiable {
 }
 
 enum InstallmentAmount {
-    static func text(_ amount: LedgerInstallmentDisplayAmount) -> String {
+    static func text(_ amount: LedgerInstallmentDisplayAmount, moneyDisplay: LedgerMoneyDisplayOptions = .init()) -> String {
         switch amount {
-        case .minor(let minor): return Money.display(minor)
+        case .minor(let minor): return moneyDisplay.amount(minor)
         case .milles(let milles):
             let exact = LedgerInstallmentDomain.formatMilles(milles)
             guard let value = Decimal(string: exact, locale: Locale(identifier: "en_US_POSIX")) else { return "不可用" }
@@ -122,8 +132,8 @@ enum InstallmentAmount {
         }
     }
 
-    static func term(_ term: LedgerInstallmentTerm, interest: Bool) -> String {
-        if let exactValue = interest ? term.interestMilles : term.principalMilles { return text(.milles(exactValue)) }
-        return Money.display(interest ? term.interestMinor : term.principalMinor)
+    static func term(_ term: LedgerInstallmentTerm, interest: Bool, moneyDisplay: LedgerMoneyDisplayOptions) -> String {
+        if let exactValue = interest ? term.interestMilles : term.principalMilles { return text(.milles(exactValue), moneyDisplay: moneyDisplay) }
+        return moneyDisplay.amount(interest ? term.interestMinor : term.principalMinor)
     }
 }

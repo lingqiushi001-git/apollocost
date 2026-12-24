@@ -483,4 +483,34 @@ date: 2026-12-20
   - 账单详情底部「删除账单」：鲜明警示红；
   - 搜索页 + 账单筛选抽屉（浅/深色，含展开账户）+ 统计筛选抽屉（行高微调后重截）：清瓷舒展、整屏比例匀称；
   - 个性化设置切换：`一级 + 二级`（`餐饮 · 三餐` / `交通 · 地铁`）、`仅一级分类`（`餐饮` / `交通`）即时生效，验完已恢复默认「仅二级分类」与浅色模式。
-- **当前状态**：尚未执行 `git commit` / `git push`，待用户验收后确认提交。
+- **当前状态**：已于提交 `efa8722` 合入 `origin/main`。
+
+---
+
+## 十三、iOS 1.0 体验精修 P5（速记工作台 + 6 大专项中心清瓷收口）（2026-12-24 已落地）
+
+> [!NOTE]
+> 本节为**纯 iOS 视图层精修**，**零修改 `prototype/` Core 源码**，严格保持 **Schema v45** 与既有 17 项核心财务规则，**零触碰 Mac 端**（未运行 `prototype/scripts/build.sh`），3,841 个受保护文件 SHA-256 校验零变动。
+
+### 13.1 协同方式与改动清单（9 个 iOS 视图文件）
+- **协同方式**：探测本机 Codex 额度充足（5h 剩余 85%、7d 剩余 35%，`decision: "CODEX"`），经 `agy-powertools_external` 派发 Codex `gpt-6.3-astra (high)` 完成 9 个 iOS 视图文件修改与 7/7 纯 iOS/Core 门禁验证。
+- **北极星速记工作台（2 文件）**：
+  - [QuickRecordSheet.swift](../../ios-app/ApolloCostiOS/Views/QuickRecordSheet.swift)：顶栏分段升级 `StatisticsChoicePicker` 清瓷胶囊（关闭圆钮补柔影，辅助字号菜单补触感避免重复震动）；选项条统一 SF Symbols 线框图标（移除优惠/手续费高饱和彩圆），未选中胶囊补 `0.5pt` `theme.hairline` 细边；二级分类条 `+ 加二级` 改 `theme.soft` 柔底胶囊；深色分类图标提亮；全部抽屉表单统一 `defaultMinListRowHeight: 48`、`listSectionSpacing: 16`。
+  - [SpecialPaymentOptions.swift](../../ios-app/ApolloCostiOS/Views/SpecialPaymentOptions.swift)：配平状态条接入 `ledgerMoneyDisplay`，统一表单行高与分区间距。
+- **6 大专项中心（7 文件）**：
+  - [InstallmentsView.swift](../../ios-app/ApolloCostiOS/Views/InstallmentsView.swift) & [InstallmentDetailView.swift](../../ios-app/ApolloCostiOS/Views/InstallmentDetailView.swift)：统一 `.inline` 顶栏、右上角标准 `+`、归档页清瓷分段胶囊、空态引导文案、统一 `ledgerMoneyDisplay`（保留毫厘 2–3 位高精度）与原有破坏性确认。
+  - [ReimbursementCenterView.swift](../../ios-app/ApolloCostiOS/Views/ReimbursementCenterView.swift)：报销状态升级 `StatisticsChoicePicker` 清瓷分段；接入 `LedgerCategoryDisplayStyle` 与 `40×40` 分类圆标 Hero；批量「撤销报销」按钮红化（`theme.destructive`）；错误文案用 `theme.expense` 并补齐 `theme.card` 表面。
+  - [RecurringView.swift](../../ios-app/ApolloCostiOS/Views/RecurringView.swift)：接入 `ledgerMoneyDisplay`（外币原币继续使用原币格式）与 `LedgerCategoryDisplayStyle`；统一行高与分区间距，保留红化删除与确认弹窗。
+  - [SavingsView.swift](../../ios-app/ApolloCostiOS/Views/SavingsView.swift)：顶部边界提示改柔底信息条、补空态引导、三枚操作按钮升级为带轻触感清瓷胶囊条、`0.5pt` `theme.hairline` 细线、接入 `ledgerMoneyDisplay`。
+  - [TemplatesView.swift](../../ios-app/ApolloCostiOS/Views/TemplatesView.swift)：修复硬编码默认金额格式改为 `ledgerMoneyDisplay`、接入 `LedgerCategoryDisplayStyle`、深色分类图标提亮与 `0.5pt` 缩进细线。
+  - [ImportCenterView.swift](../../ios-app/ApolloCostiOS/Views/ImportCenterView.swift)：修复主列表/批次/确认/映射四层页面深色表面漂移（全量补 `theme.card` / `theme.background` / `theme.accentText`）；关闭按钮移至左侧 `.cancellationAction`；接入 `ledgerMoneyDisplay` 并统一分类 `·` 分隔符。
+
+### 13.2 7/7 纯 iOS/Core 本地门禁与 `iPhone 18 Pro` 实屏验收
+- **7/7 门禁**：Core `181/181`（XCTest 13 + Swift Testing 168，22 Suites）、核心回归 `5/5`（531/531 项，第 5 套在临时目录适配 iOS 未编译 Mac 视图）、偏好迁移 `32/32`、完整备份恢复 `57/57`、iOS 存储冒烟 `7/7`、iOS 17 `swiftc -typecheck` `IOS_TYPECHECK_PASS`（59 Core + 49 iOS，0 错误 0 警告）、`git diff --check` exit 0。（另跑通 13/13 显示逻辑补充检查。）
+- **`iPhone 18 Pro`（iOS 27.2）实屏截图验收（`xcodebuild Debug ** BUILD SUCCEEDED **`，artifact `p5-screenshots/` 共 13 张逐张目视通过）**：
+  - 速记工作台（浅/深色 + 转账态）：清瓷三段胶囊顶栏、统一线框选项图标与 `0.5pt` 细边、`+ 加二级` 柔底胶囊视觉干净统一；
+  - 报销管理（浅/深色）：清瓷双段胶囊、纯正 `#161D1C` 深色浮卡；
+  - 消费分期（主/归档）：`.inline` 顶栏、右上角 `+`、归档清瓷分段；
+  - 周期记账（浅/深色）、存钱计划（柔底边界提示 + 空态引导）、记账模板：风格高度一致；
+  - 账单导入（浅/深色）：左置「关闭」按钮、纯正深色清瓷表面，零系统灰漂移。
+- **当前状态**：尚未执行 `git commit` / `git push`，待用户验收确认后提交。

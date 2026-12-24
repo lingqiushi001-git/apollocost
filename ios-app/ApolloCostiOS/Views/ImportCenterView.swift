@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ImportCenterView: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -55,13 +56,13 @@ struct ImportCenterView: View {
                     Button { choose(wechat: false) } label: {
                         Label("模板 CSV / 单表 XLSX", systemImage: "tablecells")
                     }
-                } header: { Text(controller.store.activeBook?.name ?? "当前账本") }
-                if isLoading { Section { ProgressView("正在解析账单…") } }
+                } header: { Text(controller.store.activeBook?.name ?? "当前账本") }.listRowBackground(theme.card)
+                if isLoading { Section { ProgressView("正在解析账单…") }.listRowBackground(theme.card) }
                 if let message {
                     Section {
                         Text(message).accessibilityIdentifier("import.message")
                         if lastBatch != nil { Button("查看批次") { showingBatch = true } }
-                    }
+                    }.listRowBackground(theme.card)
                 }
                 if let preview {
                     Section {
@@ -78,13 +79,13 @@ struct ImportCenterView: View {
                         Button("确认导入") { rebind = false; confirming = true }
                             .disabled(!preview.canSubmitReview || isLoading)
                             .accessibilityIdentifier("import.commit")
-                    } header: { Text(preview.fileName) }
+                    } header: { Text(preview.fileName) }.listRowBackground(theme.card)
                     Section("逐行核对") {
                         ForEach(preview.rows) { row in
                             Button { editing = row } label: { rowLabel(row) }
                                 .buttonStyle(.plain)
                         }
-                    }
+                    }.listRowBackground(theme.card)
                 }
                 Section("导入历史") {
                     if controller.store.importOperations.isEmpty { Text("暂无导入批次").foregroundStyle(theme.muted) }
@@ -103,12 +104,15 @@ struct ImportCenterView: View {
                             .buttonStyle(.borderless).accessibilityLabel("删除导入批次")
                         }
                     }
-                }
+                }.listRowBackground(theme.card)
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .scrollContentBackground(.hidden).background(theme.background)
+            .tint(theme.accentText)
             .navigationTitle("账单导入")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("关闭") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
             .fileImporter(isPresented: $isPicking, allowedContentTypes: pickingWechat ? [.commaSeparatedText] : [.commaSeparatedText, UTType(filenameExtension: "xlsx") ?? .spreadsheet]) { result in
                 switch result {
                 case .success(let url):
@@ -136,12 +140,21 @@ struct ImportCenterView: View {
             }
             .sheet(isPresented: $showingBatch) {
                 NavigationStack {
-                    List(controller.store.importOperations.filter { $0.id == lastBatch }) { batch in
-                        Text(batch.fileName)
-                        Text(batch.createdAt.formatted())
-                        Text("实际导入 \(batch.operationCount) 条 · 跳过 \((batch.validCount ?? batch.operationCount) - batch.operationCount) 条")
-                        Text("批次 " + batch.id.uuidString).font(.caption).textSelection(.enabled)
-                    }.navigationTitle("本次导入")
+                    List {
+                        ForEach(controller.store.importOperations.filter { $0.id == lastBatch }) { batch in
+                            Section {
+                                Text(batch.fileName)
+                                Text(batch.createdAt.formatted())
+                                Text("实际导入 \(batch.operationCount) 条 · 跳过 \((batch.validCount ?? batch.operationCount) - batch.operationCount) 条")
+                                Text("批次 " + batch.id.uuidString).font(.caption).textSelection(.enabled)
+                            }.listRowBackground(theme.card)
+                        }
+                    }
+                    .environment(\.defaultMinListRowHeight, 48)
+                    .listSectionSpacing(16)
+                    .scrollContentBackground(.hidden).background(theme.background)
+                    .tint(theme.accentText)
+                    .navigationTitle("本次导入").navigationBarTitleDisplayMode(.inline)
                     .toolbar { Button("完成") { showingBatch = false } }
                 }
             }
@@ -168,11 +181,11 @@ struct ImportCenterView: View {
                 Text(row.kindName ?? "待核对").font(.caption.bold())
                 Spacer()
                 if let value = row.amountMinor {
-                    Text(LedgerMoneyDisplayOptions().currency(value, code: row.currencyCode)).monospacedDigit()
+                    Text(moneyDisplay.currency(value, code: row.currencyCode)).monospacedDigit()
                 }
             }
             if row.currencyCode != "CNY", let base = row.baseAmountMinor, let rate = row.exchangeRate {
-                Text("折合 \(LedgerMoneyDisplayOptions().amount(base)) · 汇率 \(rate)")
+                Text("折合 \(moneyDisplay.amount(base)) · 汇率 \(rate)")
                     .font(.caption).monospacedDigit().foregroundStyle(theme.muted)
             }
             Text([row.categoryName, row.accountName, row.note].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -227,7 +240,7 @@ struct ImportCenterView: View {
                 Section {
                     Text(reviewed.decisionTitle).font(.headline)
                     if reviewed.duplicateRowCount > 0 { Text(reviewed.duplicateSummary) }
-                } header: { Text(reviewed.bookName ?? "当前账本") }
+                } header: { Text(reviewed.bookName ?? "当前账本") }.listRowBackground(theme.card)
                 if reviewed.duplicateRowCount > 0 {
                     Section {
                         ForEach(reviewed.rebindHints, id: \.self) { Text($0).font(.footnote) }
@@ -236,18 +249,22 @@ struct ImportCenterView: View {
                         }
                         Button("重复 · 仅导入 \(reviewed.readyCount) 条") { commit(reviewed, .skipDuplicates) }
                             .disabled(reviewed.hasAmbiguousRefund || (!reviewed.rebindHints.isEmpty && !rebind))
-                    } footer: { Text(reviewed.impact(.skipDuplicates)) }
+                    } footer: { Text(reviewed.impact(.skipDuplicates)) }.listRowBackground(theme.card)
                 }
                 Section {
                     if reviewed.duplicateRowCount > 0 { Text("相似记录也将计入余额").foregroundStyle(.orange) }
                     Button(reviewed.duplicateRowCount > 0 ? "不重复 · 全量导入 \(reviewed.validCount) 条" : "确定导入") {
                         commit(reviewed, .importAll)
                     }
-                } footer: { Text(reviewed.impact(.importAll)) }
+                } footer: { Text(reviewed.impact(.importAll)) }.listRowBackground(theme.card)
                 ForEach(reviewed.rows.filter { $0.duplicateExplanation != nil || $0.similarityHint != nil }) { row in
-                    DisclosureGroup(row.comparisonLabel) { rowLabel(row) }
+                    DisclosureGroup(row.comparisonLabel) { rowLabel(row) }.listRowBackground(theme.card)
                 }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
+            .scrollContentBackground(.hidden).background(theme.background)
+            .tint(theme.accentText)
             .navigationTitle("确认导入").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { confirming = false } } }
         }.presentationDetents([.medium, .large])
@@ -293,7 +310,7 @@ private struct ImportRowMappingView: View {
                     if let hint = row.sourceHint { Text(hint) }
                     if let duplicate = row.duplicateExplanation { Text("可能重复 · " + duplicate) }
                     ForEach(row.errors.indices, id: \.self) { i in Text(row.errors[i]).foregroundStyle(theme.expense) }
-                }
+                }.listRowBackground(theme.card)
                 Section("映射到当前账本") {
                     accountPicker(row.isTransfer ? "转出账户" : "账户", binding: binding(\.accountIDs))
                     if row.isTransfer {
@@ -306,7 +323,7 @@ private struct ImportRowMappingView: View {
                             }
                             ForEach(categories) { category in
                                 let parent = categories.first { $0.id == category.parentID }
-                                Text([parent?.name, category.name].compactMap { $0 }.joined(separator: " / ")).tag(Optional(category.id))
+                                Text([parent?.name, category.name].compactMap { $0 }.joined(separator: " · ")).tag(Optional(category.id))
                             }
                         }
                     }
@@ -322,9 +339,12 @@ private struct ImportRowMappingView: View {
                             }
                         }
                     }
-                }
+                }.listRowBackground(theme.card)
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .scrollContentBackground(.hidden).background(theme.background)
+            .tint(theme.accentText)
             .navigationTitle("核对第 \(row.rowNumber) 行").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }

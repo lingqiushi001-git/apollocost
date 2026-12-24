@@ -68,6 +68,7 @@ struct ReimbursementCenterView: View {
 
     var body: some View {
         let document = store.searchDocument
+        let categoryStyle = LedgerCategoryDisplayStyle.resolve(from: store.recordPreferencesSnapshot.categoryDisplayStyle)
         let bookIDs = allBooks ? (statisticsScope ?? LedgerSearchFilter()).scopedBookIDs(in: document) : Set([openingBook].compactMap { $0 })
         let rows = LedgerReimbursementDisplayOptions.managementRows(in: document, bookIDs: bookIDs,
             completed: completed, query: query, showsHidden: store.showsHiddenAccountsAndBills, includesArchivedBooks: allBooks)
@@ -76,10 +77,9 @@ struct ReimbursementCenterView: View {
         return NavigationStack {
             List {
                 Section {
-                    Picker("报销状态", selection: $completed) {
-                        Text("待报销").tag(false)
-                        Text("已报销").tag(true)
-                    }.pickerStyle(.segmented)
+                    StatisticsChoicePicker(title: "报销状态", selection: $completed, choices: [false, true]) {
+                        $0 ? "已报销" : "待报销"
+                    }
                     if statisticsScope != nil || document.books.count > 1 {
                         Picker("账本范围", selection: $allBooks) {
                             Text("当前账本").tag(false)
@@ -104,13 +104,13 @@ struct ReimbursementCenterView: View {
                                     HStack {
                                         Image(systemName: selected.contains(row.id) ? "checkmark.circle.fill" : "circle")
                                             .foregroundStyle(theme.accentText)
-                                        managementLabel(row, document: document)
+                                        managementLabel(row, document: document, categoryStyle: categoryStyle)
                                     }
                                 }.buttonStyle(.plain).accessibilityAddTraits(selected.contains(row.id) ? .isSelected : [])
                             } else {
                                 NavigationLink {
                                     ClaimRecordView(identity: row.claimIdentity, openingBook: openingBook, onSwitch: { openingBook = $0 })
-                                } label: { managementLabel(row, document: document) }
+                                } label: { managementLabel(row, document: document, categoryStyle: categoryStyle) }
                             }
                         }
                     }
@@ -125,6 +125,8 @@ struct ReimbursementCenterView: View {
                     }
                 }.listRowBackground(theme.card)
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .scrollContentBackground(.hidden).background(theme.background)
             .searchable(text: $query, prompt: "分类、备注或金额")
             .navigationTitle("报销管理").navigationBarTitleDisplayMode(.inline)
@@ -148,8 +150,11 @@ struct ReimbursementCenterView: View {
                     } label: {
                         Text(completed ? "撤销报销（\(selected.count)）" : "登记实收（\(selected.count)）")
                             .fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 44)
-                    }.buttonStyle(.borderedProminent).disabled(selected.isEmpty || !canWrite)
-                        .padding(.horizontal).padding(.vertical, 4).background(.regularMaterial)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(completed ? theme.destructive : theme.accent)
+                    .disabled(selected.isEmpty || !canWrite)
+                    .padding(.horizontal).padding(.vertical, 4).background(.regularMaterial)
                 }
             }
         }
@@ -164,12 +169,12 @@ struct ReimbursementCenterView: View {
         .claimError($error)
     }
 
-    private func managementLabel(_ row: LedgerEntry, document: LedgerDocument) -> some View {
+    private func managementLabel(_ row: LedgerEntry, document: LedgerDocument, categoryStyle: LedgerCategoryDisplayStyle) -> some View {
         let amount = completed ? row.reimbursementAmountMinor :
             LedgerReimbursementDisplayOptions.remaining(row, entries: document.entries)
         return HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(row.note.isEmpty ? row.category : row.note).lineLimit(2)
+                Text(row.note.isEmpty ? row.claimCategory(in: document, style: categoryStyle) : row.note).lineLimit(2)
                 if row.isSplitGroupMember {
                     Text("组合付款 · " + store.accountName(row.accountID)).font(.caption).foregroundStyle(theme.accentText)
                 }
@@ -190,9 +195,17 @@ struct ReimbursementCenterView: View {
 
 private extension LedgerEntry {
     var claimIdentity: LedgerSearchEntryIdentity { LedgerSearchEntryIdentity(self) }
+
+    func claimCategory(in document: LedgerDocument, style: LedgerCategoryDisplayStyle) -> String {
+        LedgerCategoryDisplayStyle.format(
+            category: document.categories.first { $0.id == categoryID },
+            fallbackName: category, categories: document.categories, style: style
+        )
+    }
 }
 
 struct ReimbursementDetailSection: View {
+    @Environment(\.ledgerTheme) private var theme
     @EnvironmentObject private var controller: AppLedgerController
     let entry: LedgerEntry
     @State private var error: String?
@@ -218,8 +231,8 @@ struct ReimbursementDetailSection: View {
                         }
                     }
                 }
-                if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
-            }
+                if let error { Text(error).font(.footnote).foregroundStyle(theme.expense) }
+            }.listRowBackground(theme.card)
         }
     }
 }
@@ -256,14 +269,11 @@ private struct ClaimRecordView: View {
     var body: some View {
         let document = store.searchDocument
         let rows = document.entries.filter { $0.bookID == identity.bookID }
+        let categoryStyle = LedgerCategoryDisplayStyle.resolve(from: store.recordPreferencesSnapshot.categoryDisplayStyle)
         List {
             if let row = identity.resolveUnique(in: rows) {
                 Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(row.isReimbursementReceipt ? "实收" : row.isReimbursementAdjustment ? "报销差额" : row.category)
-                            .font(.subheadline).foregroundStyle(theme.muted)
-                        Text(moneyDisplay.amount(row.amountMinor)).ledgerHero(34).foregroundStyle(theme.billAmountColor(for: row.kind))
-                    }
+                    claimHeader(row, document: document, categoryStyle: categoryStyle)
                     LabeledContent("状态", value: claimStatus(row))
                     LabeledContent("账本", value: document.books.first { $0.id == row.bookID }?.name ?? "—")
                     LabeledContent("账户", value: document.accounts.first { $0.id == row.accountID }?.name ?? "未选择账户")
@@ -275,10 +285,10 @@ private struct ClaimRecordView: View {
                     }
                 }.listRowBackground(theme.card)
                 if row.isReimbursementReceipt {
-                    receiptContents(row, rows: rows)
+                    receiptContents(row, rows: rows, document: document, categoryStyle: categoryStyle)
                 } else if row.isReimbursementAdjustment {
                     if let receipt = rows.first(where: { $0.id == row.reimbursementAdjustmentReceiptID }) {
-                        receiptLink(receipt)
+                        receiptLink(receipt).listRowBackground(theme.card)
                     }
                 } else {
                     let receipts = rows.filter { $0.claimSourceIDs.contains(row.id) }
@@ -313,8 +323,10 @@ private struct ClaimRecordView: View {
                         }.listRowBackground(theme.card)
                     }
                 }
-            } else { ContentUnavailableView("账单已移除", systemImage: "doc") }
+            } else { ContentUnavailableView("账单已移除", systemImage: "doc").listRowBackground(theme.card) }
         }
+        .environment(\.defaultMinListRowHeight, 48)
+        .listSectionSpacing(16)
         .scrollContentBackground(.hidden).background(theme.background)
         .navigationTitle("报销详情").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editor) { ClaimEditor(request: $0) {} }
@@ -322,12 +334,40 @@ private struct ClaimRecordView: View {
         .claimError($error)
     }
 
-    @ViewBuilder private func receiptContents(_ row: LedgerEntry, rows: [LedgerEntry]) -> some View {
+    private func claimHeader(_ row: LedgerEntry, document: LedgerDocument, categoryStyle: LedgerCategoryDisplayStyle) -> some View {
+        let category = document.categories.first { $0.id == row.categoryID }
+        let special = row.isReimbursementReceipt || row.isReimbursementAdjustment
+        let tint = special ? theme.accentText : category.map { ledgerCategoryTint($0.colorHex, dark: theme.dark) } ?? theme.expense
+        let title = row.isReimbursementReceipt ? "实收" : row.isReimbursementAdjustment ? "报销差额" :
+            row.claimCategory(in: document, style: categoryStyle)
+        return HStack(spacing: 12) {
+            Group {
+                if special {
+                    Image(systemName: row.isReimbursementReceipt ? "arrow.uturn.backward.circle" : "arrow.left.arrow.right.circle")
+                } else {
+                    LedgerCategoryGlyph(category: category)
+                }
+            }
+            .font(.title3).foregroundStyle(tint)
+            .frame(width: 40, height: 40)
+            .background(tint.opacity(theme.dark ? 0.22 : 0.12), in: Circle())
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline).foregroundStyle(theme.muted)
+                Text(moneyDisplay.amount(row.amountMinor)).ledgerHero(34)
+                    .foregroundStyle(theme.billAmountColor(for: row.kind))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+            }
+        }
+    }
+
+    @ViewBuilder private func receiptContents(_ row: LedgerEntry, rows: [LedgerEntry], document: LedgerDocument,
+                                              categoryStyle: LedgerCategoryDisplayStyle) -> some View {
         let sources = rows.filter { row.claimSourceIDs.contains($0.id) }.sorted { $0.date < $1.date }
         Section("实收分摊 · \(sources.count) 笔支出") {
             ForEach(sources) { source in
                 VStack(alignment: .leading) {
-                    LabeledContent(source.note.isEmpty ? source.category : source.note,
+                    LabeledContent(source.note.isEmpty ? source.claimCategory(in: document, style: categoryStyle) : source.note,
                                    value: moneyDisplay.amount(row.claimAmount(for: source.id)))
                     Text(source.date, format: .dateTime.year().month().day().hour().minute())
                         .font(.caption).foregroundStyle(theme.muted)
@@ -344,7 +384,7 @@ private struct ClaimRecordView: View {
             }.listRowBackground(theme.card)
         }
         if canWrite && rows.contains(where: { $0.reimbursementAllocationSnapshot?.priorReceiptIDs.contains(row.id) == true }) {
-            Text("请先撤销后续收款，再处理这张凭证。").foregroundStyle(theme.muted)
+            Text("请先撤销后续收款，再处理这张凭证。").foregroundStyle(theme.muted).listRowBackground(theme.card)
         } else if canWrite {
             Section {
                 Button("修改报销凭证") { open(row.claimSourceIDs, completed: true, receipt: row) }
@@ -445,8 +485,10 @@ private struct ClaimEditor: View {
                 } else if !isSingle || request.receipt != nil {
                     allocationSection
                 }
-                if let error { Section { Text(error).foregroundStyle(theme.expense) } }
+                if let error { Section { Text(error).foregroundStyle(theme.expense) }.listRowBackground(theme.card) }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .scrollContentBackground(.hidden).background(theme.background)
             .navigationTitle(request.receipt != nil ? "修改报销凭证" : isSingle ? "登记报销" : "批量报销")
             .navigationBarTitleDisplayMode(.inline)
@@ -469,9 +511,11 @@ private struct ClaimEditor: View {
                 Text("所选支出一并结案，差额计入收支。").font(.footnote).foregroundStyle(theme.muted)
             }
             if let preview = store.previewReimbursementAllocations(selection: request.selection, amountText: amount, editing: receipt) {
+                let document = store.searchDocument
+                let categoryStyle = LedgerCategoryDisplayStyle.resolve(from: store.recordPreferencesSnapshot.categoryDisplayStyle)
                 ForEach(preview) { item in
                     VStack(alignment: .leading, spacing: 5) {
-                        LabeledContent(item.source.note.isEmpty ? item.source.category : item.source.note,
+                        LabeledContent(item.source.note.isEmpty ? item.source.claimCategory(in: document, style: categoryStyle) : item.source.note,
                                        value: "待报 " + moneyDisplay.amount(item.eligibleMinor))
                         Text(item.source.date, format: .dateTime.year().month().day().hour().minute())
                             .font(.caption).foregroundStyle(theme.muted)
