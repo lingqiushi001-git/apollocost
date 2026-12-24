@@ -92,12 +92,9 @@ struct AccountGroupsAndSortView: View {
                                        description: Text("请返回后重新打开账户管理。"))
             } else {
                 if showsTabs {
-                    Picker("账户管理", selection: $tab) {
-                        ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+                    StatisticsChoicePicker(title: "账户管理", selection: $tab, choices: Tab.allCases) { $0.rawValue }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
                 }
 
                 switch tab {
@@ -330,6 +327,8 @@ struct AccountGroupsAndSortView: View {
         List { content().listRowBackground(theme.card) }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .environment(\.editMode, .constant(.active))
     }
 

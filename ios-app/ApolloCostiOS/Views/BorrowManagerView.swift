@@ -13,6 +13,7 @@ enum BorrowDirection: String, CaseIterable {
 struct BorrowManagerView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @State private var direction: BorrowDirection
     @State private var archived = false
     @State private var creation: Creation?
@@ -41,16 +42,14 @@ struct BorrowManagerView: View {
 
     var body: some View {
         LedgerForm {
-            Picker("借贷方向", selection: $direction) {
-                ForEach(BorrowDirection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented)
+            StatisticsChoicePicker(title: "借贷方向", selection: $direction, choices: BorrowDirection.allCases) { $0.rawValue }
 
             let summary = store.borrowContractSummary(typeID: direction.rawValue, options: options, asOf: cutoff)
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text((asOfToday ? "截至今天 · " : "") + direction.outstanding + "合计")
                         .font(.subheadline).foregroundStyle(theme.muted)
-                    Text(borrowMoney(summary.amountMinor, hidden: hideAmounts)).ledgerHero(32)
+                    Text(borrowMoney(summary.amountMinor, hidden: hideAmounts, display: moneyDisplay)).ledgerHero(32)
                     if let reason = summary.unavailableReason {
                         Label(reason, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(theme.muted)
                     }
@@ -59,10 +58,7 @@ struct BorrowManagerView: View {
                 Text("合计包含已归档且仍计入资产的合同。")
             }
             Section {
-                Picker("合同状态", selection: $archived) {
-                    Text("未归档").tag(false)
-                    Text("已归档").tag(true)
-                }.pickerStyle(.segmented)
+                StatisticsChoicePicker(title: "合同状态", selection: $archived, choices: [false, true]) { $0 ? "已归档" : "未归档" }
                 if members.isEmpty {
                     Text(archived ? "暂无已归档的" + direction.rawValue + "合同" : "暂无" + direction.rawValue + "合同")
                         .font(.subheadline).foregroundStyle(theme.muted)
@@ -76,7 +72,7 @@ struct BorrowManagerView: View {
                                 Text(account.name)
                                 Spacer()
                                 Text(borrowMoney(store.assetDisplayBaseBalanceMinor(for: account.id,
-                                    options: options, asOf: cutoff), hidden: hideAmounts)).monospacedDigit()
+                                    options: options, asOf: cutoff), hidden: hideAmounts, display: moneyDisplay)).monospacedDigit()
                             }
                             if let due = account.loanDueDate {
                                 Text("到期 " + due.formatted(date: .abbreviated, time: .omitted))
@@ -88,6 +84,7 @@ struct BorrowManagerView: View {
             } header: { Text(direction.rawValue + "合同") }
         }
         .navigationTitle("借入借出")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { creation = Creation(bookID: store.activeBookID, direction: direction) } label: {
@@ -101,14 +98,15 @@ struct BorrowManagerView: View {
     }
 }
 
-private func borrowMoney(_ minor: Int64?, hidden: Bool) -> String {
+private func borrowMoney(_ minor: Int64?, hidden: Bool, display: LedgerMoneyDisplayOptions) -> String {
     guard let minor else { return "—" }
-    return hidden ? "••••" : LedgerCurrency.display(minor, code: "CNY")
+    return hidden ? "••••" : display.currency(minor, code: "CNY")
 }
 
 private struct BorrowContractDetail: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let accountID: UUID
     let direction: BorrowDirection
     let options: LedgerAssetOwnerOptions
@@ -137,9 +135,9 @@ private struct BorrowContractDetail: View {
                 let origin = store.replicaLoanOrigin(for: account)
                 Section("合同") {
                     LabeledContent("合同余额", value: borrowMoney(
-                        store.assetDisplayBaseBalanceMinor(for: accountID, options: options, asOf: cutoff), hidden: hideAmounts))
+                        store.assetDisplayBaseBalanceMinor(for: accountID, options: options, asOf: cutoff), hidden: hideAmounts, display: moneyDisplay))
                     if let origin {
-                        LabeledContent("合同本金", value: borrowMoney(origin.amountMinor, hidden: hideAmounts))
+                        LabeledContent("合同本金", value: borrowMoney(origin.amountMinor, hidden: hideAmounts, display: moneyDisplay))
                         LabeledContent("借款日期", value: origin.date.formatted(date: .abbreviated, time: .omitted))
                         let funding = origin.fromAccountID == accountID ? origin.toAccountID : origin.fromAccountID
                         LabeledContent(direction == .borrowed ? "收款账户" : "付款账户", value: accountName(funding))
@@ -235,7 +233,7 @@ private struct BorrowContractDetail: View {
                     Text(entry.date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(theme.muted)
                 }
                 Spacer()
-                Text(borrowMoney(entry.amountMinor, hidden: hideAmounts)).monospacedDigit().foregroundStyle(theme.color(for: entry.kind))
+                Text(borrowMoney(entry.amountMinor, hidden: hideAmounts, display: moneyDisplay)).monospacedDigit().foregroundStyle(theme.color(for: entry.kind))
             }
         }
     }

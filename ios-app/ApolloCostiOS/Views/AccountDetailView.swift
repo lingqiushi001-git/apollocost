@@ -328,6 +328,73 @@ struct AccountDetailView: View {
         CreditBillingCalendar().filterStatementItems(rows, date: \.entry.accountingDate, account: account, unbilled: unbilled, cutoff: cutoff, asOf: now)
     }
 
+    private func monthNetChange(for items: [LedgerStore.AccountLedgerRow], account: LedgerAccount) -> Int64? {
+        var total: Int64 = 0
+        for row in items {
+            guard let delta = LedgerTransferCalculation(row.entry, accountID: accountID, currency: account.currencyCode)?.accountChange ?? row.change else {
+                return nil
+            }
+            let (next, overflow) = total.addingReportingOverflow(delta)
+            guard !overflow else { return nil }
+            total = next
+        }
+        return total
+    }
+
+    private func monthHeader(_ month: Date, items: [LedgerStore.AccountLedgerRow], account: LedgerAccount, isOpen: Bool) -> some View {
+        let title = month.formatted(.dateTime.year().month())
+        let net = monthNetChange(for: items, account: account)
+        let amount = net.map { displaySignedChange($0, code: account.currencyCode) }
+        let state = isOpen ? "已展开" : "已折叠"
+        let spokenChange = amount.map { amountsHidden ? "净变动已隐藏" : "净变动 \($0)" }
+        let heading = HStack(spacing: 6) {
+            Text(title)
+            Text("\(items.count) 笔").font(.caption)
+            Image(systemName: "chevron.right").font(.caption2)
+                .rotationEffect(.degrees(isOpen ? 90 : 0))
+        }
+        let subtotal = Group {
+            if let net, let amount {
+                let color = amountsHidden ? theme.muted : (net > 0 ? theme.income : net < 0 ? theme.expense : theme.muted)
+                let value = Text(amount).font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(color)
+                Text("净变动 \(value)")
+                    .font(.caption)
+                    .lineLimit(dynamicType.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.75)
+            }
+        }
+        return Button {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                if isOpen { expanded.remove(month) } else { expanded.insert(month) }
+            }
+        } label: {
+            Group {
+                if dynamicType.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 2) {
+                        heading
+                        subtotal
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    HStack(spacing: 6) {
+                        heading
+                        Spacer(minLength: 0)
+                        subtotal
+                    }
+                }
+            }
+            .font(.footnote.weight(.medium)).foregroundStyle(theme.muted)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title)，\(items.count) 笔")
+        .accessibilityValue(spokenChange.map { "\(state)，\($0)" } ?? state)
+    }
+
     @ViewBuilder private func transactions(_ account: LedgerAccount, rows: [LedgerStore.AccountLedgerRow]) -> some View {
         let billing = CreditBillingCalendar()
         let grouped = Dictionary(grouping: rows) { row in
@@ -342,23 +409,7 @@ struct AccountDetailView: View {
             let items = grouped[month] ?? []
             let isOpen = expanded.contains(month)
             VStack(alignment: .leading, spacing: 6) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        if isOpen { expanded.remove(month) } else { expanded.insert(month) }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(month.formatted(.dateTime.year().month()))
-                        Text("\(items.count) 笔").font(.caption)
-                        Image(systemName: "chevron.right").font(.caption2)
-                            .rotationEffect(.degrees(isOpen ? 90 : 0))
-                        Spacer()
-                    }
-                    .font(.footnote.weight(.medium)).foregroundStyle(theme.muted)
-                    .padding(.horizontal, 6).frame(minHeight: 32).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(isOpen ? "已展开" : "已折叠")
+                monthHeader(month, items: items, account: account, isOpen: isOpen)
                 if isOpen {
                     LazyVStack(spacing: 0) {
                         ForEach(items, id: \.bookEntryID) { row in

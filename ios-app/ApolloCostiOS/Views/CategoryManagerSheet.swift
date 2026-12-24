@@ -77,14 +77,10 @@ struct CategoryManagerSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            LedgerForm {
                 Section {
-                    Picker("类型", selection: $kind) {
-                        Text("支出").tag(EntryKind.expense)
-                        Text("收入").tag(EntryKind.income)
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: kind) { _, _ in parentID = nil }
+                    StatisticsChoicePicker(title: "类型", selection: $kind, choices: [EntryKind.expense, .income]) { $0.title }
+                        .onChange(of: kind) { _, _ in parentID = nil }
                     Picker("分类归属", selection: $parentID) {
                         Text("一级分类").tag(nil as UUID?)
                         ForEach(parents) { Text("二级 · " + $0.name).tag(Optional($0.id)) }
@@ -97,6 +93,7 @@ struct CategoryManagerSheet: View {
                         ForEach(symbols, id: \.self) { item in
                             Button { symbol = item } label: {
                                 Image(systemName: item).frame(maxWidth: .infinity, minHeight: 42)
+                                    .foregroundStyle(symbol == item ? theme.accentText : theme.text)
                                     .background(symbol == item ? theme.soft : .clear, in: RoundedRectangle(cornerRadius: 10))
                             }
                             .buttonStyle(.plain).accessibilityLabel(item)
@@ -108,7 +105,7 @@ struct CategoryManagerSheet: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8)) {
                         ForEach(colors, id: \.self) { value in
                             Button { colorHex = value } label: {
-                                Circle().fill(ledgerSwatch(value)).frame(width: 26, height: 26)
+                                Circle().fill(ledgerCategoryTint(value, dark: theme.dark)).frame(width: 26, height: 26)
                                     .overlay { if value == colorHex { Image(systemName: "checkmark").foregroundStyle(.white).font(.caption.bold()) } }
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             }.buttonStyle(.plain).accessibilityLabel(value)
@@ -117,7 +114,6 @@ struct CategoryManagerSheet: View {
                 }
                 if let message { Section { Text(message).foregroundStyle(theme.expense) } }
             }
-            .scrollContentBackground(.hidden).background(theme.background)
             .navigationTitle("自定义分类").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }

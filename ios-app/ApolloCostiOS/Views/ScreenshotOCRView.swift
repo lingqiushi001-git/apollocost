@@ -123,6 +123,7 @@ struct ScreenshotOCRView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @StateObject private var session = LedgerScreenshotSession(allowManualOnVisionFailure: true)
     @State private var pageIDs: [UUID: UUID] = [:]
     @State private var processed = Set<UUID>()
@@ -174,10 +175,15 @@ struct ScreenshotOCRView: View {
                 } footer: {
                     Text("支持上传相册/文件图片（每批最多 12 张）或直接拍照识别，全程在本机离线完成。")
                 }
+                .listRowBackground(theme.card)
                 if let progressLabel {
                     Section { HStack { ProgressView(); Text(progressLabel); Spacer(); Button("取消") { cancel() } } }
+                        .listRowBackground(theme.card)
                 }
-                if let message { Section { Text(message).accessibilityIdentifier("ocr.message") } }
+                if let message {
+                    Section { Text(message).accessibilityIdentifier("ocr.message") }
+                        .listRowBackground(theme.card)
+                }
                 ForEach($pages) { $page in
                     Section {
                         if let hint = page.message { Text(hint).font(.subheadline).foregroundStyle(theme.muted) }
@@ -214,17 +220,22 @@ struct ScreenshotOCRView: View {
                             DisclosureGroup("识别原文") { Text(page.text).font(.footnote).textSelection(.enabled) }
                         }
                     } header: { Text(page.title) }
+                    .listRowBackground(theme.card)
                 }
                 if !pages.isEmpty && progressLabel == nil {
                     Section {
                         Button("核对并入账（\(count) 笔）", action: prepare)
                             .disabled(count == 0).accessibilityIdentifier("ocr.review")
                     }
+                    .listRowBackground(theme.card)
                 }
             }
             .navigationTitle("截图识别").navigationBarTitleDisplayMode(.inline)
             .scrollContentBackground(.hidden).background(theme.background)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("关闭") { dismiss() } } }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
+            .tint(theme.accentText)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
             .onChange(of: photos) { _, selection in if !selection.isEmpty { start(selection.map(Source.photo)) } }
             .fileImporter(isPresented: $showFiles, allowedContentTypes: [.png, .jpeg], allowsMultipleSelection: true) { result in
                 switch result {
@@ -268,7 +279,7 @@ struct ScreenshotOCRView: View {
                 session.cancelParsing()
                 removeTemporaryPhotos()
             }
-        }.tint(theme.accentText)
+        }
     }
 
     private func cancel() {
@@ -452,7 +463,7 @@ struct ScreenshotOCRView: View {
                     let date = row.date.formatted(date: .abbreviated, time: .shortened)
                     var label = "\(title) · \(date)\n\(row.currency) \(row.amount) · \(category) · \(account)"
                     if row.currency != "CNY" {
-                        label += "\n折合 \(LedgerMoneyDisplayOptions().amount(preview.baseAmountMinor)) · 汇率 \(row.rate)"
+                        label += "\n折合 \(moneyDisplay.amount(preview.baseAmountMinor)) · 汇率 \(row.rate)"
                     }
                     labels.append(label)
                 } catch {
@@ -476,12 +487,9 @@ private struct ScreenshotEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            LedgerForm {
                 Section {
-                    Picker("类型", selection: $draft.kind) {
-                        Text("支出").tag(EntryKind.expense)
-                        Text("收入").tag(EntryKind.income)
-                    }.pickerStyle(.segmented)
+                    StatisticsChoicePicker(title: "类型", selection: $draft.kind, choices: [EntryKind.expense, .income]) { $0.title }
                     TextField("金额", text: $draft.amount).keyboardType(.decimalPad)
                     DatePicker("日期", selection: $draft.date)
                     Picker("币种", selection: $draft.currency) {
@@ -506,7 +514,7 @@ private struct ScreenshotEditor: View {
                 }
             }
             .navigationTitle("核对截图字段").navigationBarTitleDisplayMode(.inline)
-            .scrollContentBackground(.hidden).background(theme.background)
+            .tint(theme.accentText)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .onChange(of: draft.currency) { _, value in
                 draft.rate = value == "CNY" ? "" : controller.store.cachedCurrencyRate(value)
@@ -538,7 +546,13 @@ private struct ScreenshotConfirmation: View {
                         Text("已有相同字段账单，或本批内有相同账单。").font(.caption).foregroundStyle(theme.muted)
                     }
                 }
+                .listRowBackground(theme.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(theme.background)
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
+            .tint(theme.accentText)
             .navigationTitle("确认 \(batch.previews.count) 笔账单").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("返回") { dismiss() } }

@@ -92,6 +92,7 @@ struct InstallmentEditor: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let request: InstallmentEditRequest
     @State private var fields: InstallmentFormValues
     @State private var error: String?
@@ -155,12 +156,12 @@ struct InstallmentEditor: View {
             }
             if accounts.isEmpty { Text("请先在当前账本添加设有额度的人民币信用卡。").font(.footnote).foregroundStyle(theme.muted) }
             if let accountID = fields.accountID, let available = store.estimatedCreditAvailableMinor(for: accountID) {
-                LabeledContent("当前可用额度", value: Money.display(available)).monospacedDigit()
+                LabeledContent("当前可用额度", value: moneyDisplay.amount(available)).monospacedDigit()
             }
             Picker("本金支出分类", selection: $fields.categoryID) {
                 Text("请选择").tag(UUID?.none)
                 ForEach(categories) { category in
-                    Text(category.parentID.flatMap { id in categories.first { $0.id == id }?.name }.map { "\($0) / " + category.name } ?? category.name)
+                    Text(category.parentID.flatMap { id in categories.first { $0.id == id }?.name }.map { "\($0) · " + category.name } ?? category.name)
                         .tag(Optional(category.id))
                 }
             }
@@ -273,6 +274,7 @@ struct InstallmentEditor: View {
 }
 
 private struct InstallmentPreview: View {
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let result: Result<LedgerInstallmentPlanDraft, Error>
 
     private struct Row: Identifiable {
@@ -287,7 +289,7 @@ private struct InstallmentPreview: View {
         let draft = try result.get()
         return try LedgerInstallmentDomain.previewAmounts(from: draft).enumerated().map { index, component in
             Row(id: index + 1, principal: InstallmentAmount.text(component.principal),
-                interest: InstallmentAmount.text(component.interest), total: Money.display(component.combinedMinor),
+                interest: InstallmentAmount.text(component.interest), total: moneyDisplay.amount(component.combinedMinor),
                 historical: index + 1 < draft.startTerm)
         }
     }

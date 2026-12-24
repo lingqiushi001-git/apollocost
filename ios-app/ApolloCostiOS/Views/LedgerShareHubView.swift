@@ -67,6 +67,9 @@ struct LedgerShareHubView: View {
     }
 
     private var store: LedgerStore { controller.store }
+    private var categoryStyle: LedgerCategoryDisplayStyle {
+        .resolve(from: store.recordPreferencesSnapshot.categoryDisplayStyle)
+    }
     private var calendar: Calendar { Calendar.current }
     private var periodInterval: DateInterval {
         let rules = store.periodRules
@@ -123,10 +126,9 @@ struct LedgerShareHubView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     scopeControls
-                    Picker("导出形态", selection: $format) {
-                        ForEach(ShareFormat.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    StatisticsChoicePicker(title: "导出形态", selection: $format, choices: ShareFormat.allCases) { $0.rawValue }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
 
                     formatContent
                 }
@@ -157,16 +159,10 @@ struct LedgerShareHubView: View {
 
     private var scopeControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("分享范围", selection: $scope) {
-                ForEach(ShareScope.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            StatisticsChoicePicker(title: "分享范围", selection: $scope, choices: ShareScope.allCases) { $0.rawValue }
 
             if scope == .period {
-                Picker("统计周期", selection: $cycle) {
-                    ForEach(LedgerSharePeriodCycle.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                StatisticsChoicePicker(title: "统计周期", selection: $cycle, choices: LedgerSharePeriodCycle.allCases) { $0.title }
 
                 HStack {
                     Button { shiftPeriod(-1) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 36) }
@@ -225,12 +221,13 @@ struct LedgerShareHubView: View {
             let receipt = periodReceiptSnapshot()
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Picker("显示内容", selection: $receiptDisplay) {
-                        Text("全部").tag(ReceiptDisplay.all)
-                        Text("仅支出").tag(ReceiptDisplay.expense)
-                        Text("仅收入").tag(ReceiptDisplay.income)
+                    StatisticsChoicePicker(title: "显示内容", selection: $receiptDisplay, choices: ReceiptDisplay.allCases) { option in
+                        switch option {
+                        case .all: "全部"
+                        case .expense: "仅支出"
+                        case .income: "仅收入"
+                        }
                     }
-                    .pickerStyle(.segmented)
                     TextField("小票副标题", text: $subtitle, axis: .vertical)
                         .font(.subheadline)
                         .textFieldStyle(.roundedBorder)
@@ -469,18 +466,28 @@ struct LedgerShareHubView: View {
         return nil
     }
 
+    private func categoryName(for entry: LedgerEntry) -> String {
+        let category = entry.categoryID.flatMap { id in store.categories.first { $0.id == id } }
+        return store.formattedCategoryName(
+            for: category, fallbackName: entry.category.isEmpty ? entry.kind.title : entry.category, style: categoryStyle
+        )
+    }
+
     private func entryPickerTitle(_ entry: LedgerEntry) -> String {
-        let title = entry.note.isEmpty ? (entry.category.isEmpty ? entry.kind.title : entry.category) : entry.note
-        return "\(entry.accountingDate.formatted(.dateTime.month().day())) · \(title) · \(LedgerCurrency.displayEntryAmount(entry))"
+        let title = entry.note.isEmpty ? categoryName(for: entry) : entry.note
+        return "\(entry.accountingDate.formatted(.dateTime.month().day())) · \(title) · \(moneyDisplay.entryAmount(entry))"
     }
 
     private func currentMarkdownText() -> String {
         let bookName = store.activeBook?.name ?? "默认账本"
         let accountNames = Dictionary(uniqueKeysWithValues: store.accounts.map { ($0.id, $0.name) })
-        let categoryNames = Dictionary(uniqueKeysWithValues: store.categories.map { ($0.id, store.categoryDisplayName(for: $0)) })
         let tagNames = Dictionary(uniqueKeysWithValues: store.tags.map { ($0.id, $0.name) })
 
         if scope == .period {
+            let style = categoryStyle
+            let categoryNames = Dictionary(uniqueKeysWithValues: store.categories.map {
+                ($0.id, store.formattedCategoryName(for: $0, fallbackName: $0.name, style: style))
+            })
             let totals = store.incomeExpenseStatistics(from: periodInterval.start, to: periodInterval.end, calendar: calendar)
             let balance = totals.income - totals.expense
             return LedgerShareFormatter.markdownForPeriod(
@@ -503,14 +510,13 @@ struct LedgerShareHubView: View {
             } else {
                 accountSummary = store.accountName(entry.accountID)
             }
-            let categoryName = entry.categoryID.flatMap { categoryNames[$0] } ?? entry.category
             let tags = entry.tagIDs.compactMap { tagNames[$0] }
             let refunded = entry.kind == .expense ? store.refundedMinor(for: entry.id) : 0
             return LedgerShareFormatter.markdownForEntry(
                 entry,
                 bookName: bookName,
                 accountSummary: accountSummary,
-                categoryName: categoryName,
+                categoryName: categoryName(for: entry),
                 tagNames: tags,
                 refundedMinor: refunded,
                 moneyDisplay: moneyDisplay
@@ -556,13 +562,10 @@ struct LedgerShareHubView: View {
         } else {
             accountSummary = store.accountName(entry.accountID)
         }
-        let categoryName = entry.categoryID
-            .flatMap { id in store.categories.first { $0.id == id } }
-            .map { store.categoryDisplayName(for: $0) } ?? (entry.category.isEmpty ? entry.kind.title : entry.category)
         let refunded = entry.kind == .expense ? store.refundedMinor(for: entry.id) : 0
         return ShareSingleEntrySnapshot(
             id: entry.id.uuidString,
-            title: categoryName,
+            title: categoryName(for: entry),
             kindTitle: entry.kind.title,
             amountText: moneyDisplay.entryAmount(entry),
             bookName: store.activeBook?.name ?? "默认账本",
@@ -570,6 +573,7 @@ struct LedgerShareHubView: View {
             dateText: entry.accountingDate.formatted(date: .abbreviated, time: .shortened),
             note: entry.note,
             refundedText: refunded > 0 ? moneyDisplay.amount(refunded) : nil,
+            palette: theme.palette,
             dynamicType: dynamicType
         )
     }
@@ -625,6 +629,7 @@ private struct ShareSingleEntrySnapshot: Transferable {
     let dateText: String
     let note: String
     let refundedText: String?
+    let palette: LedgerPalette
     let dynamicType: DynamicTypeSize
 
     static var transferRepresentation: some TransferRepresentation {
@@ -719,11 +724,13 @@ private struct ShareReceiptPaper: View {
 
 private struct ShareSingleEntryCard: View {
     let card: ShareSingleEntrySnapshot
+    // The preview and standalone PNG both use white paper.
+    private var theme: LedgerTheme { LedgerTheme(palette: card.palette, dark: false, mode: .redExpense) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("ApolloCost 账单凭证").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("ApolloCost 账单凭证").font(.caption.weight(.semibold)).foregroundStyle(theme.muted)
                 Spacer()
                 Text(card.kindTitle).font(.caption.bold())
                     .padding(.horizontal, 8).padding(.vertical, 3)
@@ -750,7 +757,7 @@ private struct ShareSingleEntryCard: View {
 
     private func detailRow(_ label: String, _ value: String) -> some View {
         HStack(alignment: .top) {
-            Text(label).foregroundStyle(.secondary)
+            Text(label).foregroundStyle(theme.muted)
             Spacer(minLength: 12)
             Text(value).multilineTextAlignment(.trailing)
         }

@@ -224,6 +224,8 @@ struct LedgerForm<Content: View>: View {
 
     var body: some View {
         Form { content.listRowBackground(theme.card) }
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(16)
             .scrollContentBackground(.hidden)
             .background(theme.background)
             .foregroundStyle(theme.text)

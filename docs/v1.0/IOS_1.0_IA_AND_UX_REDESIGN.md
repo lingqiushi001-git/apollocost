@@ -513,4 +513,31 @@ date: 2026-12-20
   - 消费分期（主/归档）：`.inline` 顶栏、右上角 `+`、归档清瓷分段；
   - 周期记账（浅/深色）、存钱计划（柔底边界提示 + 空态引导）、记账模板：风格高度一致；
   - 账单导入（浅/深色）：左置「关闭」按钮、纯正深色清瓷表面，零系统灰漂移。
+- **当前状态**：已于提交 `50986de` 合入 `origin/main`。
+
+---
+
+## 十四、iOS 1.0 P6（全站 100% 清瓷收口）+ P7-A（账户详情月份头净变动小计）（2026-12-24 已落地）
+
+> [!NOTE]
+> 本节为**纯 iOS 视图与主题层精修**，**零修改 `prototype/` Core 源码**，严格保持 **Schema v45** 与既有 17 项核心财务规则，**零触碰 Mac 端**（未运行 `prototype/scripts/build.sh`），3,840 个受保护文件 SHA-256 校验零变动。
+
+### 14.1 协同方式与改动清单（13 个纯 iOS 文件）
+- **协同方式**：探测本机 Codex 额度充足（5h 剩余 67%、7d 剩余 33%，`decision: "CODEX"`），经 `agy-powertools_external` 派发 Codex `gpt-6.3-astra (high)` 完成 11 个指定文件修改与 7/7 门禁验证；主代理补齐最后 2 处范围外原生分段（`RecurringSchedule.swift`、`SpecialPaymentOptions.swift`），实现全站 **`.pickerStyle(.segmented)` 0 残留** 与 **硬编码 `LedgerMoneyDisplayOptions()` 0 残留**。
+- **P6 全站 100% 清瓷收口（12 文件）**：
+  - [LedgerTheme.swift](../../ios-app/ApolloCostiOS/Theme/LedgerTheme.swift)：`LedgerForm` 全局内置 `defaultMinListRowHeight: 48` + `listSectionSpacing: 16`（覆盖全 App 63 个表单调用点）。
+  - [CategoryManagerSheet.swift](../../ios-app/ApolloCostiOS/Views/CategoryManagerSheet.swift)、[ScreenshotOCRView.swift](../../ios-app/ApolloCostiOS/Views/ScreenshotOCRView.swift)、[CurrencySettingsView.swift](../../ios-app/ApolloCostiOS/Views/CurrencySettingsView.swift)：消除全站最后 3 处裸 `Form`/`List` 深色系统灰漂移；OCR 主页「关闭」左移；OCR 预览接入 `ledgerMoneyDisplay`。
+  - [BorrowManagerView.swift](../../ios-app/ApolloCostiOS/Views/BorrowManagerView.swift)、[AccountGroupsAndSortView.swift](../../ios-app/ApolloCostiOS/Views/AccountGroupsAndSortView.swift)、[LedgerShareHubView.swift](../../ios-app/ApolloCostiOS/Views/LedgerShareHubView.swift)、[RecurringEditor.swift](../../ios-app/ApolloCostiOS/Views/RecurringEditor.swift)、[RecurringSchedule.swift](../../ios-app/ApolloCostiOS/Views/RecurringSchedule.swift)、[SpecialPaymentOptions.swift](../../ios-app/ApolloCostiOS/Views/SpecialPaymentOptions.swift)：全量升级 `StatisticsChoicePicker` 清瓷分段胶囊（全站 `.segmented` 12 → **0**）。
+  - [ReceiptShareView.swift](../../ios-app/ApolloCostiOS/Views/ReceiptShareView.swift)、[InstallmentEditor.swift](../../ios-app/ApolloCostiOS/Views/InstallmentEditor.swift)：补齐 `ledgerMoneyDisplay` 与统一分类 `·` 分隔符；[LedgerShareHubView.swift](../../ios-app/ApolloCostiOS/Views/LedgerShareHubView.swift) 贯通 `LedgerCategoryDisplayStyle`（纸质小票维持浅色打印质感）。
+- **P7-A 账户详情月份头净变动小计（1 文件）**：
+  - [AccountDetailView.swift](../../ios-app/ApolloCostiOS/Views/AccountDetailView.swift)：新增溢出安全 `monthNetChange(for:account:)`（跨币交易优先取 `accountChange`，任一缺失或溢出时省略）；月份折叠头右侧展示右对齐 `净变动` 小计（收入绿/支出红/零值弱化）；隐私遮罩下显示 `净变动 ••••`，VoiceOver 严格播报「净变动已隐藏」零泄漏；AX 超大字号自动上下纵排。
+
+### 14.2 7/7 纯 iOS/Core 本地门禁与 `iPhone 18 Pro` 实屏验收
+- **7/7 门禁**：Core `181/181`（22 Suites）、核心回归 `5/5`（531/531 项，第 5 套临时 iOS 适配未编译 Mac 视图）、偏好迁移 `32/32`、完整备份恢复 `57/57`、iOS 存储冒烟 `7/7`、iOS 17 `swiftc -typecheck` `IOS_TYPECHECK_PASS`（补齐最后 2 处后已复验 0 错误）、`git diff --check` exit 0。（另跑通 36/36 专项逻辑检查。）
+- **`iPhone 18 Pro`（iOS 27.2）实屏截图验收（`xcodebuild Debug ** BUILD SUCCEEDED **`，artifact `p6-screenshots/`）**：
+  - 账户详情月份头净变动小计（浅/深色 + 隐私遮罩）：`2026年12月 2 笔 ⌄` 右侧清晰显示 `净变动 -¥42.80`，遮罩态显示 `净变动 ••••` 且 VoiceOver 播报 `已展开，净变动已隐藏`；
+  - 截图识别（浅/深色）：左置「关闭」按钮，纯正 `#161D1C` 清瓷浮卡；
+  - 汇率管理与编辑汇率半高弹窗（深色）：两层均为纯正清瓷深色表面；
+  - 分享与导出（浅/深色）：4 处清瓷分段胶囊齐整（含 `记账小票 / Markdown / Excel / 保存图片` 4 项单行零换行零截断）；
+  - 资产分组与借入借出：清瓷分段胶囊完全统一。
 - **当前状态**：尚未执行 `git commit` / `git push`，待用户验收确认后提交。

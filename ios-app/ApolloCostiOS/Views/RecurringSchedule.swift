@@ -75,9 +75,8 @@ struct RecurringScheduleView: View {
     var body: some View {
         LedgerForm {
             Section("重复规则") {
-                Picker("频率", selection: $schedule.frequency) {
-                    ForEach(RecurringSchedule.Frequency.allCases, id: \.self) { Text("按" + $0.rawValue).tag($0) }
-                }.pickerStyle(.segmented)
+                StatisticsChoicePicker(title: "频率", selection: $schedule.frequency,
+                                       choices: RecurringSchedule.Frequency.allCases) { "按" + $0.rawValue }
                 Stepper("每 \(schedule.interval) \(schedule.frequency.rawValue)",
                         value: $schedule.interval, in: 1...LedgerRecurringDomain.maximumRuleInterval)
                 HStack {

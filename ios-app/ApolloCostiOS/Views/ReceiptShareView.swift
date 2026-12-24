@@ -8,6 +8,7 @@ struct ReceiptShareView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var date: Date
     @State private var display = ReceiptDisplay.all
@@ -147,7 +148,6 @@ struct ReceiptShareView: View {
     private func snapshot() -> ReceiptImage {
         let selected = categories.contains { $0.id == categoryID } ? categoryID : nil
         let summary = store.receiptSummary(for: date, display: display, categoryID: selected)
-        let money = LedgerMoneyDisplayOptions()
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
@@ -162,11 +162,11 @@ struct ReceiptShareView: View {
             lines: summary.lines.map { line in
                 ReceiptImage.Line(
                     id: line.id, name: line.kind.title + " · " + line.name, count: String(line.count),
-                    amount: money.direction(line.kind == .expense ? "-" : "+", amount: money.aggregateAmount(line.amountMinor))
+                    amount: moneyDisplay.direction(line.kind == .expense ? "-" : "+", amount: moneyDisplay.aggregateAmount(line.amountMinor))
                 )
             },
-            count: String(summary.recordCount), expense: money.aggregateAmount(summary.expenseMinor),
-            income: money.aggregateAmount(summary.incomeMinor), balance: money.aggregateAmount(summary.balanceMinor),
+            count: String(summary.recordCount), expense: moneyDisplay.aggregateAmount(summary.expenseMinor),
+            income: moneyDisplay.aggregateAmount(summary.incomeMinor), balance: moneyDisplay.aggregateAmount(summary.balanceMinor),
             dynamicType: dynamicType
         )
     }

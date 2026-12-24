@@ -48,6 +48,9 @@ struct CurrencySettingsView: View {
                     Text("启用任意外币后，记账页顶栏将显示币种切换胶囊。点击汇率可自定义当前账本汇率，已保存账单保留成交汇率。")
                 }
             }.scrollContentBackground(.hidden).background(theme.background)
+                .environment(\.defaultMinListRowHeight, 48)
+                .listSectionSpacing(16)
+                .tint(theme.accentText)
                 .navigationTitle("汇率管理").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
                 .ledgerSettingsError($error)
@@ -93,6 +96,7 @@ struct CurrencySettingsView: View {
 private struct EditRateView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.ledgerTheme) private var theme
     let code: String
     @State private var value: String
     @State private var error: String?
@@ -104,14 +108,14 @@ private struct EditRateView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            LedgerForm {
                 Section("1 \(code) 折合 CNY") {
                     TextField("人民币汇率", text: $value).keyboardType(.decimalPad).monospacedDigit()
                 }
                 if controller.store.customRate(for: code) != nil {
                     Button("恢复本账本离线参考") { save(nil) }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error { Text(error).foregroundStyle(theme.expense) }
             }.navigationTitle("编辑\(LedgerCurrency.name(code))汇率").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -119,7 +123,9 @@ private struct EditRateView: View {
                         Button("保存") { save(value.trimmingCharacters(in: .whitespacesAndNewlines)) }
                     }
                 }
-        }.presentationDetents([.medium, .large])
+        }
+        .tint(theme.accentText)
+        .presentationDetents([.medium, .large])
     }
 
     private func save(_ rate: String?) {

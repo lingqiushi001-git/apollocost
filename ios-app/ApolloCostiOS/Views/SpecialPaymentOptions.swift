@@ -97,10 +97,9 @@ struct SplitPaymentEditor: View {
 
     var body: some View {
         LedgerForm {
-            Picker("付款方式", selection: $combination) {
-                Text("单账户").tag(false)
-                Text("组合付款").tag(true)
-            }.pickerStyle(.segmented)
+            StatisticsChoicePicker(title: "付款方式", selection: $combination, choices: [false, true]) {
+                $0 ? "组合付款" : "单账户"
+            }
             if combination {
                 Section("总支出 · CNY") {
                     TextField("留空将按分摊合计自动回填", text: $total).keyboardType(.decimalPad).monospacedDigit()

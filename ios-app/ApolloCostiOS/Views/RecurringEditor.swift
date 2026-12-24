@@ -106,6 +106,7 @@ private struct RecurringFields {
 struct RecurringEditor: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let originBookID: UUID
     let plan: LedgerRecurringPlan?
     let didSave: (String) -> Void
@@ -141,9 +142,7 @@ struct RecurringEditor: View {
             LedgerForm {
                 Section("周期计划") {
                     TextField("计划名称", text: $fields.name)
-                    Picker("类型", selection: $fields.kind) {
-                        ForEach(LedgerRecurringEntryKind.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented)
+                    StatisticsChoicePicker(title: "类型", selection: $fields.kind, choices: LedgerRecurringEntryKind.allCases) { $0.title }
                     Picker("关联账本", selection: $fields.bookID) {
                         ForEach(books) { Text($0.name).tag($0.id) }
                     }
@@ -157,7 +156,7 @@ struct RecurringEditor: View {
                         decimalField("计划汇率", text: $fields.rate)
                         if let nominal = Money.parseMinorUnits(fields.amount),
                            let base = LedgerCurrency.convert(nominal, rate: fields.rate) {
-                            LabeledContent("折合人民币", value: Money.display(base))
+                            LabeledContent("折合人民币", value: moneyDisplay.amount(base))
                         }
                     }
                     if fields.kind == .transfer {
