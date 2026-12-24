@@ -21,7 +21,11 @@
     <key>LSRequiresIPhoneOS</key><true/>
     <key>UIApplicationSceneManifest</key>
     <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
-    <key>UILaunchScreen</key><dict/>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key>
+        <string>LaunchBackground</string>
+    </dict>
     <key>NSPhotoLibraryAddUsageDescription</key><string>用于将记账小票和账单卡片保存至本地相册。</string>
     <key>NSCameraUsageDescription</key><string>用于拍摄账单小票并在本机离线进行 OCR 识别记账。</string>
     <key>UIAppFonts</key><array><string>ICDIN-Bold.ttf</string><string>Quicksand-Bold.ttf</string></array>

@@ -30,6 +30,10 @@
 			isa = PBXBuildFile;
 			productRef = EC4C049152A4C9548C9EC276 /* ApolloCostCore */;
 		};
+		A7C1D0E2F3A4B5C6D7E8F901 /* Assets.xcassets in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = A7C1D0E2F3A4B5C6D7E8F902 /* Assets.xcassets */;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -37,6 +41,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = text.plist.xml;
 			path = "Info.plist";
+			sourceTree = "<group>";
+		};
+		A7C1D0E2F3A4B5C6D7E8F902 /* Assets.xcassets */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder.assetcatalog;
+			path = "Assets.xcassets";
 			sourceTree = "<group>";
 		};
 		2850B603D6544C241234C48F /* ApolloCostiOS.app */ = {
@@ -128,6 +138,7 @@
 				A3B50C476732C7409D297C3D /* State */,
 				EFB52E7172B77731D996FF4F /* Theme */,
 				69C404591E99D86FD11F5AE1 /* Views */,
+				A7C1D0E2F3A4B5C6D7E8F902 /* Assets.xcassets */,
 				9AC3B5AD93CBC0305C62F78F /* Info.plist */,
 			);
 			path = ApolloCostiOS;
@@ -213,6 +224,7 @@
 				52772123E7E4D3F67916F3A0 /* ReferenceCatalog in Resources */,
 				ACC5F994D9034D5BE5724BBE /* ReferenceIcons in Resources */,
 				097B60777EA5595E62212197 /* reference-default-categories.json in Resources */,
+				A7C1D0E2F3A4B5C6D7E8F901 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -257,6 +269,7 @@
 		49CF2059FC089A383331E989 /* Target Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = local.apollo.ApolloCostiOS;
 				CURRENT_PROJECT_VERSION = 1;
@@ -273,6 +286,7 @@
 		85DB3EA4977AD2ACA15445C7 /* Target Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = local.apollo.ApolloCostiOS;
 				CURRENT_PROJECT_VERSION = 1;

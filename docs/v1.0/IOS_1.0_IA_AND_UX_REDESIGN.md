@@ -540,4 +540,24 @@ date: 2026-12-20
   - 汇率管理与编辑汇率半高弹窗（深色）：两层均为纯正清瓷深色表面；
   - 分享与导出（浅/深色）：4 处清瓷分段胶囊齐整（含 `记账小票 / Markdown / Excel / 保存图片` 4 项单行零换行零截断）；
   - 资产分组与借入借出：清瓷分段胶囊完全统一。
+- **当前状态**：已于提交 `d53c3e6` 合入 `origin/main`。
+
+---
+
+## 十五、iOS 1.0 P7-C（清瓷玉绿三态 App 图标 + 启动过渡底色）（2026-12-24 已落地）
+
+> [!NOTE]
+> 本节仅新增 iOS `Assets.xcassets` 资源并接线 `Info.plist` / `project.pbxproj`，**零修改 Core / Swift 源码与 Mac 端**（未运行 `prototype/scripts/build.sh`），Schema 保持 **v45**。
+
+### 15.1 交付内容
+- **三态 1024×1024 全出血 RGB PNG**：由原生 `CoreGraphics` + `ImageIO` 矢量渲染脚本生成于 `ios-app/ApolloCostiOS/Assets.xcassets/AppIcon.appiconset/`，均通过 `sips` 验证 `1024×1024`、`hasAlpha: no`：
+  - `AppIcon-Light.png`（默认浅色）、`AppIcon-Dark.png`（`luminosity: dark`）、`AppIcon-Tinted.png`（`luminosity: tinted` 严格灰度）。
+  - 统一「清瓷玉账」像素级几何重合设计：后层错位页卡 + 前层清瓷钱包 + 右侧磁吸搭扣宝石 + 左侧几何 Apollo `"A"` 徽记。
+- **冷启动过渡底色**：`Assets.xcassets/LaunchBackground.colorset`（浅色 `#F3F6F5`、深色 `#0D1110`），经 `Info.plist` `UILaunchScreen.UIColorName` 接线消除冷启动白屏闪烁。
+- **工程接线**：[project.pbxproj](../../ios-app/ApolloCostiOS.xcodeproj/project.pbxproj) 注册 `Assets.xcassets` 至 `Resources` 并为 Debug/Release 配置 `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon`。
+
+### 15.2 验证与实屏验收
+- `plutil -lint project.pbxproj Info.plist` → **OK**；`git diff --check` → exit 0。
+- `xcodebuild Debug` → **`** BUILD SUCCEEDED **`**；产物生成 `Assets.car`（`1.8M`），`CFBundleIcons` 指向 `AppIcon`，`UILaunchScreen.UIColorName` 指向 `LaunchBackground`。
+- `iPhone 18 Pro`（iOS 27.2）桌面 App 资源库浅/深色壁纸下实屏目视核验通过（artifact `p7c-screenshots/`）：圆角裁切、色彩质感、`"A"` 徽记与磁吸搭扣在小尺寸下清晰锐利，与系统原生图标协调一致。
 - **当前状态**：尚未执行 `git commit` / `git push`，待用户验收确认后提交。

@@ -75,6 +75,14 @@ date: 2026-12-22
 | **表单舒展基建** | `LedgerForm` 全局内置 `defaultMinListRowHeight: 48` + `listSectionSpacing: 16`（统一覆盖全 App 63 个表单调用点）；其余裸 `List` / `Form` 均显式对齐 `theme.card` / `theme.background` / `theme.accentText` |
 | **微交互时长** | 展开/收起、状态切换 `180–220ms`（`.easeOut` / `.easeInOut`）；抽屉 `220–300ms`；**禁止 > 400ms** 慢动画阻塞连续记账 |
 
+### 2.4 品牌 App 图标与冷启动底色（`Assets.xcassets`）
+
+- **三态 1024×1024 全出血 RGB 图标（`AppIcon.appiconset`）**：采用「清瓷玉账 · Celadon Ledger Wallet」像素级重合几何（后层错位页卡 + 前层清瓷账本钱包 + 右侧磁吸搭扣宝石 + 左侧几何 Apollo `"A"` 徽记），零透明通道（`hasAlpha: no`），无手动圆角遮罩：
+  - `AppIcon-Light.png`（默认）：清瓷玉绿渐变 `#1D9D8E → #158073 → #0B584E` + 纯白浮卡；
+  - `AppIcon-Dark.png`（`luminosity: dark`）：深墨清瓷底 `#1B2926 → #0D1110 → #060908` + 深玉磨砂玻璃 + `#56E3D2` 徽记；
+  - `AppIcon-Tinted.png`（`luminosity: tinted`）：严格中性灰度（`R=G=B`）适配 iOS 18+ 着色模式。
+- **启动过渡底色（`LaunchBackground.colorset`）**：浅色 `#F3F6F5` / 深色 `#0D1110`，与 `LedgerTheme.celadon.background` 逐像素一致，经 `Info.plist` `UILaunchScreen.UIColorName` 绑定消除冷启动白屏闪烁。
+
 ---
 
 ## 3. 信息架构与组件边界
@@ -104,4 +112,4 @@ date: 2026-12-22
 | **1. 视觉与 Token 契约** | `LedgerTheme.swift` 4 配色 × 浅/深表面色值、3 语义色、中性柔影、模板图标深色提亮、分段胶囊、L1/L2 外置浅灰头/`0.5pt` 缩进细线及 `LedgerBillDetail` 统一 `theme.card` 表面均与 `DESIGN.md` 一一对应 | 已通过（P1–P4 核验） |
 | **2. 数据与字段契约** | Schema v45 不变，所有金额/汇率/退款/报销/预算/日均收入与 `LedgerIOSAssetGroupingProjection`、`LedgerCategoryDisplayStyle` 均由 `ApolloCostCore` 只读产出，视图层零硬编码假字段 | 已通过（181/181） |
 | **3. 状态与行为回归** | 顶栏 OCR 归位、首页/日历 AX 无省略/断词、未设预算零误报超支、搜索/预算去配置开关、零退款支出减噪、账户详情独立 `汇率` 胶囊与快照余额右置、全站删除红化与二次确认、筛选舒展行高及 7 项纯 iOS/Core 本地门禁全通过 | 已通过（P4.1 7/7 纯 iOS 门禁） |
-| **4. 真实渲染证据** | `iPhone 18 Pro`（iOS 27.2）`argent` + `simctl` 完成 L0–L1 主干（P1–P3）、L2 高频页（P4/P4.1）、速记工作台 + 6 大专项中心（P5）及全站 100% 清瓷收口 + 月份净变动小计（P6 + P7-A）全部实拍核验 | 已完成 P1–P7-A 实拍验收 |
+| **4. 真实渲染证据** | `iPhone 18 Pro`（iOS 27.2）`argent` + `simctl` 完成 L0–L1 主干（P1–P3）、L2 高频页（P4/P4.1）、速记工作台 + 6 大专项中心（P5）、全站 100% 清瓷收口 + 月份净变动小计（P6 + P7-A）及主屏幕 AppIcon 实屏（P7-C）全部核验 | 已完成 P1–P7-C 实拍验收 |
