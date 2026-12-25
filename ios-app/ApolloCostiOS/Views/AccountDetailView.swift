@@ -411,16 +411,13 @@ struct AccountDetailView: View {
             VStack(alignment: .leading, spacing: 6) {
                 monthHeader(month, items: items, account: account, isOpen: isOpen)
                 if isOpen {
-                    LazyVStack(spacing: 0) {
+                    LazyVStack(spacing: 8) {
                         ForEach(items, id: \.bookEntryID) { row in
-                            if row.bookEntryID != items.first?.bookEntryID {
-                                Rectangle().fill(theme.hairline).frame(height: 0.5).padding(.leading, 56)
-                            }
                             transactionRow(row, account: account)
+                                .background(theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .shadow(color: .black.opacity(theme.dark ? 0.14 : 0.045), radius: 5, y: 1.5)
                         }
                     }
-                    .background(theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .shadow(color: .black.opacity(theme.dark ? 0.14 : 0.045), radius: 6, y: 2)
                     .transition(.opacity)
                 }
             }
@@ -488,7 +485,7 @@ struct AccountDetailView: View {
                 .accessibilityLabel("查看汇率计算")
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.horizontal, 14).padding(.vertical, 10)
     }
 
     @ViewBuilder private func management(_ account: LedgerAccount, hasRows: Bool) -> some View {

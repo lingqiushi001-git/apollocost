@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-public enum LedgerAccountKind: String, Codable, CaseIterable, Identifiable {
+public enum LedgerAccountKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case cash
     case bank
     case wallet
@@ -241,7 +241,7 @@ public struct LedgerBook: Codable, Identifiable, Equatable {
     }
 }
 
-public struct LedgerCategory: Codable, Identifiable, Equatable {
+public struct LedgerCategory: Codable, Identifiable, Equatable, Sendable {
     public var id: UUID
     public var bookID: UUID
     public var name: String

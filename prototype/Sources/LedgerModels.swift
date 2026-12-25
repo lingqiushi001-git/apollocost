@@ -47,7 +47,7 @@ public struct LedgerFilterPreset: Codable, Identifiable, Equatable {
     }
 }
 
-public enum EntryKind: String, Codable, CaseIterable, Identifiable {
+public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case expense
     case income
     case transfer
@@ -276,7 +276,7 @@ public struct CreditBillingCalendar {
     }
 }
 
-public struct LedgerAccount: Codable, Identifiable, Equatable {
+public struct LedgerAccount: Codable, Identifiable, Equatable, Sendable {
     public var id: UUID
     public var name: String
     public var openingBalanceMinor: Int64

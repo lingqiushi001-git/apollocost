@@ -113,7 +113,7 @@ struct SettingsView: View {
             case .importExport: [.billImport, .screenshot, .excelExport, .receipt]
             case .backupSync: [.backup, .password, .cloud]
             case .appearanceDisplay: [.appearance, .personalization, .language]
-            case .recordPreferences: [.currency, .assets, .statistics, .billImages, .efficiency, .locationAndMap]
+            case .recordPreferences: [.currency, .assets, .statistics, .billImages, .efficiency, .autoMapping, .locationAndMap]
             case .helpFeedback: [.guide, .faq, .feedback, .membership]
             }
         }
@@ -123,7 +123,7 @@ struct SettingsView: View {
         case password, cloud, billImport, excelExport, screenshot
         case recurring, installments, categories, tags, budget, reimbursements, currency
         case assets, statistics, templates, refunds, books, savings, locationAndMap, billImages
-        case backup, efficiency, personalization, appearance
+        case backup, efficiency, autoMapping, personalization, appearance
         case faq, guide, feedback, share, language
         case search, receipt, membership
 
@@ -152,6 +152,7 @@ struct SettingsView: View {
             case .locationAndMap: ("记账地图", "Location map", "map")
             case .billImages: ("账单图片", "Bill images", "photo")
             case .backup: ("备份恢复", "Backup & restore", "archivebox")
+            case .autoMapping: ("自动归类", "Auto-categorization", "wand.and.stars")
             case .efficiency: ("效率设置", "Efficiency", "timer")
             case .personalization: ("个性设置", "Personalization", "slider.horizontal.3")
             case .appearance: ("外观图标", "Appearance", "sun.max")
@@ -192,6 +193,7 @@ struct SettingsView: View {
             case .assets: ("账户显示字段与推荐账户规则", "Card fields and default accounts")
             case .statistics: ("统计模块顺序、显隐与统计口径", "Chart order, visibility and rules")
             case .billImages: ("附件图片开关与压缩画质", "Attachment toggle and quality")
+            case .autoMapping: ("关键词匹配分类与账户", "Match categories and accounts by keyword")
             case .efficiency: ("提醒时间与快捷记账效率选项", "Reminders and entry shortcuts")
             case .locationAndMap: ("默认关闭定位，仅主动记录", "Off by default, backlog item")
             case .guide: ("快速上手核心记账与核对流程", "Quick start walkthrough")
@@ -213,7 +215,7 @@ struct SettingsView: View {
 
         var usesNavigationPush: Bool {
             switch self {
-            case .tags, .assets, .refunds, .billImages, .efficiency, .personalization,
+            case .tags, .assets, .refunds, .billImages, .efficiency, .autoMapping, .personalization,
                  .appearance, .language, .faq, .guide, .feedback, .share,
                  .password, .cloud, .locationAndMap, .membership:
                 true
@@ -484,6 +486,7 @@ struct SettingsView: View {
         case .refunds: RefundSettingsView()
         case .billImages: BillImageSettingsView()
         case .efficiency: EfficiencySettingsView()
+        case .autoMapping: AutoMappingSettingsView()
         case .personalization: PersonalizationSettingsView()
         case .appearance: AppearanceSettingsView()
         case .language: LanguageSettingsView()

@@ -139,7 +139,38 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
     }
 
     /// Mirrors every field and default in the current RecordPreferenceValues DTO.
+    public static let maximumMerchantMappingRules = 128
+
+    public struct MerchantMappingRule: Codable, Equatable, Identifiable, Sendable {
+        public var id: UUID
+        public var keyword: String
+        public var kind: String
+        public var categoryName: String?
+        public var accountName: String?
+
+        public init(id: UUID = UUID(), keyword: String, kind: String = "expense",
+                    categoryName: String? = nil, accountName: String? = nil) {
+            self.id = id
+            self.keyword = keyword
+            self.kind = kind
+            self.categoryName = categoryName
+            self.accountName = accountName
+        }
+
+        public var isValid: Bool {
+            let fields = [keyword, categoryName ?? "", accountName ?? ""]
+            let forbidden = CharacterSet.controlCharacters.union(.newlines)
+            return ["expense", "income"].contains(kind)
+                && !keyword.trimmingCharacters(in: .whitespaces).isEmpty
+                && fields.dropFirst().contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                && fields.allSatisfy {
+                    $0.rangeOfCharacter(from: forbidden) == nil && $0.trimmingCharacters(in: .whitespaces).count <= 40
+                }
+        }
+    }
+
     public struct RecordValues: Codable, Equatable, Sendable {
+        public var merchantMappingRules: [MerchantMappingRule]? = nil
         public var interfaceLanguage: String? = nil
         public var systemIconStyle: LedgerSystemIconSpec.Style? = nil
         public var automaticRemarks = true
@@ -501,6 +532,11 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
     }
 
     static func validate(_ values: RecordValues) throws {
+        if let rules = values.merchantMappingRules {
+            guard rules.count <= maximumMerchantMappingRules, rules.allSatisfy(\.isValid) else {
+                throw SnapshotError(code: .invalidRecordPreferences, detail: "merchantMappingRules")
+            }
+        }
         if let style = values.categoryDisplayStyle,
            !["parentAndChild", "parentOnly", "childOnly"].contains(style) {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "categoryDisplayStyle")

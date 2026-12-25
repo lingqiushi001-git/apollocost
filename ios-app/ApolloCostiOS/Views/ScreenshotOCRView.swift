@@ -247,7 +247,10 @@ struct ScreenshotOCRView: View {
             .environment(\.defaultMinListRowHeight, 48)
             .listSectionSpacing(16)
             .tint(theme.accentText)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { AutoMappingButton() }
+            }
             .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: LedgerScreenshotSession.maximumFiles,
                           selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .compatible)
             .onAppear {
@@ -437,28 +440,35 @@ struct ScreenshotOCRView: View {
     private func populate(_ page: inout ScreenshotPage, result: LedgerScreenshotRecognition.Result) {
         let lines = result.lines.map(\.text)
         page.text = lines.joined(separator: "\n")
+        let text = page.text
+        let history = Array(store.overviewEntries.prefix(200))
         let candidates = LedgerScreenshotBillCandidate.recognizedRecords(lines)
         let hash = LedgerScreenshotBillCandidate.recognitionHash(candidates)
         if candidates.isEmpty {
             page.message = "未识别出完整账单，可手动补录一笔。"
             let identity = LedgerScreenshotRowIdentity.manual(imageHash: result.documentSHA256)
-            page.drafts = [draft(candidate: nil, identity: identity)]
+            page.drafts = [draft(candidate: nil, text: text, history: history, identity: identity)]
         } else {
             page.drafts = candidates.enumerated().map { index, candidate in
-                draft(candidate: candidate, identity: .init(imageHash: result.documentSHA256, recognitionHash: hash,
+                draft(candidate: candidate, text: text, history: history, identity: .init(imageHash: result.documentSHA256, recognitionHash: hash,
                                                              index: index, count: candidates.count))
             }
         }
     }
 
-    private func draft(candidate: LedgerScreenshotBillCandidate?, identity: LedgerScreenshotRowIdentity) -> ScreenshotDraft {
+    private func draft(candidate: LedgerScreenshotBillCandidate?, text: String, history: [LedgerEntry],
+                       identity: LedgerScreenshotRowIdentity) -> ScreenshotDraft {
         let kind: EntryKind = candidate?.kind == "收入" ? .income : .expense
         let currency = candidate?.currencyCode ?? "CNY"
+        let accounts = store.selectableAccounts().filter { store.screenshotAccountSupports($0, currency: currency) }
+        let suggestion = LedgerAutoMapper.suggest(text: text, kind: kind, currencyCode: currency,
+            rules: store.recordPreferencesSnapshot.merchantMappingRules ?? [], historyEntries: history,
+            categories: store.ordinaryEntryCategories, accounts: accounts)
         return ScreenshotDraft(identity: identity, kind: kind, currency: currency, amount: candidate?.amountText ?? "",
             date: candidate.flatMap { Self.formatter.date(from: $0.dateText) } ?? Date(),
             rate: currency == "CNY" ? "" : store.cachedCurrencyRate(currency),
-            accountID: store.selectableAccounts().first { store.screenshotAccountSupports($0, currency: currency) }?.id,
-            categoryID: store.ordinaryEntryCategories.first { $0.kind == kind && !$0.isArchived && $0.parentID == nil }?.id,
+            accountID: suggestion.account?.id ?? accounts.first?.id,
+            categoryID: suggestion.category?.id ?? store.ordinaryEntryCategories.first { $0.kind == kind && !$0.isArchived && $0.parentID == nil }?.id,
             included: candidate != nil && store.screenshotRowStatus(identity, bookID: store.activeBookID) == .available)
     }
 
@@ -527,10 +537,12 @@ private struct ScreenshotEditor: View {
                             Text($0.name).tag(Optional($0.id))
                         }
                     }
-                    Picker("一级分类", selection: $draft.categoryID) {
+                    Picker("分类", selection: $draft.categoryID) {
                         Text("请选择").tag(nil as UUID?)
-                        ForEach(controller.store.ordinaryEntryCategories.filter { $0.parentID == nil && !$0.isArchived && $0.kind == draft.kind }) {
-                            Text($0.name).tag(Optional($0.id))
+                        let choices = controller.store.ordinaryEntryCategories.filter { !$0.isArchived && $0.kind == draft.kind }
+                        ForEach(choices) { item in
+                            let parent = choices.first { $0.id == item.parentID }
+                            Text([parent?.name, item.name].compactMap { $0 }.joined(separator: " · ")).tag(Optional(item.id))
                         }
                     }
                     Toggle("纳入本批", isOn: $draft.included)

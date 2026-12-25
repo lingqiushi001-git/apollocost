@@ -935,6 +935,11 @@ struct LedgerBillDetail: View {
                         ReimbursementDetailSection(entry: entry).listRowBackground(theme.card)
                         if allowsStandardChanges(entry) {
                             Section {
+                                if controller.store.canDuplicate(entry) && controller.canWrite(bookID: entry.bookID) {
+                                    Button("再来一笔", systemImage: "doc.on.doc") {
+                                        controller.presentDuplicate(entry, presentation: &editor, error: &error)
+                                    }
+                                }
                                 if allowsTemplate(entry) {
                                     Button("存为模板", systemImage: "rectangle.on.rectangle") { templateEntry = entry }
                                 }

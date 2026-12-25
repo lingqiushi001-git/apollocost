@@ -4302,9 +4302,8 @@ public struct LedgerAssetCurrencyTotals: Equatable, Identifiable, Sendable {
             throw LedgerScreenshotRowError(message: "请选择当前人民币账本中与账单币种相同的可用账户。")
         }
         guard [.expense, .income].contains(kind),
-              let category = ordinaryEntryCategories.first(where: {
-                  $0.id == categoryID && $0.bookID == bookID && $0.kind == kind && !$0.isArchived && $0.parentID == nil
-              }) else { throw LedgerScreenshotRowError(message: "请选择可用的一级分类。") }
+              let category = availableCategory(categoryID, kind: kind, bookID: bookID, in: categories)
+        else { throw LedgerScreenshotRowError(message: "请选择可用的收支分类。") }
         guard let original = Money.parseMinorUnits(amountText), original > 0 else {
             throw LedgerScreenshotRowError(message: "请输入大于零的有效金额。")
         }

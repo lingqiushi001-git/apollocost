@@ -102,6 +102,9 @@ public struct LedgerCSVImportRowPreview: Identifiable, Equatable {
     var sourceRate: String? = nil
     var refundAccountCurrencyCode: String? = nil
     var refundAccountAmountMinor: Int64? = nil
+    // Review-only merchant/product text. Never change the imported note or identity.
+    public internal(set) var merchantMappingText: String? = nil
+    public internal(set) var hasSecondaryCategory = false
     public var sourceHint: String? = nil
     public var sourceTransactionID: String? = nil
     public internal(set) var logicalIndex = 0
@@ -278,6 +281,10 @@ public enum LedgerCSVImport {
         var selectedRefundTotals: [UUID: Decimal] = [:]
         for index in rows.indices where index < inspection.candidates.count {
             rows[index].rowNumber = inspection.candidates[index].sourceLine
+            let fields = inspection.candidates[index].fields
+            rows[index].merchantMappingText = [2, 3, 10].compactMap { column in
+                fields.indices.contains(column) && fields[column] != "/" ? fields[column] : nil
+            }.joined(separator: " ")
             let originalTransactionID = inspection.candidates[index].rawID.trimmingCharacters(in: .whitespacesAndNewlines)
             rows[index].sourceTransactionID = originalTransactionID.isEmpty ? nil : originalTransactionID
             if inspection.candidates[index].fields.count > 1 && inspection.candidates[index].fields[1].contains("退款") {
@@ -757,7 +764,8 @@ public enum LedgerCSVImport {
                 destinationCurrencyCode: crossLeg?.destinationCurrencyCode, destinationAmountMinor: crossLeg?.destinationAmountMinor,
                 destinationRate: crossLeg?.destinationRate,
                 tagNames: selectedTagIDs.compactMap { id in (availableTags + newTags).first { $0.id == id }?.name },
-                sourceCurrencyCode: crossLeg?.sourceCurrencyCode, sourceAmountMinor: crossLeg?.sourceAmountMinor, sourceRate: crossLeg?.sourceRate))
+                sourceCurrencyCode: crossLeg?.sourceCurrencyCode, sourceAmountMinor: crossLeg?.sourceAmountMinor, sourceRate: crossLeg?.sourceRate,
+                hasSecondaryCategory: !secondaryCategory.isEmpty))
 
         }
 

@@ -16,6 +16,7 @@ struct LedgerHomeView: View {
     @State private var batchSelection: Set<LedgerSearchEntryIdentity>?
     @State private var preferenceError: String?
     @State private var selectedDay: Date?
+    @State private var duplicate: LedgerRecordPresentation?
     @State private var refundSource: LedgerEntry?
     @State private var swipeDeletion: SwipeDeletionConfirmation?
 
@@ -165,6 +166,7 @@ struct LedgerHomeView: View {
             }
         }
         .sheet(item: $detail) { TransactionDestination(row: $0) }
+        .fullScreenCover(item: $duplicate) { QuickRecordSheet(presentation: $0) }
         .sheet(item: $refundSource) { RefundSheet(source: $0) }
         .confirmationDialog(
             swipeDeletion?.entry.kind == .refund ? "撤销本笔退款？" : "删除这笔账单？",
@@ -228,6 +230,12 @@ struct LedgerHomeView: View {
                 } label: {
                     Label("删除", systemImage: "trash")
                 }
+            }
+            if store.canDuplicate(entry) {
+                Button("再来一笔", systemImage: "doc.on.doc") {
+                    controller.presentDuplicate(entry, presentation: &duplicate, error: &preferenceError)
+                }
+                .tint(theme.accent)
             }
             if store.canRecordRefund(for: entry), preferences.refundsEnabled ?? true {
                 Button {
@@ -679,5 +687,23 @@ struct QuickActionScrim: View {
         Color.black.opacity(theme.dark ? 0.42 : 0.22).ignoresSafeArea()
             .onTapGesture { withAnimation(Self.spring) { isOpen = false } }
             .accessibilityHidden(true)
+    }
+}
+
+extension AppLedgerController {
+    func presentDuplicate(_ entry: LedgerEntry, presentation: inout LedgerRecordPresentation?, error: inout String?) {
+        guard canWrite(bookID: entry.bookID) else {
+            error = "请在原账单所属的可写账本中操作。"
+            return
+        }
+        let preferences = store.recordPreferencesSnapshot
+        let result = store.makeDuplicateDraft(from: entry, usesCurrentTime: preferences.usesCurrentTimeWhenCopying ?? true)
+        guard let draft = result.draft else {
+            error = result.unavailableReason
+            return
+        }
+        presentation = LedgerRecordPresentation(draft: draft,
+            assetSession: .init(assetsEnabledAtOpening: preferences.assetsEnabled ?? true, isOrdinaryNew: true),
+            usesOrdinaryPreferences: false)
     }
 }

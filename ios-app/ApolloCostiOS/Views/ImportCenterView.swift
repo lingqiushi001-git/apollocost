@@ -112,7 +112,10 @@ struct ImportCenterView: View {
             .tint(theme.accentText)
             .navigationTitle("账单导入")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { AutoMappingButton() }
+            }
             .fileImporter(isPresented: $isPicking, allowedContentTypes: pickingWechat ? [.commaSeparatedText] : [.commaSeparatedText, UTType(filenameExtension: "xlsx") ?? .spreadsheet]) { result in
                 switch result {
                 case .success(let url):
@@ -124,7 +127,7 @@ struct ImportCenterView: View {
                             let file = try await ImportFile.read(url)
                             guard request == token else { return }
                             source = file
-                            await parse(file, token: token)
+                            await parse(file, token: token, suggestMappings: true)
                         } catch {
                             guard request == token else { return }
                             isLoading = false
@@ -188,7 +191,10 @@ struct ImportCenterView: View {
                 Text("折合 \(moneyDisplay.amount(base)) · 汇率 \(rate)")
                     .font(.caption).monospacedDigit().foregroundStyle(theme.muted)
             }
-            Text([row.categoryName, row.accountName, row.note].filter { !$0.isEmpty }.joined(separator: " · "))
+            let child = options.categoryIDs[row.id].flatMap { id in
+                controller.store.ordinaryEntryCategories.first { $0.id == id && $0.parentID != nil }?.name
+            }
+            Text([row.categoryName, child ?? "", row.accountName, row.note].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.subheadline).lineLimit(2)
             if let hint = row.similarityHint { Text(hint).font(.caption) }
             if let reason = row.duplicateExplanation {
@@ -217,10 +223,43 @@ struct ImportCenterView: View {
         return request
     }
 
-    private func parse(_ file: ImportFile, token: UUID) async {
-        let reviewed = await controller.store.reviewImport(data: file.data, fileName: file.name,
-                                                          isWechat: isWechat, options: options)
+    private func parse(_ file: ImportFile, token: UUID, suggestMappings: Bool = false) async {
+        let store = controller.store
+        var reviewed = await store.reviewImport(data: file.data, fileName: file.name, isWechat: isWechat, options: options)
         guard request == token else { return }
+        // Only initialize once. Clearing a suggestion during review must survive every subsequent reparse.
+        if suggestMappings, reviewed.bookID == store.activeBookID, !reviewed.rows.isEmpty {
+            var proposed = options.bound(to: reviewed)
+            let categories = store.ordinaryEntryCategories
+            let accounts = store.selectableAccounts()
+            let rules = store.recordPreferencesSnapshot.merchantMappingRules ?? []
+            let history = Array(store.overviewEntries.prefix(200))
+            for (index, row) in reviewed.rows.enumerated() {
+                if index.isMultiple(of: 64) {
+                    await Task.yield()
+                    guard request == token else { return }
+                }
+                guard !row.isTransfer, !row.isRefundCandidate, row.categoryName != "退款",
+                      row.kindName == "支出" || row.kindName == "收入" else { continue }
+                let kind: EntryKind = row.isIncome ? .income : .expense
+                // WeChat supplies a transaction type as a provisional category, not a user taxonomy.
+                let unmappedType = isWechat && !categories.contains { $0.kind == kind && $0.name == row.categoryName }
+                let needsCategory = !row.hasSecondaryCategory && (row.categoryName.isEmpty || unmappedType)
+                let needsAccount = row.accountName.isEmpty
+                guard needsCategory || needsAccount else { continue }
+                let suggestion = LedgerAutoMapper.suggest(text: row.merchantMappingText ?? row.note,
+                    kind: kind, currencyCode: row.currencyCode, rules: rules, historyEntries: history,
+                    categories: categories, accounts: accounts)
+                if needsCategory { proposed.categoryIDs[row.id] = suggestion.category?.id }
+                if needsAccount { proposed.accountIDs[row.id] = suggestion.account?.id }
+            }
+            if !proposed.categoryIDs.isEmpty || !proposed.accountIDs.isEmpty {
+                // Re-run the existing file-bound review, including duplicate detection, before presenting.
+                reviewed = await store.reviewImport(data: file.data, fileName: file.name, isWechat: isWechat, options: proposed)
+                guard request == token else { return }
+                options = proposed
+            }
+        }
         isLoading = false
         preview = reviewed
     }
@@ -302,7 +341,7 @@ private struct ImportRowMappingView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("文件字段") {
+                Section("当前预览") {
                     LabeledContent("账户", value: row.accountName)
                     LabeledContent("分类", value: row.categoryName)
                     if let date = row.date { LabeledContent("时间", value: date.formatted()) }
