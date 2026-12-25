@@ -57,11 +57,15 @@ struct LedgerSearchView: View {
                 } else {
                     List {
                         PaymentRows(rows: rows, entries: document.entries, selection: $batchSelection,
-                                    selectable: selectable, search: true, open: open)
-                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                            .listRowBackground(theme.card)
+                                    selectable: selectable, search: true,
+                                    onLongPressEnterBatch: { identity in
+                                        if batchSelection == nil, selectable.contains(identity) {
+                                            batchSelection = [identity]
+                                        }
+                                    }, open: open)
                     }
-                    .listStyle(.insetGrouped)
+                    .listStyle(.plain)
+                    .contentMargins(.bottom, 12, for: .scrollContent)
                     .scrollContentBackground(.hidden)
                     .background(theme.background)
                     .scrollDismissesKeyboard(.interactively)
@@ -74,10 +78,10 @@ struct LedgerSearchView: View {
             .navigationTitle("搜索账单").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) {
-                    Button(batchSelection == nil ? "批量" : "完成") {
-                        batchSelection = batchSelection == nil ? [] : nil
-                    }.disabled(batchSelection == nil && selectable.isEmpty)
+                if batchSelection != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("退出") { batchSelection = nil }
+                    }
                 }
             }
             .modifier(BatchEditSupport(selection: $batchSelection, selectable: selectable))
@@ -699,17 +703,12 @@ struct LedgerBillRow: View {
         let preferences = store.recordPreferencesSnapshot
         let categoryStyle = LedgerCategoryDisplayStyle.resolve(from: preferences.categoryDisplayStyle)
         let isVoucher = entry.kind == .refund || !entry.claimSourceIDs.isEmpty || entry.reimbursementAdjustmentReceiptID != nil
-        let title = entry.note.isEmpty || isVoucher ? store.entryTitle(entry, categoryStyle: categoryStyle) : entry.note
-        let accountAndCategory: String
-        if entry.note.isEmpty && entry.kind == .transfer {
-            accountAndCategory = store.transferDisplayTitle(entry)
-        } else if entry.note.isEmpty || entry.kind == .transfer {
-            accountAndCategory = accountText
-        } else {
-            let formattedCategory = store.formattedCategoryName(for: category, fallbackName: entry.category,
-                                                                in: entry.bookID, style: categoryStyle)
-            accountAndCategory = formattedCategory.isEmpty ? accountText : accountText + " · " + formattedCategory
-        }
+        let title = isVoucher ? store.entryTitle(entry, categoryStyle: categoryStyle)
+            : !entry.note.isEmpty ? entry.note
+            : entry.kind == .transfer ? entry.kind.title : store.entryTitle(entry, categoryStyle: categoryStyle)
+        let subtitle = !entry.note.isEmpty && entry.kind != .transfer && !isVoucher
+            ? store.formattedCategoryName(for: category, fallbackName: entry.category, in: entry.bookID, style: categoryStyle)
+            : ""
         let showsBillImages = preferences.showsBillImages == true
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
@@ -718,7 +717,9 @@ struct LedgerBillRow: View {
                     Image(systemName: "paperclip").font(.caption2).foregroundStyle(theme.muted)
                 }
             }
-            Text(accountAndCategory).font(.caption).foregroundStyle(theme.muted).lineLimit(dynamicType.isAccessibilitySize ? nil : 2)
+            if !subtitle.isEmpty {
+                Text(subtitle).font(.caption).foregroundStyle(theme.muted).lineLimit(dynamicType.isAccessibilitySize ? nil : 2)
+            }
             if let plan = store.installmentDisplayContext(for: entry) {
                 Text("\(plan.planName) · 第 \(plan.sequence)/\(plan.termCount) 期")
                     .font(.caption2).foregroundStyle(theme.muted)
@@ -733,23 +734,23 @@ struct LedgerBillRow: View {
         let sign = entry.isReimbursable || entry.isReimbursementReceipt ? "" : entry.kind == .expense ? "−" : [.income, .refund].contains(entry.kind) ? "+" : ""
         let adjustment = expenseAfterRefunds
         let amount = adjustment.map(Money.display) ?? LedgerCurrency.displayEntryAmount(entry)
-        let code = entry.crossCurrencyRefund.flatMap { $0.roundedTargetMinor == 0 ? $0.sourceCurrency : nil } ?? entry.currencyCode
         return VStack(alignment: alignment, spacing: 3) {
             if adjustment != nil {
                 Text(LedgerCurrency.displayEntryAmount(entry)).strikethrough().font(.caption2).foregroundStyle(theme.muted)
             }
             Text(moneyDisplay.direction(sign, amount: amount))
                 .font(.subheadline.bold()).monospacedDigit().foregroundStyle(theme.billAmountColor(for: entry.kind))
-            HStack(spacing: 3) {
-                Text(adjustment != nil ? "CNY" : code)
-                if adjustment == nil, let conversion = LedgerCurrency.displayConversion(entry, to: "CNY") {
-                    Text("≈ " + Money.display(conversion.amountMinor))
-                } else if let leg = entry.foreignTransfer, leg.destinationCurrencyCode != code {
+                .lineLimit(dynamicType.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
+            Group {
+                if let leg = entry.foreignTransfer, leg.destinationCurrencyCode != entry.currencyCode {
                     Text("→ " + LedgerCurrency.display(leg.destinationAmountMinor, code: leg.destinationCurrencyCode))
+                } else if adjustment == nil, let conversion = LedgerCurrency.displayConversion(entry, to: "CNY") {
+                    Text("≈ " + Money.display(conversion.amountMinor))
                 }
             }.font(.caption2).monospacedDigit().foregroundStyle(theme.muted)
+            Text(accountText).font(.caption).foregroundStyle(theme.muted)
+                .lineLimit(1).truncationMode(.tail)
         }
-        .fixedSize(horizontal: !dynamicType.isAccessibilitySize, vertical: false)
     }
 
     private var expenseAfterRefunds: Int64? {

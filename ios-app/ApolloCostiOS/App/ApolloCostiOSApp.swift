@@ -70,6 +70,7 @@ private struct LedgerRootView: View {
     @Environment(\.locale) private var locale
     @ObservedObject var externalURLs: ExternalEntryURLCoordinator
     @Binding var linkMessage: String?
+    @State private var quickActionsOpen = false
     @State private var activeTab: LedgerIOSDockItem = .book
     @State private var showsSavings = false
     @State private var assistant = false
@@ -87,19 +88,31 @@ private struct LedgerRootView: View {
     }
 
     var body: some View {
-        Group {
-            if controller.isViewingRestoredCopy {
-                RestoredLedgerPreview()
-            } else {
-                switch activeTab {
-                case .trend: StatsView()
-                case .asset: AssetsView()
-                case .settings: SettingsView(onReturnToLedger: showLedger)
-                default: LedgerHomeView(onRecord: openOrdinaryDraft)
+        // Reserve the dock's actual height outside NavigationStack and GeometryReader.
+        VStack(spacing: 0) {
+            Group {
+                if controller.isViewingRestoredCopy {
+                    RestoredLedgerPreview()
+                } else {
+                    switch activeTab {
+                    case .trend: StatsView()
+                    case .asset: AssetsView()
+                    case .settings: SettingsView(onReturnToLedger: showLedger)
+                    default: LedgerHomeView(quickActionsOpen: $quickActionsOpen, onRecord: openOrdinaryDraft)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !controller.isViewingRestoredCopy {
+                dock
+                    .accessibilityHidden(quickActionsOpen)
+                    .overlay {
+                        if quickActionsOpen {
+                            QuickActionScrim(isOpen: $quickActionsOpen)
+                        }
+                    }
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 6) {
@@ -116,9 +129,8 @@ private struct LedgerRootView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !controller.isViewingRestoredCopy { dock }
-        }
+        .onChange(of: activeTab) { quickActionsOpen = false }
+        .onChange(of: recorderIsPresented) { if recorderIsPresented { quickActionsOpen = false } }
         .sheet(isPresented: $showsSavings) { SavingsView() }
         .fullScreenCover(isPresented: $assistant) { AssistantPreview() }
         .fullScreenCover(item: $recorder, onDismiss: {
@@ -299,7 +311,7 @@ private struct LedgerRootView: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 6)
-        .background(
+        .background(alignment: .bottom) {
             LinearGradient(
                 stops: [
                     .init(color: theme.background.opacity(0), location: 0.0),
@@ -310,9 +322,9 @@ private struct LedgerRootView: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .ignoresSafeArea(edges: .bottom)
+            .frame(height: 60)
             .allowsHitTesting(false)
-        )
+        }
     }
 
     private var assistantFloatingButton: some View {

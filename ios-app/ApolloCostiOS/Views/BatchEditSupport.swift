@@ -15,38 +15,42 @@ struct BatchSelectableRow: View {
     private var isSelected: Bool { canSelect && selection?.contains(identity) == true }
 
     var body: some View {
-        let base = Button {
-            if let selected = selection {
-                guard canSelect else { return }
-                selection = isSelected ? selected.subtracting([identity]) : selected.union([identity])
-            } else {
-                open()
+        let rowContent = HStack(spacing: 8) {
+            if selection != nil {
+                Image(systemName: canSelect ? (isSelected ? "checkmark.circle.fill" : "circle") : "minus.circle")
+                    .foregroundStyle(canSelect ? Color.accentColor : Color.secondary)
+                    .frame(width: 22).accessibilityHidden(true)
             }
-        } label: {
-            HStack(spacing: 8) {
-                if selection != nil {
-                    Image(systemName: canSelect ? (isSelected ? "checkmark.circle.fill" : "circle") : "minus.circle")
-                        .foregroundStyle(canSelect ? Color.accentColor : Color.secondary)
-                        .frame(width: 22).accessibilityHidden(true)
-                }
-                TransactionLine(row: row, showDate: showDate)
-            }
+            TransactionLine(row: row, showDate: showDate)
         }
-        .buttonStyle(.plain)
-        .disabled(selection != nil && !canSelect)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .contentShape(Rectangle())
 
         if selection == nil, canSelect, let onLongPressEnterBatch {
-            base
-                .onLongPressGesture(minimumDuration: 0.45) {
+            rowContent
+                .onTapGesture { open() }
+                .onLongPressGesture(minimumDuration: 0.45, maximumDistance: 12) {
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     onLongPressEnterBatch()
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
                 .accessibilityAction(named: "批量编辑") {
                     onLongPressEnterBatch()
                 }
         } else {
-            base
+            Button {
+                if let selected = selection {
+                    guard canSelect else { return }
+                    selection = isSelected ? selected.subtracting([identity]) : selected.union([identity])
+                } else {
+                    open()
+                }
+            } label: {
+                rowContent
+            }
+            .buttonStyle(.plain)
+            .disabled(selection != nil && !canSelect)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
 }
@@ -123,19 +127,10 @@ struct BatchEditSupport: ViewModifier {
 
     private var toolbar: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("已选 \(selected.count) 笔").font(.subheadline.bold())
-                    if selected.isEmpty && selectable.isEmpty {
-                        Text("当前账本没有可选账单").font(.footnote).foregroundStyle(theme.muted)
-                    } else {
-                        Text(netTotal).font(.footnote).monospacedDigit().foregroundStyle(theme.muted)
-                    }
-                }
-                Spacer()
-                Button("退出") { selection = nil }.frame(minHeight: 44)
-                    .accessibilityLabel("退出批量编辑")
-            }
+            Text(selected.isEmpty && selectable.isEmpty
+                 ? "当前账本没有可选账单" : "已选 \(selected.count) 笔 · \(netTotal)")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1).minimumScaleFactor(0.8).monospacedDigit()
             ViewThatFits(in: .horizontal) {
                 HStack { selectionActions; Spacer(minLength: 8); writeActions }
                 VStack(alignment: .leading, spacing: 0) {
@@ -152,10 +147,13 @@ struct BatchEditSupport: ViewModifier {
 
     private var selectionActions: some View {
         Group {
-            Button("全选") { selection = selectable }.disabled(selectable.isEmpty || selected == selectable)
-                .accessibilityLabel("全选可见的当前账本账单")
-            Button("清空") { selection = [] }.disabled(selected.isEmpty)
-                .accessibilityLabel("清空批量选择")
+            if selected.isEmpty || selected != selectable {
+                Button("全选") { selection = selectable }.disabled(selectable.isEmpty)
+                    .accessibilityLabel("全选可见的当前账本账单")
+            }
+            if !selected.isEmpty {
+                Button("清空") { selection = [] }.accessibilityLabel("清空批量选择")
+            }
         }
         .frame(minHeight: 44)
         .buttonStyle(.borderless)

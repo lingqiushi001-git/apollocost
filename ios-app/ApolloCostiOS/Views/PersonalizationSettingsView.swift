@@ -477,6 +477,19 @@ func ledgerRecordAccountChoices(store: LedgerStore, bookID: UUID?, selectedID: U
     return ordered + additional
 }
 
+struct AssetCardFieldSettings: View {
+    @Environment(\.locale) private var locale
+    let settings: LedgerSettingsAccess
+
+    var body: some View {
+        Section(ledgerLocalized(locale, "卡片展示字段", "Account card fields")) {
+            Toggle(ledgerLocalized(locale, "账户属性", "Account type"), isOn: settings.binding(\.showsAssetCardType, default: true))
+            Toggle(ledgerLocalized(locale, "币种标签", "Currency code"), isOn: settings.binding(\.showsAssetCardCurrency, default: true))
+            Toggle(ledgerLocalized(locale, "账户备注", "Account note"), isOn: settings.binding(\.showsAssetCardNote, default: false))
+        }
+    }
+}
+
 struct AssetSettingsView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.locale) private var locale
@@ -501,6 +514,7 @@ struct AssetSettingsView: View {
                 Toggle(label("根据上次选择推荐", "Recommend last used account"), isOn: settings.binding(\.recommendsLastAccount))
                 Toggle(label("记账时可选隐藏账户", "Allow hidden accounts when recording"), isOn: settings.binding(\.allowsHiddenAccounts))
             }
+            AssetCardFieldSettings(settings: settings)
             Section(label("资产与账单显示", "Assets and transactions")) {
                 Toggle(label("金额仅统计至今日", "Only count transactions through today"),
                        isOn: settings.binding(\.assetsOnlyThroughToday, default: true))

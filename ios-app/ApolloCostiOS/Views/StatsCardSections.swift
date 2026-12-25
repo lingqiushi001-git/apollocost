@@ -3,16 +3,28 @@ import Charts
 import SwiftUI
 
 extension StatsView {
-    func cards(_ data: StatisticsData, width: CGFloat) -> some View {
+    @ViewBuilder func cards(_ data: StatisticsData, width: CGFloat) -> some View {
         let wide = horizontalSizeClass == .regular && verticalSizeClass != .compact && width >= 700
         let count = wide && !dynamicType.isAccessibilitySize ? 2 : 1
         let order = LedgerStatisticsSection.normalized(preferences.statisticsChartOrder ?? [])
+        let hidden = Set(preferences.hiddenStatisticsSections ?? [])
         let visible = order.compactMap(LedgerStatisticsSection.init(rawValue:)).filter {
-            !cycle.isRange || ($0 != .flowTrend && $0 != .assetTrend)
+            !hidden.contains($0.rawValue) && (!cycle.isRange || ($0 != .flowTrend && $0 != .assetTrend))
         }
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: count), spacing: 14) {
-            ForEach(visible) { section in
-                card(section, data: data)
+        if visible.isEmpty {
+            VStack(spacing: 12) {
+                Text(hidden.count == order.count ? "已隐藏全部统计模块" : "当前时间范围内没有可显示的模块")
+                    .foregroundStyle(theme.muted)
+                Button("配置统计模块") { panel = .settings }
+                    .foregroundStyle(theme.accentText).frame(minHeight: 44)
+            }
+            .frame(maxWidth: .infinity)
+            .ledgerCard()
+        } else {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: count), spacing: 14) {
+                ForEach(visible) { section in
+                    card(section, data: data)
+                }
             }
         }
     }
@@ -103,16 +115,7 @@ extension StatsView {
                     let metric = secondaryMetrics[index]
                     let shown = StatisticsLabels.money(metric.1, display: moneyDisplay)
                     Button { openMetric(metric.0, data: data) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(metric.0).font(.caption).foregroundStyle(theme.muted)
-                            Text(shown).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(metric.2)
-                                .minimumScaleFactor(0.75).lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(metric.0)
-                        .accessibilityValue(shown)
+                        StatisticsMetricRow(label: metric.0, value: shown, color: metric.2)
                     }
                     .buttonStyle(.plain)
                     .disabled(metric.1 == nil)
@@ -125,9 +128,9 @@ extension StatsView {
     private func categoryCard(_ data: StatisticsData) -> some View {
         let parents = categories(in: data.totals)
         let leaves = categories(in: data.leaves)
-        let parent = groupsParents ? parents.first { $0.id == expandedCategory && !children(of: $0, in: leaves).isEmpty } : nil
-        let grouped = groupsParents && parent == nil
-        let categories = parent.map { children(of: $0, in: leaves) } ?? (grouped ? parents : leaves)
+        let grouped = groupsParents
+        let categories = grouped ? parents : leaves
+        let leafAmounts = Dictionary(uniqueKeysWithValues: self.categories(in: data.leafComparison).map { ($0.id, $0.amount) })
         let previous = grouped ? data.comparison : data.leafComparison
         let comparisonAmounts = Dictionary(uniqueKeysWithValues: self.categories(in: previous).map { ($0.id, $0.amount) })
         let total = categories.reduce(Decimal.zero) { $0 + Decimal($1.amount) }
@@ -138,38 +141,58 @@ extension StatsView {
                 HStack { groupingMenu; Spacer(); if !cycle.isRange { comparisonMenu } }
                 VStack(alignment: .leading) { groupingMenu; if !cycle.isRange { comparisonMenu } }
             }
-            if let parent {
-                HStack {
-                    Button("返回一级", systemImage: "chevron.left") { expandedCategory = nil }
-                    Spacer(minLength: 4)
-                    Button(parent.name) { openCategory(parent, grouped: true, data: data) }
-                        .accessibilityLabel("查看" + parent.name + "分类统计")
-                }.font(.subheadline)
-            }
             if categories.isEmpty {
                 StatisticsNotice(text: data.totals == nil ? "分类统计暂不可用" : "本期暂无该类收支")
             } else {
-                categoryDonut(categories, total: total, title: parent?.name ?? categoryMetric.rawValue + "合计",
+                categoryDonut(categories, total: total, title: categoryMetric.rawValue + "合计",
                               grouped: grouped, data: data)
                 ForEach(Array(categories.enumerated()), id: \.element.id) { index, item in
-                    HStack(spacing: 4) {
-                        categoryRow(item, index: index, total: NSDecimalNumber(decimal: total).doubleValue,
-                                    previousAmount: previous.map { _ in comparisonAmounts[item.id] ?? 0 },
-                                    grouped: grouped, data: data)
-                        if grouped && !children(of: item, in: leaves).isEmpty {
-                            Button { expandedCategory = item.id } label: {
-                                Image(systemName: "list.bullet.indent").font(.subheadline)
-                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                    let subcategories = grouped ? children(of: item, in: leaves) : []
+                    let expanded = expandedCategories.contains(item.id)
+                    VStack(spacing: 6) {
+                        HStack(spacing: 4) {
+                            categoryRow(item, index: index, total: NSDecimalNumber(decimal: total).doubleValue,
+                                        previousAmount: previous.map { _ in comparisonAmounts[item.id] ?? 0 },
+                                        grouped: grouped, data: data)
+                            if !subcategories.isEmpty {
+                                expansionButton(item, expanded: expanded)
                             }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(theme.accentText)
-                            .accessibilityLabel("展开" + item.name + "下级分类")
+                        }
+                        if expanded && !subcategories.isEmpty {
+                            VStack(spacing: 6) {
+                                ForEach(subcategories) { child in
+                                    categoryRow(child, index: index, total: Double(item.amount),
+                                                previousAmount: data.leafComparison.map { _ in leafAmounts[child.id] ?? 0 },
+                                                grouped: false, data: data)
+                                }
+                            }
+                            .padding(.leading, 22)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                         }
                     }
+                    .clipped()
                 }
             }
         }
         .ledgerCard()
+    }
+
+    private func expansionButton(_ item: LedgerStatisticsCategory, expanded: Bool) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if expanded { expandedCategories.remove(item.id) }
+                else { expandedCategories.insert(item.id) }
+            }
+        } label: {
+            Image(systemName: "chevron.down").font(.caption.bold())
+                .rotationEffect(.degrees(expanded ? 180 : 0))
+                .frame(width: 28, height: 28).background(theme.soft, in: Circle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(theme.accentText)
+        .accessibilityLabel((expanded ? "收起" : "展开") + item.name + "下级分类")
+        .accessibilityValue(expanded ? "已展开" : "已收起")
     }
 
     private var groupingMenu: some View {
@@ -366,31 +389,34 @@ extension StatsView {
         }.reversed()
         return VStack(alignment: .leading, spacing: 10) {
             Text("账单汇总表").font(.headline).accessibilityAddTraits(.isHeader)
-            ScrollView(.horizontal) {
-                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 10) {
-                    GridRow {
-                        Text(cycle == .year ? "月份" : cycle.isRange ? "年份" : "日期").gridColumnAlignment(.leading)
-                        Text("支出")
-                        Text("收入")
-                        Text("结余")
-                    }
-                    .fontWeight(.semibold)
-                    Divider()
-                    tableRow("总计", income: data.totals?.income, expense: data.totals?.expense,
-                             balance: data.totals.flatMap(FlowMetric.balance.amount))
-                    tableRow(cycle.averageUnit, income: data.average(.income), expense: data.average(.expense),
-                             balance: StatisticsLabels.balance(income: data.average(.income), expense: data.average(.expense)))
-                    ForEach(Array(visible)) { bucket in
-                        tableRow(StatisticsLabels.bucket(bucket.id, cycle: cycle), income: bucket.snapshot?.income,
-                                 expense: bucket.snapshot?.expense, balance: bucket.snapshot.flatMap(FlowMetric.balance.amount)) {
-                            openBills(title: StatisticsLabels.bucket(bucket.id, cycle: cycle, full: true) + "账单",
-                                      period: bucket.period, scope: data.scope)
-                        }
+            let table = Grid(alignment: .trailing, horizontalSpacing: 6, verticalSpacing: 10) {
+                GridRow {
+                    Text(cycle == .year ? "月份" : cycle.isRange ? "年份" : "日期").gridColumnAlignment(.leading)
+                    Text("支出").frame(maxWidth: .infinity, alignment: .trailing)
+                    Text("收入").frame(maxWidth: .infinity, alignment: .trailing)
+                    Text("结余").frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .fontWeight(.semibold)
+                Divider()
+                tableRow("总计", income: data.totals?.income, expense: data.totals?.expense,
+                         balance: data.totals.flatMap(FlowMetric.balance.amount))
+                tableRow(cycle.averageUnit, income: data.average(.income), expense: data.average(.expense),
+                         balance: StatisticsLabels.balance(income: data.average(.income), expense: data.average(.expense)))
+                ForEach(Array(visible)) { bucket in
+                    tableRow(StatisticsLabels.bucket(bucket.id, cycle: cycle), income: bucket.snapshot?.income,
+                             expense: bucket.snapshot?.expense, balance: bucket.snapshot.flatMap(FlowMetric.balance.amount)) {
+                        openBills(title: StatisticsLabels.bucket(bucket.id, cycle: cycle, full: true) + "账单",
+                                  period: bucket.period, scope: data.scope)
                     }
                 }
-                .font(.caption.monospacedDigit())
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.caption.monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            if dynamicType.isAccessibilitySize {
+                ScrollView(.horizontal) { table }
+            } else {
+                table.frame(maxWidth: .infinity)
             }
             if visible.isEmpty { StatisticsNotice(text: "所选期间暂无汇总明细") }
         }
@@ -415,13 +441,38 @@ extension StatsView {
         }
     }
 
+    private var chartStylePicker: some View {
+        HStack(spacing: 0) {
+            ForEach([true, false], id: \.self) { option in
+                Button { bars = option } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: option ? "chart.bar" : "chart.xyaxis.line")
+                        Text(option ? "柱状" : "折线")
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(option == bars ? theme.accentText : theme.muted)
+                    .padding(.horizontal, 9).frame(minHeight: 26)
+                    .background(option == bars ? theme.card : Color.clear, in: Capsule())
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(option == bars ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(theme.soft.opacity(0.65), in: Capsule())
+    }
+
     private func flowTrend(_ data: StatisticsData) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("收支趋势图").font(.headline).accessibilityAddTraits(.isHeader)
-            StatisticsChoicePicker(title: "收支指标", selection: $flowMetric, choices: FlowMetric.allCases)
-            StatisticsChoicePicker(title: "图形", selection: $bars, choices: [true, false]) {
-                $0 ? "柱状" : "折线"
+            let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                                                         : AnyLayout(HStackLayout())
+            layout {
+                Text("收支趋势图").font(.headline).accessibilityAddTraits(.isHeader)
+                if !dynamicType.isAccessibilitySize { Spacer(minLength: 4) }
+                chartStylePicker
             }
+            StatisticsChoicePicker(title: "收支指标", selection: $flowMetric, choices: FlowMetric.allCases)
             StatisticsTrendChart(
                 points: data.buckets.map { bucket in
                     StatisticsTrendPoint(axis: StatisticsLabels.bucket(bucket.id, cycle: cycle),

@@ -14,10 +14,10 @@ struct StatisticsSettingsSheet: View {
     var body: some View {
         NavigationStack {
             LedgerForm {
-                Section("卡片顺序") {
+                Section("模块顺序与显示") {
                     ForEach(order, id: \.self) { id in
                         if let section = LedgerStatisticsSection(rawValue: id) {
-                            Text(section == .flowTrend ? "收支趋势" : section.title)
+                            Toggle(section == .flowTrend ? "收支趋势" : section.title, isOn: visibility(id))
                                 .accessibilityAction(named: Text("上移")) { move(id, by: -1) }
                                 .accessibilityAction(named: Text("下移")) { move(id, by: 1) }
                         }
@@ -27,8 +27,14 @@ struct StatisticsSettingsSheet: View {
                         updated.move(fromOffsets: offsets, toOffset: destination)
                         saveOrder(updated)
                     }
-                    Button("恢复默认顺序") { saveOrder(LedgerStatisticsSection.defaultOrder) }
-                        .disabled(order == LedgerStatisticsSection.defaultOrder)
+                    Button("恢复默认布局") {
+                        error = store.updateRecordPreferences {
+                            $0.statisticsChartOrder = LedgerStatisticsSection.defaultOrder
+                            $0.hiddenStatisticsSections = []
+                        }
+                    }
+                    .disabled(order == LedgerStatisticsSection.defaultOrder &&
+                              (store.recordPreferencesSnapshot.hiddenStatisticsSections ?? []).isEmpty)
                 }
                 Section {
                     Toggle("允许全部与自定义范围", isOn: option(\.allowsCustomStatisticsRange, default: true))
@@ -40,7 +46,7 @@ struct StatisticsSettingsSheet: View {
                     Text("无消费期设置用于账单汇总和分类的日均、月均或年均。")
                 }
             }
-            .navigationTitle("卡片排序与设置")
+            .navigationTitle("统计模块配置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
@@ -52,6 +58,18 @@ struct StatisticsSettingsSheet: View {
         } message: {
             Text(error ?? "")
         }
+    }
+
+    private func visibility(_ id: String) -> Binding<Bool> {
+        Binding(get: {
+            !(store.recordPreferencesSnapshot.hiddenStatisticsSections ?? []).contains(id)
+        }, set: { visible in
+            error = store.updateRecordPreferences { values in
+                var hidden = Set(values.hiddenStatisticsSections ?? [])
+                if visible { hidden.remove(id) } else { hidden.insert(id) }
+                values.hiddenStatisticsSections = LedgerStatisticsSection.defaultOrder.filter(hidden.contains)
+            }
+        })
     }
 
     private func option(_ key: WritableKeyPath<LedgerLocalPreferenceSnapshot.RecordValues, Bool?>,

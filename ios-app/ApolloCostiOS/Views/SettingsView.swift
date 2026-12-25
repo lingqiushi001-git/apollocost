@@ -20,7 +20,103 @@ struct SettingsView: View {
         let id: String
         let chineseTitle: String
         let englishTitle: String
-        let items: [Route]
+        let items: [TopLevelItem]
+    }
+
+    private enum TopLevelItem: Identifiable, Equatable {
+        case hub(Hub)
+        case direct(Route)
+
+        var id: String {
+            switch self {
+            case .hub(let hub): "hub." + hub.rawValue
+            case .direct(let route): "direct." + route.rawValue
+            }
+        }
+    }
+
+    private enum Hub: String, Identifiable {
+        case basics
+        case budgetSavings
+        case recurringInstallments
+        case reimbursementRefund
+        case importExport
+        case backupSync
+        case appearanceDisplay
+        case recordPreferences
+        case helpFeedback
+
+        var id: Self { self }
+
+        var chineseTitle: String {
+            switch self {
+            case .basics: "基础资料"
+            case .budgetSavings: "预算存钱"
+            case .recurringInstallments: "周期分期"
+            case .reimbursementRefund: "报销退款"
+            case .importExport: "导入导出"
+            case .backupSync: "备份同步"
+            case .appearanceDisplay: "外观显示"
+            case .recordPreferences: "记账偏好"
+            case .helpFeedback: "帮助反馈"
+            }
+        }
+
+        var englishTitle: String {
+            switch self {
+            case .basics: "Core data"
+            case .budgetSavings: "Budget & savings"
+            case .recurringInstallments: "Recurring & plans"
+            case .reimbursementRefund: "Claims & refunds"
+            case .importExport: "Import & export"
+            case .backupSync: "Backup & sync"
+            case .appearanceDisplay: "Appearance"
+            case .recordPreferences: "Preferences"
+            case .helpFeedback: "Help & feedback"
+            }
+        }
+
+        var subtitle: (chinese: String, english: String) {
+            switch self {
+            case .basics: ("账本、分类、标签与模板", "Ledgers, categories, tags & templates")
+            case .budgetSavings: ("预算管理与存钱计划", "Budgets & savings goals")
+            case .recurringInstallments: ("周期记账与消费分期", "Recurring bills & installments")
+            case .reimbursementRefund: ("报销流程与退款设置", "Claims & refund settings")
+            case .importExport: ("账单、截图、表格与小票", "Bills, OCR, Excel & receipts")
+            case .backupSync: ("本地备份、密码与云同步", "Backup, lock & cloud sync")
+            case .appearanceDisplay: ("主题、图标、个性与语言", "Theme, icons & language")
+            case .recordPreferences: ("汇率、资产、统计与效率", "Rates, assets, stats & efficiency")
+            case .helpFeedback: ("指南、问答、反馈与权益", "Guide, FAQ, feedback & tiers")
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .basics: "books.vertical"
+            case .budgetSavings: "chart.pie"
+            case .recurringInstallments: "repeat"
+            case .reimbursementRefund: "arrow.uturn.backward"
+            case .importExport: "arrow.up.arrow.down.square"
+            case .backupSync: "externaldrive.badge.checkmark"
+            case .appearanceDisplay: "paintbrush"
+            case .recordPreferences: "slider.horizontal.3"
+            case .helpFeedback: "questionmark.circle"
+            }
+        }
+
+        var routes: [Route] {
+            switch self {
+            case .basics: [.books, .categories, .tags, .templates]
+            case .budgetSavings: [.budget, .savings]
+            case .recurringInstallments: [.recurring, .installments]
+            case .reimbursementRefund: [.reimbursements, .refunds]
+            case .importExport: [.billImport, .screenshot, .excelExport, .receipt]
+            case .backupSync: [.backup, .password, .cloud]
+            case .appearanceDisplay: [.appearance, .personalization, .language]
+            case .recordPreferences: [.currency, .assets, .statistics, .billImages, .efficiency, .locationAndMap]
+            case .helpFeedback: [.guide, .faq, .feedback, .membership]
+            }
+        }
     }
 
     private enum Route: String, Identifiable {
@@ -35,38 +131,75 @@ struct SettingsView: View {
 
         var label: (chinese: String, english: String, icon: String) {
             switch self {
-            case .password: ("密码保护", "Password protection", "lock")
-            case .cloud: ("iCloud 云同步", "iCloud sync", "icloud")
-            case .billImport: ("账单导入", "Import transactions", "tray.and.arrow.down")
-            case .excelExport: ("Excel 导出", "Excel export", "tablecells")
-            case .screenshot: ("截图导入", "Import screenshots", "text.viewfinder")
-            case .recurring: ("周期记账", "Recurring transactions", "repeat")
+            case .password: ("密码保护", "Password lock", "lock")
+            case .cloud: ("云端同步", "Cloud sync", "icloud")
+            case .billImport: ("账单导入", "Bill import", "tray.and.arrow.down")
+            case .excelExport: ("表格导出", "Excel export", "tablecells")
+            case .screenshot: ("截图导入", "OCR import", "text.viewfinder")
+            case .recurring: ("周期记账", "Recurring", "repeat")
             case .installments: ("消费分期", "Installments", "creditcard")
             case .categories: ("分类管理", "Categories", "square.grid.2x2")
             case .tags: ("标签管理", "Tags", "tag")
             case .budget: ("预算管理", "Budgets", "chart.pie")
             case .reimbursements: ("报销管理", "Reimbursements", "arrow.uturn.backward")
-            case .currency: ("货币与汇率", "Currencies and rates", "dollarsign.circle")
-            case .assets: ("资产设置", "Asset settings", "wallet.bifold")
-            case .statistics: ("统计设置", "Statistics settings", "chart.bar")
-            case .templates: ("记账模板", "Transaction templates", "doc.on.clipboard")
-            case .refunds: ("退款与报销设置", "Refund & reimbursement settings", "arrowshape.turn.up.backward")
-            case .books: ("多账本管理", "Manage ledgers", "books.vertical")
-            case .savings: ("存钱计划", "Savings plans", "target")
-            case .locationAndMap: ("记账位置与地图", "Location & map", "map")
-            case .billImages: ("账单图片", "Transaction images", "photo")
-            case .backup: ("备份与恢复", "Backup and restore", "archivebox")
+            case .currency: ("货币汇率", "Currencies", "dollarsign.circle")
+            case .assets: ("资产设置", "Assets", "wallet.bifold")
+            case .statistics: ("统计设置", "Statistics", "chart.bar")
+            case .templates: ("记账模板", "Templates", "doc.on.clipboard")
+            case .refunds: ("报销设置", "Claim settings", "arrowshape.turn.up.backward")
+            case .books: ("账本管理", "Ledgers", "books.vertical")
+            case .savings: ("存钱计划", "Savings", "target")
+            case .locationAndMap: ("记账地图", "Location map", "map")
+            case .billImages: ("账单图片", "Bill images", "photo")
+            case .backup: ("备份恢复", "Backup & restore", "archivebox")
             case .efficiency: ("效率设置", "Efficiency", "timer")
-            case .personalization: ("个性化设置", "Personalization", "slider.horizontal.3")
-            case .appearance: ("外观与系统图标", "Appearance and system icons", "sun.max")
-            case .faq: ("常见问题", "Frequently asked questions", "questionmark.circle")
+            case .personalization: ("个性设置", "Personalization", "slider.horizontal.3")
+            case .appearance: ("外观图标", "Appearance", "sun.max")
+            case .faq: ("常见问题", "FAQ", "questionmark.circle")
             case .guide: ("使用指南", "User guide", "book")
-            case .feedback: ("意见反馈草稿", "Feedback draft", "square.and.pencil")
+            case .feedback: ("意见反馈", "Feedback", "square.and.pencil")
             case .share: ("分享应用", "Share app", "square.and.arrow.up")
             case .language: ("语言设置", "Language", "globe")
-            case .search: ("搜索账单", "Search transactions", "magnifyingglass")
-            case .receipt: ("分享与小票", "Share & receipts", "receipt")
-            case .membership: ("Free / Pro 权益说明", "Free / Pro overview", "seal")
+            case .search: ("搜索账单", "Search", "magnifyingglass")
+            case .receipt: ("账单小票", "Receipts", "receipt")
+            case .membership: ("权益说明", "Free / Pro", "seal")
+            }
+        }
+
+        var subtitle: (chinese: String, english: String) {
+            switch self {
+            case .books: ("新建、重命名与切换多账本", "Create, rename and switch ledgers")
+            case .categories: ("维护一级与二级收支分类", "Manage parent and child categories")
+            case .tags: ("自定义账单标签与筛选维度", "Manage transaction tags")
+            case .templates: ("常用收支一键套用模板", "One-tap reusable templates")
+            case .budget: ("月度与分类预算进度管理", "Monthly and category budgets")
+            case .savings: ("长期目标与存款进度追踪", "Track savings goals")
+            case .recurring: ("房租订阅等自动周期入账", "Automated recurring entries")
+            case .installments: ("分期计划与各期入账核对", "Manage installment plans")
+            case .reimbursements: ("待报销与批量入账核销", "Track pending and claimed items")
+            case .refunds: ("退款与报销偏好规则设置", "Refund and reimbursement preferences")
+            case .billImport: ("导入微信支付宝等账单文件", "Import CSV/XLSX statements")
+            case .screenshot: ("票据照片本机离线 OCR 识别", "Offline receipt OCR import")
+            case .excelExport: ("导出标准表格用于核对归档", "Export structured Excel reports")
+            case .receipt: ("生成小票与周期分享卡片", "Generate receipt and period cards")
+            case .backup: ("完整本地备份与只读恢复校验", "Full backup and safe restore")
+            case .password: ("开发者账号就绪后开放", "Planned for Phase 5")
+            case .cloud: ("ApolloCost 私有 iCloud 同步", "Planned private iCloud sync")
+            case .appearance: ("清瓷色板、浅深色与系统图标", "Palette, theme and system icons")
+            case .personalization: ("首页摘要、分类层级与键盘偏好", "Summary, categories and keypad")
+            case .language: ("切换中文或英文界面显示", "Switch app language")
+            case .currency: ("启停多币种与维护自定义汇率", "Currencies and custom rates")
+            case .assets: ("账户显示字段与推荐账户规则", "Card fields and default accounts")
+            case .statistics: ("统计模块顺序、显隐与统计口径", "Chart order, visibility and rules")
+            case .billImages: ("附件图片开关与压缩画质", "Attachment toggle and quality")
+            case .efficiency: ("提醒时间与快捷记账效率选项", "Reminders and entry shortcuts")
+            case .locationAndMap: ("默认关闭定位，仅主动记录", "Off by default, backlog item")
+            case .guide: ("快速上手核心记账与核对流程", "Quick start walkthrough")
+            case .faq: ("常见财务规则与使用疑问解答", "Common rules and answers")
+            case .feedback: ("整理本地问题反馈草稿", "Draft feedback locally")
+            case .membership: ("Free / Pro 权益边界与数据承诺", "Tier boundaries and promises")
+            case .share: ("分享 ApolloCost 给朋友", "Share ApolloCost")
+            case .search: ("全局搜索分类、备注与金额", "Global bill search")
             }
         }
 
@@ -93,23 +226,21 @@ struct SettingsView: View {
     }
 
     private let sections: [SectionGroup] = [
-        SectionGroup(id: "data", chineseTitle: "数据与导入导出", englishTitle: "Data, import & export",
-                     items: [.billImport, .screenshot, .excelExport, .receipt, .backup]),
-        SectionGroup(id: "workflows", chineseTitle: "账本与专项管理", englishTitle: "Ledgers & workflows",
-                     items: [.books, .categories, .tags, .budget, .reimbursements, .recurring, .installments, .savings, .templates]),
-        SectionGroup(id: "preferences", chineseTitle: "偏好与外观设置", englishTitle: "Preferences & appearance",
-                     items: [.personalization, .appearance, .currency, .assets, .statistics, .refunds, .billImages, .efficiency, .language]),
-        SectionGroup(id: "roadmap", chineseTitle: "规划中功能", englishTitle: "Planned roadmap",
-                     items: [.password, .cloud, .locationAndMap]),
-        SectionGroup(id: "help", chineseTitle: "帮助与关于", englishTitle: "Help & about",
-                     items: [.guide, .faq, .feedback, .share])
+        SectionGroup(id: "ledger", chineseTitle: "账本管理", englishTitle: "Ledgers",
+                     items: [.hub(.basics), .hub(.budgetSavings), .hub(.recurringInstallments), .hub(.reimbursementRefund)]),
+        SectionGroup(id: "data", chineseTitle: "数据安全", englishTitle: "Data & safety",
+                     items: [.hub(.importExport), .hub(.backupSync)]),
+        SectionGroup(id: "preferences", chineseTitle: "个性偏好", englishTitle: "Preferences",
+                     items: [.hub(.appearanceDisplay), .hub(.recordPreferences)]),
+        SectionGroup(id: "help", chineseTitle: "帮助关于", englishTitle: "Help & about",
+                     items: [.hub(.helpFeedback), .direct(.share)])
     ]
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    workbenchCard
+                    profileCard
                     ForEach(sections) { section in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(ledgerLocalized(locale, section.chineseTitle, section.englishTitle))
@@ -117,9 +248,9 @@ struct SettingsView: View {
                                 .foregroundStyle(theme.muted)
                                 .padding(.horizontal, 6)
                             VStack(alignment: .leading, spacing: 0) {
-                                ForEach(section.items) { destination in
-                                    rowControl(for: destination)
-                                    if destination != section.items.last {
+                                ForEach(section.items) { item in
+                                    topLevelRow(item)
+                                    if item != section.items.last {
                                         Divider().padding(.leading, 40)
                                     }
                                 }
@@ -133,10 +264,10 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
-                .padding(.bottom, 24)
+                .padding(.bottom, 16)
             }
             .background(theme.background)
-            .navigationTitle(ledgerLocalized(locale, "我的", "Settings"))
+            .navigationTitle(ledgerLocalized(locale, "我的", "Me"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -161,91 +292,123 @@ struct SettingsView: View {
         .ledgerSettingsError($error)
     }
 
-    private var workbenchCard: some View {
+    private var profileCard: some View {
+        let preferences = controller.store.recordPreferencesSnapshot
         let summary = LedgerSettingsWorkbenchSummary.make(from: controller.store, isViewingRestoredCopy: controller.isViewingRestoredCopy)
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 10) {
-                Image(systemName: "books.vertical.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(theme.accentText)
-                    .frame(width: 38, height: 38)
-                    .background(theme.soft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(summary.activeBookName)
-                        .font(.headline)
-                        .foregroundStyle(theme.text)
-                        .lineLimit(1)
-                    if summary.isViewingRestoredCopy {
-                        Text(ledgerLocalized(locale, "恢复副本 · 只读预览", "Restored copy · Read-only"))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.orange)
-                    } else {
-                        Text(ledgerLocalized(locale, "本机离线存储", "On-device offline storage"))
-                            .font(.caption)
+        let displayName: String = {
+            let trimmed = (preferences.profileDisplayName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? ledgerLocalized(locale, "本地用户", "Local user") : trimmed
+        }()
+        let compactSummary = ledgerLocalized(
+            locale,
+            "\(summary.activeBookName) · \(summary.activeBookCount) 账本 · \(summary.activeAccountCount) 账户 · \(summary.activeBookEntryCount) 流水",
+            "\(summary.activeBookName) · \(summary.activeBookCount) ledgers · \(summary.activeAccountCount) accounts · \(summary.activeBookEntryCount) entries"
+        )
+
+        return NavigationLink {
+            ProfileSettingsView()
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    ProfileAvatarView(
+                        imageData: preferences.profileAvatarImageData,
+                        symbol: preferences.profileAvatarSymbol,
+                        size: 56
+                    )
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(displayName)
+                            .font(.headline)
+                            .foregroundStyle(theme.text)
+                            .lineLimit(1)
+                        if summary.isViewingRestoredCopy {
+                            Text(ledgerLocalized(locale, "恢复副本 · 只读预览", "Restored copy · Read-only"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.orange)
+                        } else {
+                            Text(ledgerLocalized(locale, "本机离线档案", "On-device offline profile"))
+                                .font(.caption)
+                                .foregroundStyle(theme.muted)
+                        }
+                    }
+                    Spacer()
+                    HStack(spacing: 4) {
+                        Text(ledgerLocalized(locale, "编辑资料", "Edit"))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(theme.muted)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.muted.opacity(0.75))
                     }
                 }
-                Spacer()
+                Divider()
+                Text(compactSummary)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(theme.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            HStack(spacing: 12) {
-                workbenchMetric(ledgerLocalized(locale, "账本", "Ledgers"), value: summary.activeBookCount)
-                workbenchMetric(ledgerLocalized(locale, "账户", "Accounts"), value: summary.activeAccountCount)
-                workbenchMetric(ledgerLocalized(locale, "本账本流水", "Entries"), value: summary.activeBookEntryCount)
-            }
-            Divider()
+            .padding(14)
+            .background(theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: .black.opacity(theme.dark ? 0.14 : 0.045), radius: 6, y: 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("settings.profile")
+    }
+
+    @ViewBuilder private func topLevelRow(_ item: TopLevelItem) -> some View {
+        switch item {
+        case .hub(let hub):
             NavigationLink {
-                MembershipOverviewView()
+                hubDetailView(hub)
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "seal")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(theme.accentText)
-                    Text(ledgerLocalized(locale, "Free / Pro 权益说明", "Free / Pro overview"))
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(theme.text)
-                        .lineLimit(1)
-                    Spacer()
-                    Text(ledgerLocalized(locale, "免费完整版", "Free"))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(theme.accentText)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(theme.soft, in: Capsule())
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(theme.muted.opacity(0.75))
-                }
-                .frame(minHeight: 36)
-                .contentShape(Rectangle())
+                rowContent(
+                    icon: hub.icon,
+                    title: ledgerLocalized(locale, hub.chineseTitle, hub.englishTitle),
+                    subtitle: nil,
+                    badge: nil
+                )
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("settings.membership")
+            .accessibilityIdentifier("settings.hub." + hub.rawValue)
+        case .direct(let destination):
+            routeRow(destination, showsSubtitle: false)
         }
-        .padding(14)
-        .background(theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: .black.opacity(theme.dark ? 0.14 : 0.045), radius: 6, y: 2)
     }
 
-    private func workbenchMetric(_ label: String, value: Int) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(theme.muted)
-            Text(String(value))
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(theme.text)
+    private func hubDetailView(_ hub: Hub) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(hub.routes) { destination in
+                        routeRow(destination, showsSubtitle: true)
+                        if destination != hub.routes.last {
+                            Divider().padding(.leading, 40)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .background(theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .shadow(color: .black.opacity(theme.dark ? 0.14 : 0.045), radius: 6, y: 2)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 16)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .background(theme.background)
+        .navigationTitle(ledgerLocalized(locale, hub.chineseTitle, hub.englishTitle))
+        .navigationBarTitleDisplayMode(.inline)
     }
 
-    @ViewBuilder private func rowControl(for destination: Route) -> some View {
+    @ViewBuilder private func routeRow(_ destination: Route, showsSubtitle: Bool) -> some View {
+        let subtitle = showsSubtitle ? ledgerLocalized(locale, destination.subtitle.chinese, destination.subtitle.english) : nil
+        let badge = destination.badge.map { ledgerLocalized(locale, $0.chinese, $0.english) }
         if destination.usesNavigationPush {
             NavigationLink {
                 pushedDestinationView(destination)
             } label: {
-                rowContent(for: destination)
+                rowContent(icon: destination.label.icon, title: title(destination), subtitle: subtitle, badge: badge)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("settings." + destination.rawValue)
@@ -253,27 +416,35 @@ struct SettingsView: View {
             Button {
                 modalRoute = destination
             } label: {
-                rowContent(for: destination)
+                rowContent(icon: destination.label.icon, title: title(destination), subtitle: subtitle, badge: badge)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("settings." + destination.rawValue)
         }
     }
 
-    private func rowContent(for destination: Route) -> some View {
+    private func rowContent(icon: String, title: String, subtitle: String?, badge: String?) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: destination.label.icon)
+            Image(systemName: icon)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(theme.accentText)
                 .frame(width: 28, height: 28)
                 .background(theme.soft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            Text(title(destination))
-                .font(.body)
-                .foregroundStyle(theme.text)
-                .lineLimit(1)
-            Spacer()
-            if let badge = destination.badge {
-                Text(ledgerLocalized(locale, badge.chinese, badge.english))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body)
+                    .foregroundStyle(theme.text)
+                    .lineLimit(1)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(theme.muted)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if let badge {
+                Text(badge)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(theme.muted)
                     .padding(.horizontal, 7)
@@ -284,7 +455,7 @@ struct SettingsView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(theme.muted.opacity(0.75))
         }
-        .frame(minHeight: 48)
+        .frame(minHeight: subtitle == nil ? 48 : 56)
         .contentShape(Rectangle())
     }
 

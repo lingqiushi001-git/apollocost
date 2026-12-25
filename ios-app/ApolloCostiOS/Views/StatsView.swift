@@ -97,7 +97,7 @@ struct AssetObservation: Identifiable {
 
 struct StatsView: View {
     enum Panel: String, Identifiable {
-        case budgets, filters, reimbursements, date, bills
+        case budgets, filters, reimbursements, date, bills, settings
         var id: Self { self }
     }
 
@@ -125,7 +125,7 @@ struct StatsView: View {
     @State var categoryMetric = FlowMetric.expense
     @State var groupsParents = true
     @State var comparison = CategoryComparison.previous
-    @State var expandedCategory: String?
+    @State var expandedCategories: Set<String> = []
     @State var selectedCategory: String?
 
     @State var flowMetric = FlowMetric.expense
@@ -186,6 +186,7 @@ struct StatsView: View {
         .background(theme.background)
         .sheet(item: $panel) { panel in
             switch panel {
+            case .settings: StatisticsSettingsSheet()
             case .budgets: BudgetCenterView(date: cycle.isRange ? controller.month : date)
             case .filters: StatisticsFilterSheet(scope: $scope, document: store.searchDocument,
                                                  showsHidden: store.showsHiddenAccountsAndBills)
@@ -215,11 +216,10 @@ struct StatsView: View {
         .onChange(of: controller.month) { if cycle == .month, controller.month != date { date = controller.month } }
         .onChange(of: customStart) { if cycle == .custom { reloadPeriod() } }
         .onChange(of: customEnd) { if cycle == .custom { reloadPeriod() } }
-        .onChange(of: scope) { expandedCategory = nil; reloadPeriod() }
-        .onChange(of: groupsParents) { expandedCategory = nil; selectedCategory = nil }
+        .onChange(of: scope) { reloadPeriod() }
+        .onChange(of: groupsParents) { expandedCategories.removeAll(); selectedCategory = nil }
         .onChange(of: comparison) { reloadStatistics() }
-        .onChange(of: categoryMetric) { expandedCategory = nil; selectedCategory = nil }
-        .onChange(of: expandedCategory) { selectedCategory = nil }
+        .onChange(of: categoryMetric) { expandedCategories.removeAll(); selectedCategory = nil }
         .onChange(of: asOfToday) { reloadAssets(for: period) }
         .onChange(of: ownerEnabled) { reloadAssets(for: period) }
         .onChange(of: scenePhase) { if scenePhase == .active { reloadPeriod() } }
@@ -231,7 +231,8 @@ struct StatsView: View {
     }
 
     private func reloadPeriod() {
-        expandedCategory = nil
+        expandedCategories.removeAll()
+        selectedCategory = nil
         reloadStatistics()
         reloadAssets(for: period)
     }
@@ -321,6 +322,11 @@ struct StatsView: View {
                     Image(systemName: "arrow.counterclockwise").frame(minWidth: 44, minHeight: 44)
                 }.accessibilityLabel("重置统计筛选")
             }
+            Button { panel = .settings } label: {
+                Image(systemName: "slider.horizontal.3").frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("模块配置")
+            .accessibilityIdentifier("stats.configure")
         }
         .buttonStyle(.plain)
         .foregroundStyle(theme.accentText)

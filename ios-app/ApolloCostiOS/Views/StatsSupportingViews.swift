@@ -131,6 +131,33 @@ struct StatisticsMetric: View {
     }
 }
 
+struct StatisticsMetricRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.ledgerTheme) private var theme
+    let label: String
+    let value: String
+    let color: Color
+
+    var body: some View {
+        let large = dynamicType.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                           : AnyLayout(HStackLayout(spacing: 4))
+        layout {
+            Text(label).font(.caption).foregroundStyle(theme.muted)
+            if !large { Spacer(minLength: 0) }
+            Text(value).font(.subheadline.bold()).monospacedDigit().foregroundStyle(color)
+                .layoutPriority(1)
+        }
+        .lineLimit(large ? nil : 1)
+        .minimumScaleFactor(0.75)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
+    }
+}
+
 struct StatisticsMetrics: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
@@ -151,8 +178,7 @@ struct StatisticsMetrics: View {
                 ForEach(metrics.indices, id: \.self) { index in
                     let metric = metrics[index]
                     Button { open(metric.0) } label: {
-                        StatisticsMetric(label: metric.0, value: StatisticsLabels.money(metric.1, display: moneyDisplay), color: metric.2)
-                            .frame(minHeight: 44).contentShape(Rectangle())
+                        StatisticsMetricRow(label: metric.0, value: StatisticsLabels.money(metric.1, display: moneyDisplay), color: metric.2)
                     }.buttonStyle(.plain).disabled(metric.1 == nil)
                 }
             }

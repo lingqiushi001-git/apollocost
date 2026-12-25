@@ -119,7 +119,20 @@ private struct ScreenshotBatch: Identifiable {
     var similar: Set<Int>
 }
 
+enum ScreenshotOCRInitialAction: String, Identifiable {
+    case photos, files, camera
+    var id: Self { self }
+}
+
 struct ScreenshotOCRView: View {
+    private let initialAction: ScreenshotOCRInitialAction?
+    @State private var didRunInitialAction = false
+    @State private var showPhotos = false
+
+    init(initialAction: ScreenshotOCRInitialAction? = nil) {
+        self.initialAction = initialAction
+    }
+
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
@@ -157,8 +170,7 @@ struct ScreenshotOCRView: View {
         NavigationStack {
             List {
                 Section {
-                    PhotosPicker(selection: $photos, maxSelectionCount: LedgerScreenshotSession.maximumFiles, selectionBehavior: .ordered,
-                                 matching: .images, preferredItemEncoding: .compatible) {
+                    Button { showPhotos = true } label: {
                         Label("上传图片（相册）", systemImage: "photo.on.rectangle.angled")
                     }
                     .accessibilityIdentifier("ocr.upload.photos")
@@ -236,6 +248,17 @@ struct ScreenshotOCRView: View {
             .listSectionSpacing(16)
             .tint(theme.accentText)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: LedgerScreenshotSession.maximumFiles,
+                          selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .compatible)
+            .onAppear {
+                guard let initialAction, !didRunInitialAction else { return }
+                didRunInitialAction = true
+                switch initialAction {
+                case .photos: showPhotos = true
+                case .files: showFiles = true
+                case .camera: openCamera()
+                }
+            }
             .onChange(of: photos) { _, selection in if !selection.isEmpty { start(selection.map(Source.photo)) } }
             .fileImporter(isPresented: $showFiles, allowedContentTypes: [.png, .jpeg], allowsMultipleSelection: true) { result in
                 switch result {

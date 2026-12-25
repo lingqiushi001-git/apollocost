@@ -81,6 +81,14 @@ public enum LedgerScreenshotRowStatus {
     case available, confirmed, layoutChanged, otherBook
 }
 
+public struct LedgerAssetCurrencyTotals: Equatable, Identifiable, Sendable {
+    public let currencyCode: String
+    public let net: Int64
+    public let assets: Int64
+    public let liabilities: Int64
+    public var id: String { currencyCode }
+}
+
 @MainActor public final class LedgerStore: ObservableObject {
     @Published public internal(set) var books: [LedgerBook] = []
     @Published public internal(set) var activeBookID: UUID?
@@ -1080,6 +1088,34 @@ public enum LedgerScreenshotRowStatus {
         return (total, nil)
     }
 
+    private func assetTotalMembers(options: LedgerAssetOwnerOptions) -> [LedgerAccount] {
+        assetDisplayAccounts(options: options, includesArchived: true, showsHidden: true)
+            .filter { $0.includesInAssets != false }
+    }
+
+    /// Keep the display scope and installment adjustments, without applying valuation rates.
+    public func assetNativeTotalsByCurrency(options: LedgerAssetOwnerOptions,
+                                            asOf cutoff: Date? = nil) -> [LedgerAssetCurrencyTotals]? {
+        guard let document = assetDisplayDocument() else { return nil }
+        let groups = Dictionary(grouping: assetTotalMembers(options: options), by: \.currencyCode)
+        guard groups.keys.allSatisfy(LedgerCurrency.codes.contains) else { return nil }
+        var totals: [LedgerAssetCurrencyTotals] = []
+        for code in ["CNY"] + LedgerCurrency.codes.filter({ $0 != "CNY" }) {
+            guard let accounts = groups[code] else { continue }
+            var assets: Int64 = 0, liabilities: Int64 = 0
+            for account in accounts {
+                guard let value = assetDisplayBalance(account, document: document, asOf: cutoff),
+                      value != Int64.min else { return nil }
+                let sum = (value < 0 ? liabilities : assets).addingReportingOverflow(abs(value))
+                guard !sum.overflow else { return nil }
+                if value < 0 { liabilities = sum.partialValue } else { assets = sum.partialValue }
+            }
+            // Both subtotals are nonnegative Int64 values, so their difference always fits.
+            totals.append(.init(currencyCode: code, net: assets - liabilities, assets: assets, liabilities: liabilities))
+        }
+        return totals
+    }
+
     /// Preserve the pre-existing summary's archive/hidden counting convention;
     /// this candidate changes only the owner predicate. List/manager archive
     /// state remains explicit in assetDisplayAccounts. Hidden loan totals keep
@@ -1087,8 +1123,7 @@ public enum LedgerScreenshotRowStatus {
     public func assetDisplayTotals(options: LedgerAssetOwnerOptions,
                             asOf cutoff: Date? = nil, statisticsScope: LedgerSearchFilter? = nil, calendar: Calendar = .current) -> (net: Int64, assets: Int64, liabilities: Int64)? {
         guard var document = assetDisplayDocument() else { return nil }
-        var members = assetDisplayAccounts(options: options, includesArchived: true,
-                                          showsHidden: true).filter { $0.includesInAssets != false }
+        var members = assetTotalMembers(options: options)
         if let scope = statisticsScope {
             let books = scope.scopedBookIDs(in: document)
             members.removeAll { account in

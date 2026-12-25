@@ -7,6 +7,10 @@ struct LedgerHomeView: View {
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var sheet: HomeSheet?
+    @Binding var quickActionsOpen: Bool
+    @State private var showScreenshotOptions = false
+    @State private var screenshotSource: ScreenshotOCRInitialAction?
+    @State private var addButtonHeight: CGFloat = 46
     let onRecord: () -> Void
     @State private var detail: TransactionRow?
     @State private var batchSelection: Set<LedgerSearchEntryIdentity>?
@@ -16,7 +20,7 @@ struct LedgerHomeView: View {
     @State private var swipeDeletion: SwipeDeletionConfirmation?
 
     private enum HomeSheet: String, Identifiable {
-        case books, search, ocr, budget, installments, recurring
+        case books, search, voice, budget, installments, recurring
         var id: Self { self }
     }
 
@@ -38,6 +42,7 @@ struct LedgerHomeView: View {
     private var dockConfig: LedgerIOSDockConfiguration {
         LedgerIOSDockConfiguration.resolve(values: preferences, assetsEnabled: assetsEnabled)
     }
+    private var showsFloatingButton: Bool { batchSelection == nil && !dockConfig.showsRecordButtonInDock }
     private var period: DateInterval {
         store.periodRules.monthInterval(containing: controller.month) ?? DateInterval(start: controller.month, duration: 0)
     }
@@ -112,40 +117,40 @@ struct LedgerHomeView: View {
                             ) { entry in
                                 swipeButtons(for: entry)
                             }
-                            .listRowBackground(theme.card)
                         } header: {
                             dayHeader(day.date)
                         }
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.plain)
+            .listSectionSeparator(.hidden)
             .scrollContentBackground(.hidden)
-            .contentMargins(.bottom, dockConfig.showsRecordButtonInDock ? 12 : 68, for: .scrollContent)
+            .contentMargins(.bottom, showsFloatingButton ? addButtonHeight + 24 : 8, for: .scrollContent)
             .background(theme.background)
         }
         .background(theme.background).foregroundStyle(theme.text)
+        .accessibilityHidden(quickActionsOpen)
         .overlay(alignment: .bottomTrailing) {
-            if !dockConfig.showsRecordButtonInDock {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onRecord()
-                } label: {
-                    Label("记一笔", systemImage: "plus")
-                        .font(.subheadline.bold())
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 46)
-                        .foregroundStyle(theme.accentForeground)
-                        .background(theme.accent, in: Capsule())
-                        .shadow(color: .black.opacity(theme.dark ? 0.28 : 0.14), radius: 10, y: 4)
-                        .contentShape(Capsule())
+            if showsFloatingButton {
+                ZStack(alignment: .bottomTrailing) {
+                    if quickActionsOpen {
+                        QuickActionScrim(isOpen: $quickActionsOpen)
+                            .zIndex(0)
+                    }
+                    quickActions
+                        .zIndex(1)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("ledger.add")
-                .padding(.trailing, 16)
-                .padding(.bottom, 10)
             }
         }
+        .confirmationDialog("截图记账", isPresented: $showScreenshotOptions, titleVisibility: .visible) {
+            Button("上传票据") { screenshotSource = .photos }
+            Button("从文件上传文件") { screenshotSource = .files }
+            Button("拍照识别") { screenshotSource = .camera }
+            Button("取消", role: .cancel) {}
+        }
+        .onChange(of: showsFloatingButton) { if !showsFloatingButton { quickActionsOpen = false } }
+        .sheet(item: $screenshotSource) { ScreenshotOCRView(initialAction: $0) }
         .modifier(BatchEditSupport(selection: $batchSelection, selectable: selectable))
         .onChange(of: controller.month) { _, _ in selectedDay = nil }
         .onChange(of: store.activeBookID) { _, _ in selectedDay = nil }
@@ -153,7 +158,7 @@ struct LedgerHomeView: View {
             switch item {
             case .books: LedgerBookPicker()
             case .search: LedgerSearchView()
-            case .ocr: ScreenshotOCRView()
+            case .voice: VoiceQuickRecordSheet()
             case .installments: InstallmentsView()
             case .recurring: RecurringView()
             case .budget: BudgetCenterView(date: controller.month)
@@ -345,15 +350,66 @@ struct LedgerHomeView: View {
         }
     }
 
-    private var headerActions: some View {
-        HStack(spacing: 4) {
+    @ViewBuilder private var headerActions: some View {
+        if batchSelection != nil {
+            Button("退出") { batchSelection = nil }.frame(minWidth: 44, minHeight: 44)
+        } else {
             Button { sheet = .search } label: { headerIcon("magnifyingglass") }
                 .accessibilityLabel("搜索账单")
                 .accessibilityIdentifier("ledger.search")
-            Button { sheet = .ocr } label: { headerIcon("text.viewfinder") }
-                .accessibilityLabel("截图 OCR")
-                .accessibilityIdentifier("ledger.ocr")
         }
+    }
+
+    private var quickActions: some View {
+        VStack(alignment: .trailing, spacing: 12) {
+            if quickActionsOpen {
+                quickAction("语音记账", icon: "mic.fill", id: "voice") { sheet = .voice }
+                quickAction("截图记账", icon: "doc.text.viewfinder", id: "screenshot") { showScreenshotOptions = true }
+                quickAction("手工记账", icon: "square.and.pencil", id: "manual", action: onRecord)
+            }
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(QuickActionScrim.spring) { quickActionsOpen.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus").rotationEffect(.degrees(quickActionsOpen ? 45 : 0))
+                    Text(quickActionsOpen ? "收起" : "记一笔")
+                }
+                .font(.subheadline.bold())
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .frame(minHeight: 46)
+                .foregroundStyle(theme.accentForeground)
+                .background(theme.accent, in: Capsule())
+                .shadow(color: .black.opacity(theme.dark ? 0.28 : 0.14), radius: 10, y: 4)
+                .contentShape(Capsule())
+            }
+            .accessibilityLabel(quickActionsOpen ? "收起快捷记账" : "记一笔")
+            .accessibilityIdentifier("ledger.add")
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { addButtonHeight = $0 }
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 16)
+        .padding(.bottom, 10)
+    }
+
+    private func quickAction(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(QuickActionScrim.spring) { quickActionsOpen = false }
+            action()
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(theme.accentText)
+                .padding(.horizontal, 18).padding(.vertical, 8)
+                .frame(minHeight: 46)
+                .background(theme.card, in: Capsule())
+                .overlay { Capsule().strokeBorder(theme.hairline, lineWidth: 0.5) }
+                .shadow(color: .black.opacity(theme.dark ? 0.18 : 0.08), radius: 6, y: 2)
+                .contentShape(Capsule())
+        }
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("ledger.quickAction." + id)
+        .transition(.scale(scale: 0.75, anchor: .bottomTrailing).combined(with: .opacity).combined(with: .move(edge: .bottom)))
     }
 
     private func headerIcon(_ name: String) -> some View {
@@ -611,5 +667,17 @@ struct LedgerBookPicker: View {
                                            symbolName: ReferenceBookPresets.symbols[index], colorHex: ReferenceBookPresets.colors[index],
                                            categoryPreset: { ReferenceBookPresets.categories(index: index, bookID: $0) ?? [] })
         if message == nil { dismiss() }
+    }
+}
+
+struct QuickActionScrim: View {
+    @Environment(\.ledgerTheme) private var theme
+    @Binding var isOpen: Bool
+    static let spring = Animation.spring(response: 0.32, dampingFraction: 0.78)
+
+    var body: some View {
+        Color.black.opacity(theme.dark ? 0.42 : 0.22).ignoresSafeArea()
+            .onTapGesture { withAnimation(Self.spring) { isOpen = false } }
+            .accessibilityHidden(true)
     }
 }

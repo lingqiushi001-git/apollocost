@@ -5,6 +5,7 @@ struct TransactionLine: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
+    @Environment(\.dynamicTypeSize) private var dynamicType
     let row: TransactionRow
     var showDate = false
 
@@ -17,14 +18,22 @@ struct TransactionLine: View {
                 Image(systemName: row.side == .fee ? "minus.circle" : "plus.circle")
                     .foregroundStyle(color).frame(width: 38, height: 38)
                     .background(color.opacity(0.1), in: Circle())
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(row.side.title).font(.subheadline.weight(.semibold))
-                    Text(controller.store.accountName(row.accountID)).font(.caption).foregroundStyle(theme.muted)
-                    if showDate { Text(row.entry.accountingDate, format: .dateTime.year().month().day()).font(.caption2) }
+                let layout = dynamicType.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(row.side.title).font(.subheadline.weight(.semibold))
+                        if showDate { Text(row.entry.accountingDate, format: .dateTime.year().month().day()).font(.caption2) }
+                    }
+                    if !dynamicType.isAccessibilitySize { Spacer(minLength: 2) }
+                    VStack(alignment: dynamicType.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
+                        Text(moneyDisplay.direction(row.side == .fee ? "−" : "+", amount: row.displayAmount))
+                            .monospacedDigit().font(.subheadline.bold()).foregroundStyle(color)
+                        Text(controller.store.accountName(row.accountID)).font(.caption).foregroundStyle(theme.muted)
+                            .lineLimit(1).truncationMode(.tail)
+                    }
                 }
-                Spacer()
-                Text(moneyDisplay.direction(row.side == .fee ? "−" : "+", amount: row.displayAmount))
-                    .monospacedDigit().font(.subheadline.bold()).foregroundStyle(color)
             }.frame(minHeight: 60).contentShape(Rectangle()).accessibilityElement(children: .combine)
         }
     }
@@ -116,6 +125,41 @@ private struct TransactionComponentDetail: View {
     }
 }
 
+// Keep split leaves as native List rows so each retains its own swipe actions.
+private struct PaymentCard: ViewModifier {
+    @Environment(\.ledgerTheme) private var theme
+    var first = true
+    var last = true
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) {
+                if !first { theme.hairline.frame(height: 0.5).padding(.horizontal, 12) }
+            }
+            .background {
+                Group {
+                    if first && last {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(theme.card)
+                    } else {
+                        UnevenRoundedRectangle(topLeadingRadius: first ? 16 : 0,
+                                               bottomLeadingRadius: last ? 16 : 0,
+                                               bottomTrailingRadius: last ? 16 : 0,
+                                               topTrailingRadius: first ? 16 : 0, style: .continuous)
+                            .fill(theme.card)
+                    }
+                }
+                .shadow(color: .black.opacity(theme.dark ? 0.14 : 0.045), radius: 5, y: 1.5)
+                .mask { Rectangle().padding(.horizontal, -12).padding(.top, first ? -12 : 0).padding(.bottom, last ? -12 : 0) }
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: first ? 4 : 0, leading: 16, bottom: last ? 4 : 0, trailing: 16))
+    }
+}
+
 /// Selection always refers to a leaf, including when its card is collapsed.
 struct PaymentRows<SwipeContent: View>: View {
     @EnvironmentObject private var controller: AppLedgerController
@@ -160,13 +204,18 @@ struct PaymentRows<SwipeContent: View>: View {
                     .buttonStyle(.plain)
                     .accessibilityHint(isExpanded ? "收起组合付款明细" : "展开组合付款明细")
 
+                    .modifier(PaymentCard(last: !isExpanded))
+
                     if isExpanded {
                         ForEach(group.members) { member in
                             VStack(alignment: .leading, spacing: 0) {
                                 leaf(.init(entry: member))
-                                Text(controller.store.splitLineDescription(member))
-                                    .font(.caption2).foregroundStyle(.secondary).padding(.bottom, 6).padding(.leading, 48)
+                                if member.discountMinor > 0 {
+                                    Text("优惠 \(Money.display(member.discountMinor))")
+                                        .font(.caption2).foregroundStyle(theme.muted).padding(.leading, 48)
+                                }
                             }
+                            .modifier(PaymentCard(first: false, last: member.id == group.members.last?.id))
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 if selection == nil {
                                     swipeActions(member)
@@ -176,7 +225,8 @@ struct PaymentRows<SwipeContent: View>: View {
                     }
                 }
             } else {
-                leaf(row)
+                VStack(alignment: .leading, spacing: 0) { leaf(row) }
+                    .modifier(PaymentCard())
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         if selection == nil && row.side == .record {
                             swipeActions(row.entry)

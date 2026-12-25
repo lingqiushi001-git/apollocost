@@ -18,6 +18,7 @@ struct AssetsView: View {
     @State private var collapsed: Set<String> = []
     @State private var today = Date()
     @State private var add = false
+    @State private var showsCardSettings = false
     @State private var planSheet: PlanDestination?
     @State private var preferenceError: String?
     @State private var preferredMode: LedgerIOSAssetGroupingMode? = nil
@@ -26,6 +27,11 @@ struct AssetsView: View {
     private var store: LedgerStore { controller.store }
     private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { store.recordPreferencesSnapshot }
     private var hidden: Bool { preferences.hidesAssetAmounts ?? false }
+    private var targetCurrency: String {
+        guard let code = preferences.assetDisplayCurrencyCode, LedgerCurrency.codes.contains(code) else { return "CNY" }
+        return code
+    }
+    private var convertsToDisplayCurrency: Bool { preferences.convertsAssetsToDisplayCurrency ?? true }
     private var asOfToday: Bool { preferences.assetsOnlyThroughToday ?? true }
     private var ownerEnabled: Bool { preferences.assetOwnerBookEnabled ?? false }
     private var showsCurrentCreditBill: Bool { preferences.showsCurrentCreditBill ?? true }
@@ -117,6 +123,7 @@ struct AssetsView: View {
                     Button { add = true } label: { Image(systemName: "plus") }
                         .accessibilityLabel("新建账户")
                     Menu {
+                        Button { showsCardSettings = true } label: { Label("卡片展示字段", systemImage: "slider.horizontal.3") }
                         Button { planSheet = .installments } label: { Label("消费分期", systemImage: "creditcard.and.123") }
                         Button { path.append(.borrowed) } label: { Label("借入借出", systemImage: "arrow.left.arrow.right") }
                         Button { path.append(.groups) } label: { Label("资产分组", systemImage: "folder") }
@@ -130,8 +137,22 @@ struct AssetsView: View {
         .onAppear { today = .now }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = .now }
         .sheet(isPresented: $add) { AccountCreationSheet() }
+        .sheet(isPresented: $showsCardSettings) {
+            NavigationStack {
+                LedgerForm {
+                    AssetCardFieldSettings(settings: .init(store: store, error: $preferenceError))
+                }
+                .navigationTitle("卡片展示字段")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("完成") { showsCardSettings = false } }
+                }
+                .ledgerSettingsError($preferenceError)
+            }
+            .presentationDetents(dynamicType.isAccessibilitySize ? [.large] : [.medium, .large])
+        }
         .sheet(item: $planSheet) { $0.destination }
-        .alert("设置未保存", isPresented: Binding(get: { preferenceError != nil }, set: { if !$0 { preferenceError = nil } })) {
+        .alert("设置未保存", isPresented: Binding(get: { !showsCardSettings && preferenceError != nil }, set: { if !$0 { preferenceError = nil } })) {
             Button("好", role: .cancel) { preferenceError = nil }
         } message: {
             Text(preferenceError ?? "")
@@ -155,41 +176,122 @@ struct AssetsView: View {
         hidden ? "••••" : amount.map { moneyDisplay.currency($0, code: code) } ?? "—"
     }
 
-    private func summary(cutoff: Date?) -> some View {
-        let totals = store.assetDisplayTotals(options: ownerOptions, asOf: cutoff)
-        let netText = display(totals?.net)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Text("净资产折合 CNY").font(.subheadline).foregroundStyle(theme.muted)
-                Text(asOfToday ? "截至今日" : "含未来流水")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(theme.muted)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(theme.soft, in: Capsule())
-                Spacer()
-                Button {
-                    preferenceError = store.updateRecordPreferences { $0.hidesAssetAmounts = !hidden }
-                } label: {
-                    Image(systemName: hidden ? "eye.slash" : "eye").frame(minWidth: 44, minHeight: 44)
-                }.accessibilityLabel(hidden ? "显示资产金额" : "隐藏资产金额")
+    private func converted(_ baseMinor: Int64?) -> Int64? {
+        guard let baseMinor else { return nil }
+        let code = targetCurrency
+        if code == "CNY" { return baseMinor }
+        guard let rate = LedgerCurrency.reciprocalRate(controller.rate(code)) else { return nil }
+        return LedgerCurrency.convertSigned(baseMinor, rate: rate)
+    }
+
+    private var currencyControls: some View {
+        HStack(spacing: 8) {
+            Menu {
+                ForEach(LedgerCurrency.codes, id: \.self) { code in
+                    Button {
+                        preferenceError = store.updateRecordPreferences { $0.assetDisplayCurrencyCode = code }
+                    } label: {
+                        let name = code + " · " + LedgerCurrency.name(code)
+                        if code == targetCurrency { Label(name, systemImage: "checkmark") }
+                        else { Text(name) }
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(targetCurrency)
+                    Image(systemName: "chevron.down").font(.caption2)
+                }
+                .padding(.horizontal, 10).frame(minHeight: 30)
+                .background(theme.soft, in: Capsule())
             }
-            Text(netText).ledgerHero(34).minimumScaleFactor(0.55).lineLimit(1)
-                .accessibilityLabel(hidden ? "净资产金额已隐藏" : "净资产 " + netText)
-            if dynamicType.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) {
-                    assetMetric("总资产", display(totals?.assets), theme.income)
-                    assetMetric("总负债", display(totals?.liabilities), theme.expense)
+            .accessibilityLabel("折算币种")
+            .accessibilityValue(targetCurrency)
+            .accessibilityIdentifier("assets.displayCurrency")
+
+            Button {
+                preferenceError = store.updateRecordPreferences {
+                    $0.convertsAssetsToDisplayCurrency = !($0.convertsAssetsToDisplayCurrency ?? true)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: convertsToDisplayCurrency ? "checkmark.circle.fill" : "circle")
+                    Text("折算")
+                }
+                .foregroundStyle(convertsToDisplayCurrency ? theme.accentText : theme.muted)
+                .padding(.horizontal, 10).frame(minHeight: 30)
+                .background(theme.soft, in: Capsule())
+            }
+            .accessibilityLabel("折算")
+            .accessibilityValue(convertsToDisplayCurrency ? "开" : "关")
+            .accessibilityIdentifier("assets.convertToggle")
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(theme.accentText)
+    }
+
+    private func summary(cutoff: Date?) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                                         : AnyLayout(HStackLayout(spacing: 6))
+            layout {
+                HStack {
+                    Text(asOfToday ? "截至今日" : "含未来流水")
+                        .font(.caption).foregroundStyle(theme.muted)
+                    Button {
+                        preferenceError = store.updateRecordPreferences { $0.hidesAssetAmounts = !($0.hidesAssetAmounts ?? false) }
+                    } label: {
+                        Image(systemName: hidden ? "eye.slash" : "eye").frame(minWidth: 44, minHeight: 44)
+                    }.accessibilityLabel(hidden ? "显示资产金额" : "隐藏资产金额")
+                }
+                if !dynamicType.isAccessibilitySize { Spacer(minLength: 0) }
+                currencyControls
+            }
+            if convertsToDisplayCurrency {
+                let totals = store.assetDisplayTotals(options: ownerOptions, asOf: cutoff)
+                summaryAmounts(title: "净资产折合 " + targetCurrency, code: targetCurrency,
+                               net: converted(totals?.net), assets: converted(totals?.assets),
+                               liabilities: converted(totals?.liabilities))
+            } else if let totals = store.assetNativeTotalsByCurrency(options: ownerOptions, asOf: cutoff) {
+                if totals.count > 1 {
+                    Text("各币种净资产").font(.subheadline).foregroundStyle(theme.muted)
+                    let columns = dynamicType.isAccessibilitySize ? 1 : 2
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: columns), spacing: 12) {
+                        ForEach(totals) { total in
+                            let amount = display(total.net, total.currencyCode)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(total.currencyCode).font(.caption).foregroundStyle(theme.muted)
+                                Text(amount).ledgerHero(24).monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(total.currencyCode + " 净资产")
+                            .accessibilityValue(hidden ? "已隐藏" : amount)
+                        }
+                    }
+                } else {
+                    let code = totals.first?.currencyCode ?? "CNY"
+                    summaryAmounts(title: "净资产 " + code, code: code, net: totals.first?.net ?? 0,
+                                   assets: totals.first?.assets ?? 0, liabilities: totals.first?.liabilities ?? 0)
                 }
             } else {
-                HStack {
-                    assetMetric("总资产", display(totals?.assets), theme.income)
-                    Spacer()
-                    assetMetric("总负债", display(totals?.liabilities), theme.expense)
-                }
+                Text("原币资产汇总暂不可用").foregroundStyle(theme.muted).font(.caption)
             }
-            if totals == nil { Text("资产估值暂不可用").foregroundStyle(theme.muted).font(.caption) }
         }.ledgerCard(radius: 22)
+    }
+
+    @ViewBuilder private func summaryAmounts(title: String, code: String, net: Int64?, assets: Int64?, liabilities: Int64?) -> some View {
+        let netText = display(net, code)
+        Text(title).font(.subheadline).foregroundStyle(theme.muted)
+        Text(netText).ledgerHero(34).monospacedDigit().minimumScaleFactor(0.55).lineLimit(1)
+            .accessibilityLabel(hidden ? "净资产金额已隐藏" : "净资产 " + netText)
+        let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                     : AnyLayout(HStackLayout(spacing: 14))
+        layout {
+            assetMetric("总资产", display(assets, code), theme.income)
+            assetMetric("总负债", display(liabilities, code), theme.expense)
+        }
+        if net == nil || assets == nil || liabilities == nil {
+            Text("资产估值暂不可用").foregroundStyle(theme.muted).font(.caption)
+        }
     }
 
     @ViewBuilder
@@ -314,11 +416,17 @@ struct AssetsView: View {
     }
 
     private func assetMetric(_ title: String, _ value: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        let large = dynamicType.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                           : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
             Text(title).font(.caption).foregroundStyle(theme.muted)
+            if !large { Spacer(minLength: 0) }
             Text(value).font(.subheadline.weight(.semibold)).foregroundStyle(color).monospacedDigit()
         }
-        .accessibilityElement(children: .combine)
+        .lineLimit(large ? nil : 1).minimumScaleFactor(0.75)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(hidden ? "已隐藏" : value)
     }
@@ -351,46 +459,46 @@ struct AssetsView: View {
                 .accessibilityValue(isExpanded ? "已展开" : "已折叠")
                 Spacer()
                 if !section.accounts.isEmpty {
-                    let subtotal = display(groupBalance(section.accounts, cutoff: cutoff))
+                    let subtotal = groupSubtotal(section.accounts, cutoff: cutoff)
                     Text(subtotal)
                         .font(.footnote.weight(.medium).monospacedDigit())
                         .foregroundStyle(theme.muted)
-                        .accessibilityLabel(hidden ? "分组折合余额已隐藏" : "分组折合余额 " + subtotal)
+                        .accessibilityLabel(hidden ? "分组小计已隐藏" : "分组小计 " + subtotal)
                 }
             }
             .padding(.horizontal, 6)
 
             if isExpanded {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 8) {
                     if section.accounts.isEmpty {
                         Text("该分组暂无账户")
                             .font(.subheadline)
                             .foregroundStyle(theme.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 14)
+                            .padding(14)
+                            .background(accountCard)
                     } else {
-                        ForEach(Array(section.accounts.enumerated()), id: \.element.id) { index, account in
+                        ForEach(section.accounts) { account in
                             accountRow(account, cutoff: cutoff)
-                            if index < section.accounts.count - 1 {
-                                Rectangle()
-                                    .fill(theme.hairline)
-                                    .frame(height: 0.5)
-                                    .padding(.leading, 58)
-                            }
+                                .background(accountCard)
                         }
                     }
                 }
-                .background(theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .shadow(color: .black.opacity(theme.dark ? 0.14 : 0.045), radius: 6, y: 2)
             }
         }
+    }
+
+    private var accountCard: some View {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(theme.card)
+            .shadow(color: .black.opacity(theme.dark ? 0.14 : 0.045), radius: 5, y: 1.5)
     }
 
     private func accountRow(_ account: LedgerAccount, cutoff: Date?) -> some View {
         let creditSummary: LedgerCreditRowSummary? = showsCurrentCreditBill && account.kind == .credit
             ? store.creditRowSummary(for: account.id, asOf: today, options: ownerOptions)
             : nil
+        let details = metadata(account)
         let balanceText = display(store.assetDisplayBalanceMinor(for: account.id, options: ownerOptions, asOf: cutoff), account.currencyCode)
         return NavigationLink { AccountDetailView(accountID: account.id) } label: {
             HStack(spacing: 12) {
@@ -406,13 +514,19 @@ struct AssetsView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(theme.text)
                     HStack(spacing: 6) {
-                        Text(metadata(account)).font(.caption).foregroundStyle(theme.muted)
+                        if !details.isEmpty {
+                            Text(details).font(.caption).foregroundStyle(theme.muted)
+                        }
                         if account.includesInAssets == false {
                             statusBadge("不计资产")
                         }
                         if account.isHidden {
                             statusBadge("已隐藏")
                         }
+                    }
+                    if preferences.showsAssetCardNote == true,
+                       let note = account.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                        Text(note).font(.caption).foregroundStyle(theme.muted)
                     }
                     if let creditSummary, let outstanding = creditSummary.statementOutstandingMinor, outstanding > 0 {
                         let dueSuffix = creditSummary.nextDueDate.map { " · \($0.formatted(.dateTime.month().day())) 还款" } ?? ""
@@ -429,11 +543,12 @@ struct AssetsView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(theme.text)
                         .accessibilityLabel(hidden ? "余额已隐藏" : balanceText)
-                    if account.currencyCode != "CNY" {
-                        let baseText = display(store.assetDisplayBaseBalanceMinor(for: account.id, options: ownerOptions, asOf: cutoff))
-                        Text("≈ " + baseText)
+                    if convertsToDisplayCurrency && account.currencyCode != targetCurrency {
+                        let base = store.assetDisplayBaseBalanceMinor(for: account.id, options: ownerOptions, asOf: cutoff)
+                        let estimate = display(converted(base), targetCurrency)
+                        Text("≈ " + estimate)
                             .font(.caption).foregroundStyle(theme.muted)
-                            .accessibilityLabel(hidden ? "折合人民币金额已隐藏" : "折合人民币 " + baseText)
+                            .accessibilityLabel(hidden ? "折合金额已隐藏" : "折合 " + targetCurrency + " " + estimate)
                     }
                 }.monospacedDigit()
                 Image(systemName: "chevron.right")
@@ -471,12 +586,28 @@ struct AssetsView: View {
             .background(theme.soft, in: Capsule())
     }
 
-    private func groupBalance(_ accounts: [LedgerAccount], cutoff: Date?) -> Int64? {
-        store.assetGroupBaseTotalMinor(for: accounts, options: ownerOptions, asOf: cutoff)
+    private func groupSubtotal(_ accounts: [LedgerAccount], cutoff: Date?) -> String {
+        if hidden { return "••••" }
+        if convertsToDisplayCurrency {
+            let base = store.assetGroupBaseTotalMinor(for: accounts, options: ownerOptions, asOf: cutoff)
+            return display(converted(base), targetCurrency)
+        }
+        guard let code = accounts.first?.currencyCode else { return "—" }
+        guard accounts.allSatisfy({ $0.currencyCode == code }) else { return "多币种" }
+        var subtotal: Int64 = 0
+        for account in accounts where account.includesInAssets != false {
+            guard let value = store.assetDisplayBalanceMinor(for: account.id, options: ownerOptions, asOf: cutoff) else { return "—" }
+            let sum = subtotal.addingReportingOverflow(value)
+            guard !sum.overflow else { return "—" }
+            subtotal = sum.partialValue
+        }
+        return display(subtotal, code)
     }
 
     private func metadata(_ account: LedgerAccount) -> String {
-        var parts = [account.displayType.title, account.currencyCode]
+        var parts: [String] = []
+        if preferences.showsAssetCardType ?? true { parts.append(account.displayType.title) }
+        if preferences.showsAssetCardCurrency ?? true { parts.append(account.currencyCode) }
         if store.books.count > 1 {
             let owner = LedgerAssetOwnerDisplay.ownerBookID(bookID: account.bookID, visibleInAllBooks: account.visibleInAllBooks)
             parts.append(owner.flatMap { id in store.books.first { $0.id == id }?.name } ?? "所有账本")

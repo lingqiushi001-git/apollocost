@@ -80,6 +80,12 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
     static let maximumSearchHistoryItemCharacters = 512
     static let maximumEncodedBytes = 24 * 1024 * 1024
 
+    public static let maximumProfileDisplayNameLength = 32
+    public static let maximumProfileAvatarBytes = 512 * 1024
+    public static let profileAvatarSymbols: [String] = [
+        "person.crop.circle.fill", "sparkles", "leaf.fill", "cup.and.saucer.fill",
+        "building.columns.fill", "wallet.bifold.fill", "star.circle.fill", "seal.fill"
+    ]
     public static let visibleOptionTitles: Set<String> = ["账户", "标签", "手续费", "优惠", "报销", "图片"]
     static let deletePositions: Set<String> = ["键盘右下", "键盘左下", "键盘右上"]
     public static let recordPreferencesKey = "ApolloCost.recordPreferences.v1"
@@ -231,10 +237,19 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         public var homeSummaryDisplayCurrencyCode: String? = nil
         public var showsHomePendingReimbursement: Bool? = nil
         public var iosInlineCategories: Bool? = nil
+        public var hiddenStatisticsSections: [String]? = nil
+        public var assetDisplayCurrencyCode: String? = nil
+        public var convertsAssetsToDisplayCurrency: Bool? = nil
+        public var showsAssetCardType: Bool? = nil
+        public var showsAssetCardCurrency: Bool? = nil
+        public var showsAssetCardNote: Bool? = nil
         public var hidesAssetAmounts: Bool? = nil
         public var iosPaletteID: String? = nil
         public var statisticsColorsBalance: Bool? = nil
         public var categoryDisplayStyle: String? = nil
+        public var profileDisplayName: String? = nil
+        public var profileAvatarSymbol: String? = nil
+        public var profileAvatarImageData: Data? = nil
 
         public init(
             automaticRemarks: Bool = true,
@@ -580,6 +595,30 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         }
         if let quality = values.billImageQuality, !["较低", "标准", "清晰"].contains(quality) {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "billImageQuality")
+        }
+        if let hidden = values.hiddenStatisticsSections {
+            guard Set(hidden).count == hidden.count, hidden.allSatisfy(LedgerStatisticsSection.defaultOrder.contains) else {
+                throw SnapshotError(code: .invalidRecordPreferences, detail: "hiddenStatisticsSections")
+            }
+        }
+        if let code = values.assetDisplayCurrencyCode, !LedgerCurrency.codes.contains(code) {
+            throw SnapshotError(code: .invalidRecordPreferences, detail: "assetDisplayCurrencyCode")
+        }
+        if let name = values.profileDisplayName {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count <= maximumProfileDisplayNameLength,
+                  !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) }) else {
+                throw SnapshotError(code: .invalidRecordPreferences, detail: "profileDisplayName")
+            }
+        }
+        if let symbol = values.profileAvatarSymbol, !profileAvatarSymbols.contains(symbol) {
+            throw SnapshotError(code: .invalidRecordPreferences, detail: "profileAvatarSymbol")
+        }
+        if let avatarData = values.profileAvatarImageData {
+            guard !avatarData.isEmpty, avatarData.count <= maximumProfileAvatarBytes else {
+                throw SnapshotError(code: .invalidRecordPreferences, detail: "profileAvatarImageData")
+            }
+            try validatePNG(avatarData, title: "profileAvatarImageData")
         }
         if let order = values.statisticsChartOrder {
             let valid = Set(["incomeExpense", "categories", "billSummary", "flowTrend", "assetTrend", "transfers", "reimbursements"])
