@@ -1,0 +1,124 @@
+{
+  "identifier" : "E3D9A7C1",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "59.90",
+      "familyShareable" : false,
+      "internalID" : "apollo_pro_lifetime_5990",
+      "localizations" : [
+        {
+          "description" : "一次购买，永久享有全部 Pro 权益（不含未来独立 AI 服务用量）。",
+          "displayName" : "ApolloCost Pro 永久买断",
+          "locale" : "zh_CN"
+        }
+      ],
+      "productID" : "local.apollo.apollocost.pro.lifetime.5990",
+      "referenceName" : "Pro Lifetime 59.90",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "zh_CN",
+    "_storefront" : "CHN",
+    "_storeKitErrors" : [
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Load Products"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Purchase"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Verification"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "App Store Sync"
+      }
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "apollo_pro_group",
+      "localizations" : [
+        {
+          "description" : "ApolloCost Pro 会员订阅",
+          "displayName" : "ApolloCost Pro",
+          "locale" : "zh_CN"
+        }
+      ],
+      "name" : "ApolloCost Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "4.90",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "apollo_pro_monthly_490",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "按月自动续订，可随时在 Apple 订阅管理中取消。",
+              "displayName" : "ApolloCost Pro 月卡",
+              "locale" : "zh_CN"
+            }
+          ],
+          "productID" : "local.apollo.apollocost.pro.monthly.490",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Pro Monthly 4.90",
+          "subscriptionGroupID" : "apollo_pro_group",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "29.90",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "apollo_pro_yearly_2990",
+          "introductoryOffer" : {
+            "internalID" : "apollo_pro_yearly_trial_7d",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P1W"
+          },
+          "localizations" : [
+            {
+              "description" : "享 7 天免费试用，到期按年自动续订 ¥29.90，可随时取消。",
+              "displayName" : "ApolloCost Pro 年卡",
+              "locale" : "zh_CN"
+            }
+          ],
+          "productID" : "local.apollo.apollocost.pro.yearly.2990",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Pro Yearly 29.90",
+          "subscriptionGroupID" : "apollo_pro_group",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

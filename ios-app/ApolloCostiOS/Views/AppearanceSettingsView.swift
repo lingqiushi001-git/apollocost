@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 struct AppearanceSettingsView: View {
     @EnvironmentObject private var controller: AppLedgerController
+    @EnvironmentObject private var monetization: MonetizationCoordinator
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
     @State private var error: String?
@@ -20,13 +21,80 @@ struct AppearanceSettingsView: View {
                     Text(label("浅色模式", "Light")).tag(LedgerAppearanceMode.light)
                     Text(label("深色模式", "Dark")).tag(LedgerAppearanceMode.dark)
                 }
-                Picker(label("主题配色", "Color theme"), selection: palette) {
-                    ForEach(LedgerPalette.allCases) { option in
-                        Label(paletteTitle(option), systemImage: "circle.fill")
-                            .foregroundStyle(LedgerTheme(palette: option, dark: theme.dark, mode: .redExpense).accentText)
-                            .tag(option)
+            }
+            Section(label("主题配色", "Color theme")) {
+                let currentPalette = settings.values.iosPaletteID.flatMap(LedgerPalette.init(rawValue:)) ?? .celadon
+                ForEach(LedgerPalette.allCases) { option in
+                    let isSelected = option == currentPalette
+                    let locked = monetization.isThemeLocked(option)
+                    Button {
+                        if locked {
+                            monetization.presentPaywall(for: .premiumThemes)
+                        } else {
+                            settings.save { $0.iosPaletteID = option.rawValue }
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Circle()
+                                .fill(LedgerTheme(palette: option, dark: theme.dark, mode: .redExpense).accentText)
+                                .frame(width: 18, height: 18)
+                            Text(paletteTitle(option))
+                                .foregroundStyle(theme.text)
+                            ProBadgeView(style: option == .celadon ? .free : .pro)
+                            Spacer()
+                            if isSelected {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(theme.accentText)
+                            } else if locked {
+                                Image(systemName: "lock.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(theme.muted)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Section(label("桌面图标", "App icon")) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
+                    ForEach(ApolloAlternateAppIcon.allCases) { icon in
+                        let isSelected = monetization.activeAppIcon == icon
+                        let locked = monetization.isAppIconLocked(icon)
+                        Button {
+                            monetization.selectAppIcon(icon)
+                        } label: {
+                            VStack(spacing: 6) {
+                                ZStack(alignment: .topTrailing) {
+                                    Image(icon.previewImageName)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 56, height: 56)
+                                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                                .strokeBorder(isSelected ? theme.accent : theme.hairline, lineWidth: isSelected ? 2.5 : 0.8)
+                                        }
+                                    if locked {
+                                        Image(systemName: "lock.fill")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .padding(4)
+                                            .background(Color.black.opacity(0.55), in: Circle())
+                                            .offset(x: 4, y: -4)
+                                    }
+                                }
+                                Text(icon.chineseTitle)
+                                    .font(.caption2.weight(isSelected ? .semibold : .regular))
+                                    .foregroundStyle(theme.text)
+                                    .lineLimit(1)
+                                ProBadgeView(style: icon.requiresPro ? .pro : .free)
+                            }
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(.vertical, 4)
             }
             Section(label("金额与图表", "Amounts and charts")) {
                 Picker(label("收支配色", "Income and expense colors"), selection: semanticMode) {
@@ -37,8 +105,13 @@ struct AppearanceSettingsView: View {
                 NavigationLink {
                     NumberFontSettingsView()
                 } label: {
-                    LabeledContent(label("记账数字字体", "Number font"),
-                                   value: LedgerNumberFontSpec.resolved(settings.values.recordNumberFontID).name)
+                    HStack {
+                        Text(label("记账数字字体", "Number font"))
+                        ProBadgeView(style: .pro, customText: "7 款 Pro")
+                        Spacer()
+                        Text(LedgerNumberFontSpec.resolved(settings.values.recordNumberFontID).name)
+                            .foregroundStyle(theme.muted)
+                    }
                 }
                 Toggle(label("账单金额着色", "Color transaction amounts"), isOn: settings.binding(\.colorsBillAmounts, default: true))
                 Picker(label("分类统计图标取色", "Category chart icons"),
@@ -51,12 +124,17 @@ struct AppearanceSettingsView: View {
                 NavigationLink {
                     SystemIconSettingsView(storage: controller.store.preferences)
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(label("账单图标", "Bill icons"))
-                            .foregroundStyle(theme.text)
-                        Text(label("报销、转账、分期等系统衍生账单图标", "Icons for refunds, transfers, installments and more"))
-                            .font(.caption)
-                            .foregroundStyle(theme.muted)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(label("账单图标", "Bill icons"))
+                                    .foregroundStyle(theme.text)
+                                ProBadgeView(style: .pro)
+                            }
+                            Text(label("报销、转账、分期等系统衍生账单图标", "Icons for refunds, transfers, installments and more"))
+                                .font(.caption)
+                                .foregroundStyle(theme.muted)
+                        }
                     }
                 }
             }
@@ -106,6 +184,7 @@ struct AppearanceSettingsView: View {
 
 private struct NumberFontSettingsView: View {
     @EnvironmentObject private var controller: AppLedgerController
+    @EnvironmentObject private var monetization: MonetizationCoordinator
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
     @State private var error: String?
@@ -124,12 +203,21 @@ private struct NumberFontSettingsView: View {
             }
             Section {
                 ForEach(LedgerNumberFontSpec.all) { spec in
+                    let isDefault = spec.id == LedgerNumberFontSpec.all.first?.id
+                    let locked = monetization.isFontLocked(spec.id)
                     Button {
-                        settings.save { $0.recordNumberFontID = spec.id }
+                        if locked {
+                            monetization.presentPaywall(for: .premiumNumberFonts)
+                        } else {
+                            settings.save { $0.recordNumberFontID = spec.id }
+                        }
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(spec.name).font(.subheadline)
+                                HStack(spacing: 6) {
+                                    Text(spec.name).font(.subheadline)
+                                    ProBadgeView(style: isDefault ? .free : .pro)
+                                }
                                 numberPreview(example, size: 25)
                                     .environment(\.ledgerNumberFonts, .init(selectedID: spec.id))
                                     .accessibilityHidden(true)
@@ -137,6 +225,8 @@ private struct NumberFontSettingsView: View {
                             Spacer()
                             if spec.id == selected.selectedID {
                                 Image(systemName: "checkmark").foregroundStyle(theme.accentText)
+                            } else if locked {
+                                Image(systemName: "lock.fill").font(.caption).foregroundStyle(theme.muted)
                             }
                         }.contentShape(Rectangle())
                     }

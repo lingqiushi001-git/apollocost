@@ -654,3 +654,44 @@ date: 2026-12-25
 | iOS Debug 构建与格式校验 | `plutil -lint Info.plist && git diff --check`：**OK**；`xcodebuild` Debug（`Apollo Cost` UDID `A37017A6-305D-48E4-A626-354FB8D8ABC6`）：**`BUILD SUCCEEDED`** |
 
 **`Apollo Cost` 模拟器实屏核验（8 屏）**：入口分层、可视化顶部（收紧叠卡 + 2×2 指标）、12 个月预测柱状图（默认支出与切换收入）、列表视图（独立分组卡片 + 类型角标 + 排序胶囊）、统一底部详情弹窗、全类型编辑器（`卡片与提醒`）与暗色模式对比度均已通过核验；未触碰任何 Mac 端目标或 `build.sh`。
+
+---
+
+## 十八、「我的」4 组 8 一级目录收口（`c4e714e`）与 P02 会员体系、配置化付费墙、任务中心及 4 配色桌面图标（2026-12-26）
+
+### 18.1 「我的」4 组 8 一级目录收口（`c4e714e`）
+
+- **结构收敛**：将原 4 组 10 一级目录精简为 **4 组 8 一级（均四字、无副标）**：
+  - **账本工具**：`账本设置`（账本/分类/标签/模板/货币汇率）、`财务规划`（预算/存钱/周期管理/消费分期）、`报销退款`（报销管理/报销规则）。
+  - **数据安全**：`导入导出`（账单/截图/表格/小票）、`安全备份`（备份恢复/密码保护/云端同步）。
+  - **系统设置**：`记账设置`（记账体验/自动归类/速记提醒/账单图片/记账地图）、`个性设置`（外观主题/首页显示/资产设置/统计设置/语言设置）。
+  - **关于应用**：`帮助关于`（使用指南/常见问题/意见反馈/权益说明/分享应用）。
+- **拆分与更名**：原大杂烩「个性设置」无损拆分为 `RecordingBehaviorSettingsView`（记账体验）与 `HomeDisplaySettingsView`（首页显示），热力日历收口至 `显示首页消费日历` 下方；**批量报销分摊**迁入 `RefundSettingsView`（报销规则）；原「系统图标定制」更名为 **`账单图标`**（避免与 iOS 桌面应用图标混淆）；`云端同步` 与 `记账地图` 徽章统一为 **`暂未开放`**。
+
+### 18.2 P02 配置化会员体系、付费墙与 4 配色桌面图标
+
+- **定价与配置化**：默认锁定 **¥4.90/月 · ¥29.90/年（默认选中 + 7 天免费试用） · ¥59.90 永久买断**。在 Core 新增 `LedgerMonetizationConfig` 强类型策略表与 `RemoteMonetizationConfigProvider` 预留协议，未来服务端通过下发 `productIDs` 切换价位，客户端始终以 StoreKit 2 `product.displayPrice` 为准（附本地 [ApolloCost.storekit](../../ios-app/ApolloCostiOS/Resources/ApolloCost.storekit) 测试配置）。
+- **硬免费红线（Core 写死，远程不可覆盖）**：手工收支转/组合付款/退款报销、语音速记、截图 OCR、微信/支付宝账单导入、统计模块排序显隐、多币种折算与资产卡片字段定制、周期管理可视化仪表盘、标准 3 表 Excel 导出、v3 含附件完整本地备份与恢复、Face ID / 密码保护。
+- **可配置配额与 Pro 装扮权益**：
+  - 配额型：自动归类规则 Free 上限 **5 条**（Pro 无限）；周期计划 Free 上限 **5 条**（含可视化仪表盘，Pro 无限）。
+  - 开关型：高级主题色板（钴蓝 / 暖茶 / 石墨黑，清瓷玉绿免费）、高级数字字体（除默认外 7 套）、23 类账单图标定制、3 套 Pro 配色桌面图标（`AppIconCobalt` / `AppIconWarmTea` / `AppIconGraphite`，默认清瓷玉绿免费）。
+  - 规划中：`多端云同步（iCloud / OneDrive）` 标注 **`暂未开放`**，不写入首版售卖承诺。
+- **全站清晰标记**：共享 `ProBadgeView` 胶囊徽标，在付费墙、「我的」权益说明、外观主题、桌面图标、数字字体、账单图标、自动归类与周期管理等入口统一标注 **`免费`** / **`Pro`** / **`暂未开放`**，触发受限能力时弹出上下文软墙（开屏与记账零打扰）。
+
+### 18.3 本地任务中心与兑换码激活
+
+- **本地任务中心（[TaskCenterView.swift](../../ios-app/ApolloCostiOS/Views/TaskCenterView.swift)）**：每日签到（`+10` 分，连续 7 天额外 `+20` 分）、每日记账打卡（今日有新增流水可领 `+15` 分）、每周小票复盘（`+10` 分）；积分可兑换 **`1 天（30 分）/ 3 天（80 分）/ 7 天（150 分）`** 限时 Pro 体验卡。拉新注册与拉新订阅标注 **`暂未开放`**（待后端账号接入，严守 App Store 3.1.1 / 3.2.2）。
+- **兑换码与 Apple 优惠码**：支持标准校验码激活 **Pro 月卡（+30 天）/ 年卡（+365 天，自动顺延叠加）/ 永久买断**（防乱输校验 + 本机防重放，预留 `RemoteRedeemCodeVerifier`）；同时提供原生 StoreKit 2 Apple 优惠码（`.offerCodeRedemption`）入口。Debug 构建下内置 3 个一键测试码方便实屏验收。
+- **存储隔离**：会员状态、已兑换码与任务积分全部保存在设备独立 `UserDefaults`（`ApolloCost.monetization.*`），**绝不写入 `ledger.json` 或 v3 完整备份**。
+
+### 18.4 P02 本地门禁与 `Apollo Cost` 实屏基线
+
+| 纯 iOS/Core 门禁 | 2026-12-26 实测 |
+| --- | --- |
+| Core 单测 | `swift test --package-path prototype`：**197/197（28 suites）PASS**（含 [IOSP02MonetizationTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSP02MonetizationTests.swift) 5/5，覆盖配置校验/硬免费红线、买断优先/平台宽限/72h 离线宽限/时钟回拨、配额门禁、兑换码生命周期与任务中心）。 |
+| 偏好迁移 | `verify-preference-migration.sh`：**32/32 PASS** |
+| 完整本地备份 | `verify-complete-local-backup.sh`：**57/57 PASS**（验证会员/积分不污染备份） |
+| iOS 本地存储冒烟 | `run-local-store-smoke.sh`：**7/7 PASS** |
+| iOS Debug 构建与格式校验 | `plutil -lint Info.plist && git diff --check`：**OK**；`xcodebuild` Debug（`Apollo Cost` UDID `A37017A6-305D-48E4-A626-354FB8D8ABC6`）：**`BUILD SUCCEEDED`** |
+
+**`Apollo Cost` 模拟器实屏核验（6 屏）**：「我的」顶部会员与积分横幅卡、清瓷付费墙（浅色/暗色）、任务中心（签到/打卡/兑换体验卡/拉新暂未开放）、外观主题（4 套桌面图标网格 + 配色 Free/Pro 标记）、自动归类（`免费额度 0 / 5 条`）均已核验通过；未触碰任何 Mac 端目标或 `build.sh`。

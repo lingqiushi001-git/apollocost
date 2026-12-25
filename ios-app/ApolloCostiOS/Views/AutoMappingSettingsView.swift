@@ -19,6 +19,7 @@ struct AutoMappingButton: View {
 
 struct AutoMappingSettingsView: View {
     @EnvironmentObject private var controller: AppLedgerController
+    @EnvironmentObject private var monetization: MonetizationCoordinator
     @Environment(\.ledgerTheme) private var theme
     @State private var editing: MappingRule?
     @State private var deleting: MappingRule?
@@ -27,13 +28,36 @@ struct AutoMappingSettingsView: View {
     private var rules: [MappingRule] { controller.store.recordPreferencesSnapshot.merchantMappingRules ?? [] }
 
     var body: some View {
+        let freeLimit = monetization.freeLimit(for: .autoMappingRules)
         LedgerForm {
             Section {
                 Text("规则仅用于语音、截图 OCR 与账单导入时的预填建议，入账前均需核对确认。")
                     .font(.subheadline).foregroundStyle(theme.muted)
-                Button("新增规则", systemImage: "plus") { editing = MappingRule(keyword: "") }
-                    .foregroundStyle(theme.accentText)
-                    .disabled(rules.count >= LedgerLocalPreferenceSnapshot.maximumMerchantMappingRules)
+                if !monetization.isPro, let freeLimit {
+                    HStack {
+                        Text("免费额度 \(rules.count) / \(freeLimit) 条")
+                            .font(.caption.weight(.medium).monospacedDigit())
+                            .foregroundStyle(theme.muted)
+                        Spacer()
+                        Button {
+                            monetization.presentPaywall(for: .autoMappingRules)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("升级无限")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(theme.accentText)
+                                ProBadgeView(style: .pro)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Button("新增规则", systemImage: "plus") {
+                    guard monetization.requireAccess(for: .autoMappingRules, currentCount: rules.count) else { return }
+                    editing = MappingRule(keyword: "")
+                }
+                .foregroundStyle(theme.accentText)
+                .disabled(rules.count >= LedgerLocalPreferenceSnapshot.maximumMerchantMappingRules)
             }
             Section("关键词规则 · \(rules.count)/\(LedgerLocalPreferenceSnapshot.maximumMerchantMappingRules)") {
                 ForEach(rules) { rule in

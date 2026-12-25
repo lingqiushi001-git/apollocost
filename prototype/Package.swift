@@ -90,6 +90,7 @@ let package = Package(
                 "LedgerMainNavigationOrder.swift",
                 "LedgerModels.swift",
                 "LedgerMoneyDisplay.swift",
+                "LedgerMonetization.swift",
                 "LedgerNumberFonts.swift",
                 "LedgerOrdinaryEntryRoute.swift",
                 "LedgerPersistence.swift",

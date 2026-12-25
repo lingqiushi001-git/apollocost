@@ -486,45 +486,45 @@ public struct LedgerMembershipOverview: Equatable, Sendable {
     public let guaranteesEnglish: [String]
 
     public static let v1Preview = LedgerMembershipOverview(
-        isPurchaseEnabled: false,
+        isPurchaseEnabled: true,
         blocksCoreAccounting: false,
         freeBenefits: [
-            BenefitItem(id: "free.unlimited", chineseTitle: "无限笔日常记账与多账本", englishTitle: "Unlimited daily bookkeeping & ledgers",
-                        chineseDetail: "收支、转账、组合付款、退款报销、预算、分期与周期记账永久不限笔数。",
-                        englishDetail: "Unlimited transactions, split payments, refunds, reimbursements, budgets, installments, and recurring plans.",
+            BenefitItem(id: "free.unlimited", chineseTitle: "无限笔日常记账、语音/OCR 与导入", englishTitle: "Unlimited bookkeeping, voice, OCR & import",
+                        chineseDetail: "收支、转账、组合付款、退款报销、语音速记、截图 OCR 与微信/支付宝导入永久免费。",
+                        englishDetail: "Unlimited entries, split payments, refunds, voice quick-record, OCR, and CSV imports stay free.",
                         systemImage: "infinity"),
-            BenefitItem(id: "free.export", chineseTitle: "完整数据出口与本地备份", englishTitle: "Full data export & local backup",
-                        chineseDetail: "始终支持标准 3 表 Excel 导出与 v3 含附件完整本地备份及隔离恢复。",
-                        englishDetail: "Standard 3-sheet Excel export and v3 complete local backups with attachments remain free.",
-                        systemImage: "externaldrive.badge.checkmark"),
-            BenefitItem(id: "free.stats", chineseTitle: "全维统计、搜索与记账小票", englishTitle: "Statistics, search & receipts",
-                        chineseDetail: "7 张统计卡、净额分类下钻、全历史搜索与多形态分享均可免费使用。",
-                        englishDetail: "All 7 statistics cards, net category drilldowns, full search, and multi-format sharing.",
-                        systemImage: "chart.pie")
+            BenefitItem(id: "free.dashboard", chineseTitle: "周期可视化、统计与资产定制", englishTitle: "Recurring dashboard, stats & asset fields",
+                        chineseDetail: "自动归类 5 条、周期计划 5 条（含可视化仪表盘），统计模块与资产卡片字段自由定制。",
+                        englishDetail: "5 auto-mapping rules, 5 recurring plans with dashboard, customizable stats and asset cards.",
+                        systemImage: "chart.pie"),
+            BenefitItem(id: "free.export", chineseTitle: "Excel 导出、完整备份与密码保护", englishTitle: "Excel export, full backup & app lock",
+                        chineseDetail: "标准 3 表 Excel 导出、v3 含附件本地备份恢复及本机面容/密码保护永久免费。",
+                        englishDetail: "Standard 3-sheet Excel export, v3 complete backups, and Face ID / passcode lock remain free.",
+                        systemImage: "externaldrive.badge.checkmark")
         ],
         proPlannedBenefits: [
-            BenefitItem(id: "pro.reconcile", chineseTitle: "多文件连续核对与映射方案库", englishTitle: "Multi-file reconciliation & mapping presets",
-                        chineseDetail: "面向高频批量导入场景，提供跨月连续对账工作区与可复用核对清单。",
-                        englishDetail: "Continuous batch reconciliation workspaces and reusable import mapping presets.",
-                        systemImage: "doc.on.doc"),
-            BenefitItem(id: "pro.compare", chineseTitle: "自定义跨期对比与专题报告", englishTitle: "Custom cross-period comparisons & reports",
-                        chineseDetail: "保存多套统计复盘布局，支持年度预算模拟与多维度差异分析。",
-                        englishDetail: "Saved review layouts, annual budget simulations, and variance reports.",
-                        systemImage: "chart.xyaxis.line"),
-            BenefitItem(id: "pro.batch", chineseTitle: "复杂批改预演与跨端一致权益", englishTitle: "Advanced batch preview & universal access",
-                        chineseDetail: "未来将通过 Apple 通用购买覆盖 Mac 与 iOS，远期 AI 助手独立计费。",
-                        englishDetail: "Planned via Apple Universal Purchase across Mac & iOS; future AI assistant billed separately.",
-                        systemImage: "sparkles.rectangle.stack")
+            BenefitItem(id: "pro.quota", chineseTitle: "无限自动归类与周期计划", englishTitle: "Unlimited auto-mapping & recurring plans",
+                        chineseDetail: "解除免费版各 5 条上限，适合多订阅、多固定收支与高频记账用户。",
+                        englishDetail: "Remove the 5-item limits for auto-mapping rules and recurring plans.",
+                        systemImage: "repeat"),
+            BenefitItem(id: "pro.styling", chineseTitle: "全部主题装扮与桌面图标", englishTitle: "All themes, fonts, bill & app icons",
+                        chineseDetail: "解锁钴蓝/暖茶/石墨黑主题色板、7 套数字字体、23 类账单图标与 3 套桌面图标。",
+                        englishDetail: "Unlock Cobalt/Warm Tea/Graphite palettes, 7 fonts, bill icon styles, and 3 app icons.",
+                        systemImage: "paintpalette"),
+            BenefitItem(id: "pro.sync", chineseTitle: "多端云同步（暂未开放）", englishTitle: "Cloud sync (coming soon)",
+                        chineseDetail: "iCloud / OneDrive 跨端同步规划中，不在首版扣款承诺内。",
+                        englishDetail: "iCloud & OneDrive sync are planned and excluded from current billing.",
+                        systemImage: "icloud")
         ],
         guaranteesChinese: [
-            "当前为本地免费完整版，暂未开放任何内购扣款或付费拦截。",
-            "即使未来启用会员体系，基础记账、历史查询、退报纠错、Excel 导出与 v3 备份恢复永久免费。",
-            "会员状态仅保存在受保护设备存储，绝不写入账本或因过期删档。"
+            "核心记账、语音/OCR、账单导入、Excel 导出与 v3 备份恢复永久免费。",
+            "会员状态与积分仅保存在受保护设备存储，绝不写入账本或因过期删档。",
+            "默认价格由客户端读取 StoreKit 返回值，未来支持服务端动态切换 SKU。"
         ],
         guaranteesEnglish: [
-            "This local build is completely free with no in-app purchases or paywalls active.",
-            "Core bookkeeping, history access, adjustments, Excel export, and v3 backup/restore stay permanently free.",
-            "Membership state never alters ledger balances or deletes historical data."
+            "Core bookkeeping, voice/OCR, imports, Excel export, and v3 backup/restore stay permanently free.",
+            "Membership and points live in device storage only and never alter ledger data.",
+            "Prices come from StoreKit at runtime and support server-driven SKU selection."
         ]
     )
 }

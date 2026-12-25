@@ -19,6 +19,7 @@ struct RecurringView: View {
 
     @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @EnvironmentObject private var controller: AppLedgerController
+    @EnvironmentObject private var monetization: MonetizationCoordinator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
     @State private var viewMode: ViewMode = .visual
@@ -73,7 +74,10 @@ struct RecurringView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItemGroup(placement: .primaryAction) {
                     settingsMenu
-                    Button { creating = true } label: { Label("新建周期计划", systemImage: "plus") }
+                    Button {
+                        guard monetization.requireAccess(for: .recurringPlans, currentCount: store.currentRecurringPlans.count) else { return }
+                        creating = true
+                    } label: { Label("新建周期计划", systemImage: "plus") }
                         .disabled(!controller.canWrite(bookID: store.activeBookID))
                 }
             }
@@ -124,6 +128,22 @@ struct RecurringView: View {
             }
             .padding(3)
             .background(theme.soft.opacity(0.65), in: Capsule())
+
+            if !monetization.isPro, let limit = monetization.freeLimit(for: .recurringPlans) {
+                HStack(spacing: 6) {
+                    Text("免费额度 \(store.currentRecurringPlans.count) / \(limit) 条 · 可视化仪表盘全免费")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(theme.muted)
+                    Spacer()
+                    Button {
+                        monetization.presentPaywall(for: .recurringPlans)
+                    } label: {
+                        ProBadgeView(style: .pro, customText: "Pro 无限")
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 4)
+            }
         }
     }
 
@@ -659,6 +679,7 @@ private extension LedgerRecurringPlan {
 struct RecurringDetailView: View {
     @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @EnvironmentObject private var controller: AppLedgerController
+    @EnvironmentObject private var monetization: MonetizationCoordinator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
     let planID: UUID

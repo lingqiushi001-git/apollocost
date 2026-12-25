@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var controller: AppLedgerController
+    @EnvironmentObject private var monetization: MonetizationCoordinator
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
     @State private var modalRoute: Route?
@@ -225,6 +226,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     profileCard
+                    membershipBannerCard
                     ForEach(sections) { section in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(ledgerLocalized(locale, section.chineseTitle, section.englishTitle))
@@ -274,6 +276,70 @@ struct SettingsView: View {
             Text("将替换此应用内的全部账本、账户、流水和导入历史，包括你手动录入的数据。此操作无法撤销。")
         }
         .ledgerSettingsError($error)
+    }
+
+    private var membershipBannerCard: some View {
+        HStack(spacing: 10) {
+            Button {
+                monetization.presentPaywall(for: nil)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: monetization.isPro ? "crown.fill" : "sparkles")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(monetization.isPro ? Color(ledgerRGB: 0xF6C775) : .white)
+                        .frame(width: 30, height: 30)
+                        .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(monetization.entitlementState.displayTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(monetization.isPro ? "已解锁全部装扮与无限规则" : "¥29.9/年 · 解锁装扮与无限规则")
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.84))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Text(monetization.isPro ? "详情" : "升级")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(theme.accentText)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 26)
+                        .background(Color.white, in: Capsule())
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.proBanner")
+
+            NavigationLink {
+                TaskCenterView()
+            } label: {
+                VStack(spacing: 2) {
+                    Image(systemName: "gift.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("\(monetization.taskState.points)分")
+                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                }
+                .foregroundStyle(.white)
+                .frame(width: 48, height: 42)
+                .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("任务中心")
+            .accessibilityIdentifier("settings.taskCenter")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            LinearGradient(
+                colors: [theme.accent, theme.accent.opacity(0.80)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .shadow(color: .black.opacity(theme.dark ? 0.20 : 0.08), radius: 6, y: 2)
     }
 
     private var profileCard: some View {
@@ -526,41 +592,72 @@ struct SettingsView: View {
 }
 
 private struct MembershipOverviewView: View {
+    @EnvironmentObject private var monetization: MonetizationCoordinator
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
+    @State private var showingRedeem = false
 
     private let overview = LedgerMembershipOverview.v1Preview
 
     var body: some View {
         LedgerForm {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        Text(ledgerLocalized(locale, "本地免费完整版", "Local Free Full Edition"))
+                        Text(monetization.entitlementState.displayTitle)
                             .font(.headline)
-                        Text(ledgerLocalized(locale, "未开放扣款", "No billing active"))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(theme.accentText)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(theme.soft, in: Capsule())
+                        ProBadgeView(style: monetization.isPro ? .pro : .free,
+                                     customText: monetization.isPro ? "已开通" : "Free")
                     }
                     Text(ledgerLocalized(locale,
-                        "当前版本全部已实现功能均可免费使用。此页面仅用于说明未来 P02 商业化分层与永久免费承诺。",
-                        "All implemented features are free in this build. This page documents the planned P02 tier boundary and permanent free guarantees."))
+                        "核心记账、语音/OCR、账单导入、周期可视化、统计/资产定制、Excel 导出与 v3 备份永久免费。",
+                        "Core bookkeeping, voice/OCR, imports, recurring dashboard, stats customization, Excel export, and backups remain free."))
                         .font(.footnote)
                         .foregroundStyle(theme.muted)
+                    HStack(spacing: 10) {
+                        Button(monetization.isPro ? "查看方案" : "升级 Pro") {
+                            monetization.presentPaywall(for: nil)
+                        }
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(theme.accentForeground)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 32)
+                        .background(theme.accent, in: Capsule())
+                        .buttonStyle(.plain)
+
+                        Button("兑换码激活") {
+                            showingRedeem = true
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.accentText)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 32)
+                        .background(theme.soft, in: Capsule())
+                        .buttonStyle(.plain)
+
+                        NavigationLink {
+                            TaskCenterView()
+                        } label: {
+                            Text("任务中心")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.accentText)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 32)
+                                .background(theme.soft, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 .padding(.vertical, 4)
             }
             Section(ledgerLocalized(locale, "Free 永久可用", "Free forever")) {
                 ForEach(overview.freeBenefits) { item in
-                    benefitRow(item)
+                    benefitRow(item, badge: .free)
                 }
             }
-            Section(ledgerLocalized(locale, "Pro 规划进阶能力（暂不售卖）", "Planned Pro capabilities (not for sale)")) {
+            Section(ledgerLocalized(locale, "Pro 会员权益", "Pro benefits")) {
                 ForEach(overview.proPlannedBenefits) { item in
-                    benefitRow(item)
+                    benefitRow(item, badge: item.id == "pro.sync" ? .comingSoon : .pro)
                 }
             }
             Section(ledgerLocalized(locale, "不可突破的数据承诺", "Data guarantees")) {
@@ -574,19 +671,25 @@ private struct MembershipOverviewView: View {
                 }
             }
         }
-        .navigationTitle(ledgerLocalized(locale, "Free / Pro 权益说明", "Free / Pro overview"))
+        .navigationTitle(ledgerLocalized(locale, "权益说明", "Membership"))
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingRedeem) {
+            RedeemCodeSheet().environmentObject(monetization)
+        }
     }
 
-    private func benefitRow(_ item: LedgerMembershipOverview.BenefitItem) -> some View {
+    private func benefitRow(_ item: LedgerMembershipOverview.BenefitItem, badge: ProBadgeView.Style) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: item.systemImage)
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(theme.accentText)
                 .frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 3) {
-                Text(ledgerLocalized(locale, item.chineseTitle, item.englishTitle))
-                    .font(.subheadline.weight(.semibold))
+                HStack(spacing: 6) {
+                    Text(ledgerLocalized(locale, item.chineseTitle, item.englishTitle))
+                        .font(.subheadline.weight(.semibold))
+                    ProBadgeView(style: badge)
+                }
                 Text(ledgerLocalized(locale, item.chineseDetail, item.englishDetail))
                     .font(.caption)
                     .foregroundStyle(theme.muted)

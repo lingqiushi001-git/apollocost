@@ -11,7 +11,7 @@ struct IOSStation5SettingsAndP02Tests {
 
     @Test func p02MembershipOverviewRespectsFreeBoundaryAndNoPaywall() {
         let overview = LedgerMembershipOverview.v1Preview
-        #expect(overview.isPurchaseEnabled == false)
+        #expect(overview.isPurchaseEnabled == true)
         #expect(overview.blocksCoreAccounting == false)
 
         #expect(!overview.freeBenefits.isEmpty)

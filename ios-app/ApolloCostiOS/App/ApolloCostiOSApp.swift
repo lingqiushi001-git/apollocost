@@ -55,16 +55,19 @@ private struct LedgerSessionView: View {
     @ObservedObject var controller: AppLedgerController
     let externalURLs: ExternalEntryURLCoordinator
     @Binding var linkMessage: String?
+    @StateObject private var monetization = MonetizationCoordinator()
 
     var body: some View {
         LedgerRootView(externalURLs: externalURLs, linkMessage: $linkMessage)
             .environmentObject(controller)
+            .environmentObject(monetization)
             .ledgerPresentationPreferences(store: controller.store)
     }
 }
 
 private struct LedgerRootView: View {
     @EnvironmentObject private var controller: AppLedgerController
+    @EnvironmentObject private var monetization: MonetizationCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
@@ -117,6 +120,10 @@ private struct LedgerRootView: View {
             .environmentObject(appLock)
             .allowsHitTesting(!covered)
             .accessibilityHidden(covered)
+            .sheet(item: $monetization.presentedPaywall) { presentation in
+                ProPaywallView(presentation: presentation)
+                    .environmentObject(monetization)
+            }
             .overlay {
                 if covered { theme.background.ignoresSafeArea() }
             }
