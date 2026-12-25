@@ -61,6 +61,7 @@ date: 2026-12-25
 - **Wave 2 锁定设计与分片执行计划**：[WAVE2_EXECUTION_PLAN.md](./WAVE2_EXECUTION_PLAN.md)（Slice 1–5：Schema v45 / R05 / R06 / R12 / R13 / R03-R11 聚合复核与回归门禁已全部独立实证验收固化）
 - **Wave 3A 同步前置演练实证验收记录**：[WAVE3A_VERIFICATION.md](./WAVE3A_VERIFICATION.md)（Slice 1–3：R13/R06/R05 合成账本多端离线合并与冲突隔离，Core `146/146`，本地提交 `e0c03de` / `01e8efb` / `385fb46`；不含真实 CloudKit/iCloud 与 P02）
 - **远期大版本规划与 Backlog 沉淀**：[APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md](./APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md)（共同记账/共享账本、投资记账与双向资金联动及待办收口）
+- **共同记账 / 共享账本 Zero-Decision 规格与实施计划**：[SHARED_LEDGER_DESIGN_SPEC.md](./SHARED_LEDGER_DESIGN_SPEC.md)（已拍板定案：先核后云 + CloudKit `CKShare`、极致隐私 A、阶段一「谁记谁改」、P02 免费 1 本/2 人 & Pro 无限/6 人、`shared-ledgers/` 独立存储保持 Schema v45 不变）
 - **功能清单与分期规划**：[APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md](./APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md)
 - **EGM 独立全面审计与源码漂移报告（2026-12-17）**：[EGM_AUDIT_REPORT_20261217.md](./EGM_AUDIT_REPORT_20261217.md)（P0/P1 整改路线、5 项待拍板决策与 YAGNI 裁决） · [2026-12-17_DRIFT_REPORT.md](./2026-12-17_DRIFT_REPORT.md)（设计与源码漂移台账）
 - **历史阶段总结与交接（`[历史归档]`，禁止直接作为后续派单入口）**：
