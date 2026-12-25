@@ -619,3 +619,38 @@ date: 2026-12-25
 **补充验证**　在临时目录对协调器使用模拟认证和指定时钟，36 项检查通过，覆盖设备能力分支、取消与重试、四档时间边界、并发请求和后台过期回调。未编译 Mac 视图，未执行 Mac 构建。
 
 **待实机验收**　分别验证面容 ID、触控 ID、仅密码及无密码设备。打开全屏草稿切到多任务预览，检查金额、键盘与 VoiceOver 均无法暴露底层内容。取消后确认不重复弹框，再完成解锁，核对外链和启动速记不会重复弹出。
+
+---
+
+## 十七、P8 高频记账效率包（`896fc1a`）与 P9 v2 统一卡片式「周期管理」（2026-12-25）
+
+### 17.1 P8 高频记账效率包（`896fc1a`）
+
+| 能力 | 关键实现与边界 | 核心文件 |
+| --- | --- | --- |
+| 自动归类规则 | `RecordValues` 新增 `merchantMappingRules`（最多 128 条）；`LedgerAutoMapper` 提供规则匹配与历史归类建议；入口位于「我的 → 记账偏好 → 自动归类」。 | `LedgerLocalPreferences.swift`、`LedgerAutoMapping.swift`、`AutoMappingSettingsView.swift` |
+| 语音速记 v2 | 支持 `CNY / USD / HKD / GBP` 币种识别、最长匹配账户识别与自动归类建议，仍经人工确认后写入。 | `VoiceQuickRecordSheet.swift` |
+| OCR 与导入建议 | 截图 OCR（补齐子分类选择）与账单导入在确认态展示归类建议，严守 R12 不自动落盘原则。 | `ScreenshotOCRView.swift`、`ImportCenterView.swift` |
+| 再来一笔 | `LedgerStore.makeDuplicateDraft` 仅支持普通支出、收入与转账复记；在账本首页左滑与账单详情内提供入口。 | `LedgerHomeView.swift`、`LedgerBillDetail`、`LedgerAutoMapping.swift` |
+| 账户详情卡片化 | 月度流水条目升级为独立 `16pt` 圆角、`8pt` 间距卡片，保留右侧快照余额与月度净变动小计。 | `AccountDetailView.swift` |
+
+### 17.2 P9 v2 统一卡片式「周期管理」
+
+- **入口与命名**：`我的 → 周期分期 → 周期管理`（四字中文），同步将首页到期横幅 [PlanDueBanners.swift](../../ios-app/ApolloCostiOS/Views/PlanDueBanners.swift) 标题由「周期记账」更新为「周期管理」。
+- **单一中心架构**：取消独立的 `订阅统计` 二级页面；打开即默认进入 **`可视化`** 视图，顶部共享 `可视化 | 列表` 切换与淡化 **`全部 / 支出 / 收入 / 转账`** 胶囊筛选条；右上角 `ellipsis.circle` 菜单收纳「在此设备自动执行」开关、继续补记与列表排序。
+- **全类型卡片与提醒**：移除 `纳入订阅视图` 开关；支出（含订阅）、收入、转账全部使用统一卡片式设计、5 色卡面配色（或跟随语义色）、`1/3/7` 天本地通知提醒及底部统一详情弹窗（`RecurringItemDetailSheet`），动态适配 `续费/到期`、`入账/预计到账`、`划转/计划划转` 文案。
+- **预测口径隔离**：顶部筛选为 `全部` 时，2×2 指标展示 `月均支出 / 月均收入 / 月均净现金流（不含内部转账）/ 启用中计划（支出 X · 收入 Y · 转账 Z）`；未来 12 个月预测柱状图默认展示支出预测，右上角提供淡化 **`支出 / 收入`** 胶囊轻切换，避免支出、收入与内部转账混算失真。
+- **视觉比例收紧与兼容性**：将「即将到期」Apple Wallet 叠卡主卡与详情弹窗 Banner 内的装饰性同心圆移入 `.background(alignment: .topTrailing)`，收紧卡片底部留白；完整保留 `recurringSubscriptionMeta` 编码键名与 **Schema v45** 兼容。
+
+### 17.3 P9 v2 本地门禁与 `Apollo Cost` 模拟器实屏基线
+
+| 纯 iOS/Core 门禁 | 2026-12-25 实测 |
+| --- | --- |
+| Core 单测 | `swift test --package-path prototype`：**192 Swift Testing tests / 27 suites PASS**（含 [IOSP9SubscriptionTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSP9SubscriptionTests.swift) 5/5，覆盖元数据校验、折合月均/年化/占比、12 个月预测边界、净现金流不含转账、方向切换隔离及收入/转账文案）。 |
+| 偏好迁移 | `verify-preference-migration.sh`：**32/32 PASS** |
+| 完整本地备份 | `verify-complete-local-backup.sh`：**57/57 PASS** |
+| iOS 本地存储冒烟 | `run-local-store-smoke.sh`：**7/7 PASS** |
+| 核心财务与周期专项回归 | 核心回归 1–4/4（`18/18 + 265/265 + 64/64 + 146/146 PASS`）；`verify-recurring-domain.sh`：**122/122 PASS**；`verify-recurring-store.sh`：**303/303 PASS** |
+| iOS Debug 构建与格式校验 | `plutil -lint Info.plist && git diff --check`：**OK**；`xcodebuild` Debug（`Apollo Cost` UDID `A37017A6-305D-48E4-A626-354FB8D8ABC6`）：**`BUILD SUCCEEDED`** |
+
+**`Apollo Cost` 模拟器实屏核验（8 屏）**：入口分层、可视化顶部（收紧叠卡 + 2×2 指标）、12 个月预测柱状图（默认支出与切换收入）、列表视图（独立分组卡片 + 类型角标 + 排序胶囊）、统一底部详情弹窗、全类型编辑器（`卡片与提醒`）与暗色模式对比度均已通过核验；未触碰任何 Mac 端目标或 `build.sh`。

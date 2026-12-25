@@ -1,6 +1,14 @@
 import ApolloCostCore
 import SwiftUI
 
+private let subscriptionAccentPalette: [(name: String, hex: String)] = [
+    ("清瓷青", "#1D9D8E"),
+    ("晴空蓝", "#2784DF"),
+    ("石墨黑", "#1F2424"),
+    ("深海蓝", "#1460F2"),
+    ("暖茶棕", "#8D6E63")
+]
+
 private struct RecurringFields {
     let id: UUID
     var bookID: UUID
@@ -23,8 +31,12 @@ private struct RecurringFields {
     var excludeStats: Bool
     var excludeBudget: Bool
     var schedule: RecurringSchedule
+    var isSubscription: Bool
+    var autoRenew: Bool
+    var remindDaysBefore: Int?
+    var accentHex: String?
 
-    init(bookID: UUID, plan: LedgerRecurringPlan?) {
+    init(bookID: UUID, plan: LedgerRecurringPlan?, meta: LedgerLocalPreferenceSnapshot.RecurringSubscriptionMeta?) {
         id = plan?.id ?? UUID()
         self.bookID = plan?.bookID ?? bookID
         name = plan?.name ?? ""
@@ -46,6 +58,10 @@ private struct RecurringFields {
         excludeStats = plan?.excludeFromIncomeExpense == true
         excludeBudget = plan?.excludeFromBudget == true
         schedule = RecurringSchedule(plan: plan)
+        isSubscription = true
+        autoRenew = meta?.autoRenew ?? true
+        remindDaysBefore = meta?.remindDaysBefore ?? 3
+        accentHex = meta?.accentHex ?? "#1D9D8E"
     }
 
     func draft(previous: LedgerRecurringPlan?) throws -> LedgerRecurringPlanDraft {
@@ -106,18 +122,22 @@ private struct RecurringFields {
 struct RecurringEditor: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.ledgerTheme) private var theme
     @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     let originBookID: UUID
     let plan: LedgerRecurringPlan?
     let didSave: (String) -> Void
     @State private var fields: RecurringFields
+    @State private var didSeedMeta = false
     @State private var error: String?
 
-    init(originBookID: UUID, plan: LedgerRecurringPlan? = nil, didSave: @escaping (String) -> Void) {
+    init(originBookID: UUID, plan: LedgerRecurringPlan? = nil,
+         initialMeta: LedgerLocalPreferenceSnapshot.RecurringSubscriptionMeta? = nil,
+         didSave: @escaping (String) -> Void) {
         self.originBookID = originBookID
         self.plan = plan
         self.didSave = didSave
-        _fields = State(initialValue: RecurringFields(bookID: originBookID, plan: plan))
+        _fields = State(initialValue: RecurringFields(bookID: originBookID, plan: plan, meta: initialMeta))
     }
 
     private var store: LedgerStore { controller.store }
@@ -126,9 +146,12 @@ struct RecurringEditor: View {
         store.recurringSelectableAccounts(in: fields.bookID, currencyCode: fields.kind == .transfer ? "CNY" : fields.currency)
     }
     private var categories: [LedgerCategory] {
-        store.categories(in: fields.bookID).filter {
-            !$0.isArchived && $0.parentID == nil && $0.isOrdinaryEntryCategory && $0.kind == fields.kind.ledgerEntryKind
-        }.sorted { $0.sortOrder < $1.sortOrder }
+        let all = store.categories(in: fields.bookID).filter {
+            !$0.isArchived && $0.isOrdinaryEntryCategory && $0.kind == fields.kind.ledgerEntryKind
+        }
+        let ids = Set(all.map(\.id))
+        return all.filter { $0.parentID.map(ids.contains) ?? true }
+            .sorted { $0.sortOrder < $1.sortOrder }
     }
     private var visibleTags: [LedgerTag] {
         store.tags(in: fields.bookID).filter { $0.isArchived != true || fields.tags.contains($0.id) }
@@ -164,13 +187,59 @@ struct RecurringEditor: View {
                         accountPicker("转入账户", selected: $fields.destination, external: true)
                     } else {
                         accountPicker("记账账户", selected: $fields.account)
-                        Picker("一级分类", selection: $fields.category) {
+                        Picker("分类", selection: $fields.category) {
                             Text("请选择").tag(nil as UUID?)
-                            ForEach(categories) { Text($0.name).tag(Optional($0.id)) }
+                            ForEach(categories) { category in
+                                Text(store.formattedCategoryName(
+                                    for: category,
+                                    fallbackName: category.name,
+                                    in: fields.bookID,
+                                    style: .parentAndChild
+                                ))
+                                .tag(Optional(category.id))
+                            }
                         }
                     }
                 }
                 if fields.kind == .transfer { transferExtras }
+                Section("卡片与提醒") {
+                    StatisticsChoicePicker(title: renewModeTitle, selection: $fields.autoRenew, choices: [true, false]) {
+                        renewModeOptionLabel($0)
+                    }
+                    Picker("提前提醒", selection: $fields.remindDaysBefore) {
+                        Text("不提醒").tag(nil as Int?)
+                        ForEach(LedgerLocalPreferenceSnapshot.subscriptionRemindDayOptions, id: \.self) { days in
+                            Text("提前 \(days) 天").tag(Optional(days))
+                        }
+                    }
+                    HStack(spacing: 12) {
+                        Text("卡面配色")
+                        Spacer()
+                        ForEach(subscriptionAccentPalette, id: \.hex) { swatch in
+                            let selected = fields.accentHex == swatch.hex
+                            let rgb = UInt32(swatch.hex.dropFirst(), radix: 16) ?? 0x1D9D8E
+                            Button {
+                                fields.accentHex = swatch.hex
+                            } label: {
+                                Circle()
+                                    .fill(Color(ledgerRGB: rgb))
+                                    .frame(width: 24, height: 24)
+                                    .overlay {
+                                        if selected {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundStyle(.white)
+                                        }
+                                    }
+                                    .overlay {
+                                        Circle().strokeBorder(selected ? theme.text : .clear, lineWidth: 1.5)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(swatch.name)
+                        }
+                    }
+                }
                 Section("安排与属性") {
                     NavigationLink {
                         RecurringScheduleView(schedule: $fields.schedule)
@@ -204,6 +273,16 @@ struct RecurringEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("保存") { save() } }
+            }
+            .onAppear {
+                if !didSeedMeta, let plan,
+                   let existing = store.recordPreferencesSnapshot.recurringSubscriptionMeta?[plan.id.uuidString] {
+                    didSeedMeta = true
+                    fields.isSubscription = true
+                    fields.autoRenew = existing.autoRenew
+                    fields.remindDaysBefore = existing.remindDaysBefore
+                    fields.accentHex = existing.accentHex ?? "#1D9D8E"
+                }
             }
             .onChange(of: fields.bookID) {
                 fields.account = nil
@@ -261,6 +340,22 @@ struct RecurringEditor: View {
         if !accounts.contains(where: { $0.id == fields.account }) { fields.account = nil }
     }
 
+    private var renewModeTitle: String {
+        switch fields.kind {
+        case .expense: "续费方式"
+        case .income: "入账方式"
+        case .transfer: "划转方式"
+        }
+    }
+
+    private func renewModeOptionLabel(_ auto: Bool) -> String {
+        switch fields.kind {
+        case .expense: auto ? "自动续费" : "手动到期"
+        case .income: auto ? "固定入账" : "手动确认"
+        case .transfer: auto ? "自动划转" : "手动确认"
+        }
+    }
+
     private func save() {
         do {
             let draft = try fields.draft(previous: plan)
@@ -274,6 +369,33 @@ struct RecurringEditor: View {
                 error = store.createRecurringPlan(draft, originatingBookID: originBookID)
             }
             guard error == nil else { return }
+
+            let meta = LedgerLocalPreferenceSnapshot.RecurringSubscriptionMeta(
+                isSubscription: true,
+                autoRenew: fields.autoRenew,
+                remindDaysBefore: fields.remindDaysBefore,
+                accentHex: fields.accentHex
+            )
+            _ = store.updateRecordPreferences { values in
+                var map = values.recurringSubscriptionMeta ?? [:]
+                map[draft.id.uuidString] = meta
+                values.recurringSubscriptionMeta = map
+            }
+            if fields.remindDaysBefore != nil {
+                Task {
+                    _ = await SubscriptionReminderScheduler.requestAuthorizationIfNeeded()
+                    SubscriptionReminderScheduler.syncReminders(
+                        plans: store.currentRecurringPlans,
+                        metaMap: store.recordPreferencesSnapshot.recurringSubscriptionMeta
+                    )
+                }
+            } else {
+                SubscriptionReminderScheduler.syncReminders(
+                    plans: store.currentRecurringPlans,
+                    metaMap: store.recordPreferencesSnapshot.recurringSubscriptionMeta
+                )
+            }
+
             didSave(books.first { $0.id == draft.bookID }?.name ?? "所选账本")
             dismiss()
         } catch {

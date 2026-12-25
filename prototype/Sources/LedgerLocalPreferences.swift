@@ -83,6 +83,8 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
     public static let appLockDelayOptions: [Int] = [0, 60, 300, 900]
     public static let maximumProfileDisplayNameLength = 32
     public static let maximumProfileAvatarBytes = 512 * 1024
+    public static let subscriptionRemindDayOptions: [Int] = [1, 3, 7]
+    public static let maximumSubscriptionMetaEntries = 256
     public static let profileAvatarSymbols: [String] = [
         "person.crop.circle.fill", "sparkles", "leaf.fill", "cup.and.saucer.fill",
         "building.columns.fill", "wallet.bifold.fill", "star.circle.fill", "seal.fill"
@@ -135,6 +137,21 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
             case .launchOnly: return "仅启动时打开"
             case .foreground: return "进入前台时打开"
             }
+        }
+    }
+
+    public struct RecurringSubscriptionMeta: Codable, Equatable, Sendable {
+        public var isSubscription: Bool
+        public var autoRenew: Bool
+        public var remindDaysBefore: Int?
+        public var accentHex: String?
+
+        public init(isSubscription: Bool = true, autoRenew: Bool = true,
+                    remindDaysBefore: Int? = 3, accentHex: String? = nil) {
+            self.isSubscription = isSubscription
+            self.autoRenew = autoRenew
+            self.remindDaysBefore = remindDaysBefore
+            self.accentHex = accentHex
         }
     }
 
@@ -284,6 +301,7 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         public var profileAvatarImageData: Data? = nil
         public var appLockEnabled: Bool? = nil
         public var appLockDelaySeconds: Int? = nil
+        public var recurringSubscriptionMeta: [String: RecurringSubscriptionMeta]? = nil
 
         public init(
             automaticRemarks: Bool = true,
@@ -645,6 +663,22 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         }
         if let delay = values.appLockDelaySeconds, !appLockDelayOptions.contains(delay) {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "appLockDelaySeconds")
+        }
+        if let metaMap = values.recurringSubscriptionMeta {
+            guard metaMap.count <= maximumSubscriptionMetaEntries else {
+                throw SnapshotError(code: .tooManyMapEntries, detail: "recurringSubscriptionMeta")
+            }
+            for (planKey, meta) in metaMap {
+                guard isCanonicalUUID(planKey) else {
+                    throw SnapshotError(code: .invalidUUID, detail: "recurringSubscriptionMeta.\(planKey)")
+                }
+                if let remind = meta.remindDaysBefore, !subscriptionRemindDayOptions.contains(remind) {
+                    throw SnapshotError(code: .invalidRecordPreferences, detail: "recurringSubscriptionMeta.remindDaysBefore")
+                }
+                if let hex = meta.accentHex, !LedgerSystemIconSpec.validHex(hex) {
+                    throw SnapshotError(code: .invalidHexColor, detail: "recurringSubscriptionMeta.accentHex")
+                }
+            }
         }
         if let name = values.profileDisplayName {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)

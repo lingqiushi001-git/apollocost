@@ -40,7 +40,9 @@ date: 2026-12-25
 | **Phase 3B** | 存钱计划、记账模板、记账小票、7 张统计卡、12 汇总检索与共享批量编辑 | **已完成** | [PHASE3B_VERIFICATION.md](../../ios-app/PHASE3B_VERIFICATION.md) |
 | **Phase 4** | 全量设置项对齐（4 主题/8 数字字体/23 衍生图标/个性化导航）、3-Sheet Excel、v3 备份恢复与 `apollocost://` 短链 | **已完成** | [PHASE4_VERIFICATION.md](../../ios-app/PHASE4_VERIFICATION.md) |
 | **Phase 5** | CloudKit 私有同步（`CKSyncEngine`）、加密备份与 iCloud 设备锁 | **未开始（需付费 Apple 开发者账号；Wave 3A 纯 Core 合成账本同步前置演练已完成）** | [WAVE3A_VERIFICATION.md](./WAVE3A_VERIFICATION.md) |
-| **iOS P7-B** | 本机面容 ID、触控 ID 或设备密码保护，切换应用时遮挡金额 | **本地门禁 7/7，待实机验收**。独立于 Phase 5 云服务 | [交互定案第十六节](./IOS_1.0_IA_AND_UX_REDESIGN.md) |
+| **iOS P7-B** | 本机面容 ID、触控 ID 或设备密码保护，切换应用时遮挡金额 | **本地门禁 7/7，待真机复核**。独立于 Phase 5 云服务 | [交互定案第十六节](./IOS_1.0_IA_AND_UX_REDESIGN.md) |
+| **iOS P8** | 高频记账效率包（自动归类规则、语音速记 v2、OCR/导入建议、再来一笔、账户详情卡片化，`896fc1a`） | **已完成（已推送）** | [交互定案第十七节](./IOS_1.0_IA_AND_UX_REDESIGN.md) |
+| **iOS P9 v2** | 统一卡片式「周期管理」（默认可视化/列表切换、全类型叠卡与提醒、12 个月预测 `支出/收入` 轻切换） | **已完成（本地门禁全绿 + `Apollo Cost` 8 屏验收）** | [交互定案第十七节](./IOS_1.0_IA_AND_UX_REDESIGN.md) |
 | **Phase 6** | AI 对话助手 / 智能分析（iOS 1.0 底栏与设置已按定案暂时隐藏 `✦` 入口，保留 Core 字段兼容） | **明确延后** | — |
 
 > 注：Phase 3 验收按交付切片拆分为 `PHASE3A_VERIFICATION.md` 与 `PHASE3B_VERIFICATION.md`，无独立的 `PHASE3_VERIFICATION.md`。
@@ -52,7 +54,7 @@ date: 2026-12-25
 - **产品蓝图**：[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)
 - **iOS 1.0 项目级设计规范与源码契约**：[DESIGN.md](./DESIGN.md)（赛道 B · 清瓷液态玻璃审美铁律、4 配色 × 浅/深 Token 契约、组件边界、`a9fde13` 核心页面布局、P7-B 隐私遮罩与 4 维核查表）
 - **iOS 1.0 信息架构与交互重塑定案**：[IOS_1.0_IA_AND_UX_REDESIGN.md](./IOS_1.0_IA_AND_UX_REDESIGN.md)（第 1–5 站 + Station 5.1 `1b5e17c` + 体验精修 P1 `2df5f67` + P2 `6913d81` + P3 `910b704` + P4 & P4.1 `efa8722` + P5 `50986de` + P6 & P7-A `d53c3e6` + **P7-C〔第十五节，清瓷玉绿三态 AppIcon + 启动底色〕**均已落地并通过本地门禁与 `iPhone 18 Pro` 实屏验收）
-- **第十六节更新**汇总 `a9fde13` 三批交互和验收微调（独立账单卡、快捷记账、统计与资产、个人名片及四组目录），以及 P7-B [本机应用锁](../../ios-app/ApolloCostiOS/Views/AppLockSupport.swift) 的生命周期、认证与验证边界。
+- **第十六至十七节更新**汇总 `a9fde13` 三批交互微调、P7-B [本机应用锁](../../ios-app/ApolloCostiOS/Views/AppLockSupport.swift)、P8 高频记账效率包（`896fc1a`）以及 P9 v2 统一卡片式「周期管理」（[RecurringView.swift](../../ios-app/ApolloCostiOS/Views/RecurringView.swift)、[RecurringStatsView.swift](../../ios-app/ApolloCostiOS/Views/RecurringStatsView.swift)）的架构与实屏验收基线。
 - **核心业务规则、数据模型与商业化详设** [APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md](./APOLLOCOST_1.0_CORE_RULES_AND_MONETIZATION_SPEC.md) 汇总组合付款迁移、短款报销分摊、导入去重、周期补记与会员分层方案，并列出 17 项规则的实施波次与验收条件。
 - **Wave 2 锁定设计与分片执行计划**：[WAVE2_EXECUTION_PLAN.md](./WAVE2_EXECUTION_PLAN.md)（Slice 1–5：Schema v45 / R05 / R06 / R12 / R13 / R03-R11 聚合复核与回归门禁已全部独立实证验收固化）
 - **Wave 3A 同步前置演练实证验收记录**：[WAVE3A_VERIFICATION.md](./WAVE3A_VERIFICATION.md)（Slice 1–3：R13/R06/R05 合成账本多端离线合并与冲突隔离，Core `146/146`，本地提交 `e0c03de` / `01e8efb` / `385fb46`；不含真实 CloudKit/iCloud 与 P02）
@@ -71,7 +73,7 @@ date: 2026-12-25
 ## 四、常规双端验证入口
 
 - **Core 单元测试**：`swift test --package-path prototype` / `xcodebuild test -scheme ApolloCostCore`（含 Wave 3A 合成账本演练 [Wave3R13SyncMergeTests.swift](../../prototype/Tests/ApolloCostCoreTests/Wave3R13SyncMergeTests.swift)、[Wave3R06SyncMergeTests.swift](../../prototype/Tests/ApolloCostCoreTests/Wave3R06SyncMergeTests.swift)、[Wave3R05SyncMergeTests.swift](../../prototype/Tests/ApolloCostCoreTests/Wave3R05SyncMergeTests.swift)、iOS 第 1–5 站演练 [IOSStation1IARedesignTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation1IARedesignTests.swift)、[IOSStation2QuickRecordTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation2QuickRecordTests.swift)、[IOSStation3AssetsTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation3AssetsTests.swift)、[IOSStation4StatsAndClosedLoopsTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation4StatsAndClosedLoopsTests.swift) 与 [IOSStation5SettingsAndP02Tests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStation5SettingsAndP02Tests.swift)）
-- **iOS 补充单测**见 [IOSStatisticsAndAssetTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStatisticsAndAssetTests.swift)（模块偏好与原币资产）、[IOSProfilePreferencesTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSProfilePreferencesTests.swift)（昵称与头像）、[IOSAppLockPreferencesTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSAppLockPreferencesTests.swift)（旧快照、开关往返及延时白名单）。
+- **iOS 补充单测**见 [IOSStatisticsAndAssetTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSStatisticsAndAssetTests.swift)（模块偏好与原币资产）、[IOSProfilePreferencesTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSProfilePreferencesTests.swift)（昵称与头像）、[IOSAppLockPreferencesTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSAppLockPreferencesTests.swift)（旧快照、开关往返及延时白名单）、[IOSP8EfficiencyTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSP8EfficiencyTests.swift)（自动归类与复记草稿）及 [IOSP9SubscriptionTests.swift](../../prototype/Tests/ApolloCostCoreTests/IOSP9SubscriptionTests.swift)（周期管理统一投影、净现金流不含转账与预测方向隔离）。
 - **纯 iOS/Core 财务回归**按 [run-core-regression.sh](../../prototype/scripts/run-core-regression.sh) 的清单直接运行前四套。第五套在 `/tmp` 使用 Core 和 iOS 的 `TransactionRow.overview` 隔离适配，避免执行原脚本的 Mac 视图分支。
 - **本地存储与控制器冒烟**：[run-local-store-smoke.sh](../../ios-app/Verification/run-local-store-smoke.sh)
 - **核心专项回归脚本**：`prototype/scripts/` 下 `verify-*.sh`（含 `verify-grouped-claim-edit.sh`、`verify-batch-boundaries.sh` 等）

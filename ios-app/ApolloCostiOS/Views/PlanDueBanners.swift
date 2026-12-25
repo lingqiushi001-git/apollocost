@@ -33,7 +33,7 @@ struct PlanDueBanners: View {
                 }
                 if let message = store.recurringExecutionMessage {
                     HStack {
-                        banner("周期记账", message, icon: "calendar.badge.clock", route: .recurring)
+                        banner("周期管理", message, icon: "calendar.badge.clock", route: .recurring)
                         if store.recurringLimitReached {
                             Button("继续补记") {
                                 controller.scanRecurring(continuing: true) { UIApplication.shared.applicationState == .active }
@@ -41,7 +41,7 @@ struct PlanDueBanners: View {
                         }
                     }
                 } else if manual {
-                    banner("周期记账", "本账本有到期账单，可手动入账", icon: "calendar", route: .recurring)
+                    banner("周期管理", "本账本有到期账单，可手动入账", icon: "calendar", route: .recurring)
                 }
             }
         }

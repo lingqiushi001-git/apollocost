@@ -6,6 +6,23 @@ struct RecurringSchedule {
         case daily = "日", weekly = "周", monthly = "月"
     }
 
+    enum QuickPreset: String, CaseIterable, Identifiable {
+        case monthly = "每月"
+        case quarterly = "每季"
+        case semiannual = "半年"
+        case yearly = "每年"
+
+        var id: Self { self }
+        var monthsInterval: Int {
+            switch self {
+            case .monthly: 1
+            case .quarterly: 3
+            case .semiannual: 6
+            case .yearly: 12
+            }
+        }
+    }
+
     let zoneID: String
     var frequency: Frequency = .daily
     var interval = 1
@@ -47,6 +64,18 @@ struct RecurringSchedule {
         }
     }
 
+    mutating func applyPreset(_ preset: QuickPreset) {
+        frequency = .monthly
+        interval = preset.monthsInterval
+        let day = Calendar.current.component(.day, from: start)
+        monthDays = [min(31, max(1, day))]
+        lastDay = false
+    }
+
+    func matchesPreset(_ preset: QuickPreset) -> Bool {
+        frequency == .monthly && interval == preset.monthsInterval && monthDays.count == 1 && !lastDay
+    }
+
     static let weekdayLabels = [1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "日"]
 
     static func describe(_ rule: LedgerRecurringRule) -> String {
@@ -74,6 +103,24 @@ struct RecurringScheduleView: View {
 
     var body: some View {
         LedgerForm {
+            Section("快捷订阅周期") {
+                HStack(spacing: 8) {
+                    ForEach(RecurringSchedule.QuickPreset.allCases) { preset in
+                        let selected = schedule.matchesPreset(preset)
+                        Button {
+                            schedule.applyPreset(preset)
+                        } label: {
+                            Text(preset.rawValue)
+                                .font(.subheadline.weight(selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? theme.accentForeground : theme.accentText)
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                                .background(selected ? theme.accent : theme.soft, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
             Section("重复规则") {
                 StatisticsChoicePicker(title: "频率", selection: $schedule.frequency,
                                        choices: RecurringSchedule.Frequency.allCases) { "按" + $0.rawValue }

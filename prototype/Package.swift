@@ -71,6 +71,7 @@ let package = Package(
                 "LedgerAssetsUIPolicy.swift",
                 "LedgerAttachments.swift",
                 "LedgerAutoMapping.swift",
+                "LedgerSubscriptionProjection.swift",
                 "LedgerBackupAssets.swift",
                 "LedgerBackupGroupOrder.swift",
                 "LedgerBackupSupplement.swift",
