@@ -36,85 +36,66 @@ struct SettingsView: View {
     }
 
     private enum Hub: String, Identifiable {
-        case basics
-        case budgetSavings
-        case recurringInstallments
+        case ledgerSettings
+        case financialPlanning
         case reimbursementRefund
         case importExport
-        case backupSync
-        case appearanceDisplay
-        case recordPreferences
-        case helpFeedback
+        case securityBackup
+        case recordingSettings
+        case personalizationSettings
+        case helpAbout
 
         var id: Self { self }
 
         var chineseTitle: String {
             switch self {
-            case .basics: "基础资料"
-            case .budgetSavings: "预算存钱"
-            case .recurringInstallments: "周期分期"
+            case .ledgerSettings: "账本设置"
+            case .financialPlanning: "财务规划"
             case .reimbursementRefund: "报销退款"
             case .importExport: "导入导出"
-            case .backupSync: "备份同步"
-            case .appearanceDisplay: "外观显示"
-            case .recordPreferences: "记账偏好"
-            case .helpFeedback: "帮助反馈"
+            case .securityBackup: "安全备份"
+            case .recordingSettings: "记账设置"
+            case .personalizationSettings: "个性设置"
+            case .helpAbout: "帮助关于"
             }
         }
 
         var englishTitle: String {
             switch self {
-            case .basics: "Core data"
-            case .budgetSavings: "Budget & savings"
-            case .recurringInstallments: "Recurring & plans"
+            case .ledgerSettings: "Ledger setup"
+            case .financialPlanning: "Planning"
             case .reimbursementRefund: "Claims & refunds"
             case .importExport: "Import & export"
-            case .backupSync: "Backup & sync"
-            case .appearanceDisplay: "Appearance"
-            case .recordPreferences: "Preferences"
-            case .helpFeedback: "Help & feedback"
-            }
-        }
-
-        var subtitle: (chinese: String, english: String) {
-            switch self {
-            case .basics: ("账本、分类、标签与模板", "Ledgers, categories, tags & templates")
-            case .budgetSavings: ("预算管理与存钱计划", "Budgets & savings goals")
-            case .recurringInstallments: ("周期管理与消费分期", "Recurring plans & installments")
-            case .reimbursementRefund: ("报销流程与退款设置", "Claims & refund settings")
-            case .importExport: ("账单、截图、表格与小票", "Bills, OCR, Excel & receipts")
-            case .backupSync: ("本地备份、密码与云同步", "Backup, lock & cloud sync")
-            case .appearanceDisplay: ("主题、图标、个性与语言", "Theme, icons & language")
-            case .recordPreferences: ("汇率、资产、统计与效率", "Rates, assets, stats & efficiency")
-            case .helpFeedback: ("指南、问答、反馈与权益", "Guide, FAQ, feedback & tiers")
+            case .securityBackup: "Backup & security"
+            case .recordingSettings: "Recording"
+            case .personalizationSettings: "Personalization"
+            case .helpAbout: "Help & about"
             }
         }
 
         var icon: String {
             switch self {
-            case .basics: "books.vertical"
-            case .budgetSavings: "chart.pie"
-            case .recurringInstallments: "repeat"
+            case .ledgerSettings: "books.vertical"
+            case .financialPlanning: "chart.pie"
             case .reimbursementRefund: "arrow.uturn.backward"
             case .importExport: "arrow.up.arrow.down.square"
-            case .backupSync: "externaldrive.badge.checkmark"
-            case .appearanceDisplay: "paintbrush"
-            case .recordPreferences: "slider.horizontal.3"
-            case .helpFeedback: "questionmark.circle"
+            case .securityBackup: "externaldrive.badge.checkmark"
+            case .recordingSettings: "square.and.pencil"
+            case .personalizationSettings: "paintbrush"
+            case .helpAbout: "questionmark.circle"
             }
         }
 
         var routes: [Route] {
             switch self {
-            case .basics: [.books, .categories, .tags, .templates]
-            case .budgetSavings: [.budget, .savings]
-            case .recurringInstallments: [.recurring, .installments]
+            case .ledgerSettings: [.books, .categories, .tags, .templates, .currency]
+            case .financialPlanning: [.budget, .savings, .recurring, .installments]
             case .reimbursementRefund: [.reimbursements, .refunds]
             case .importExport: [.billImport, .screenshot, .excelExport, .receipt]
-            case .backupSync: [.backup, .password, .cloud]
-            case .appearanceDisplay: [.appearance, .personalization, .language]
-            case .recordPreferences: [.currency, .assets, .statistics, .billImages, .efficiency, .autoMapping, .locationAndMap]
-            case .helpFeedback: [.guide, .faq, .feedback, .membership]
+            case .securityBackup: [.backup, .password, .cloud]
+            case .recordingSettings: [.recordingBehavior, .autoMapping, .efficiency, .billImages, .locationAndMap]
+            case .personalizationSettings: [.appearance, .homeDisplay, .assets, .statistics, .language]
+            case .helpAbout: [.guide, .faq, .feedback, .membership, .share]
             }
         }
     }
@@ -123,7 +104,7 @@ struct SettingsView: View {
         case password, cloud, billImport, excelExport, screenshot
         case recurring, installments, categories, tags, budget, reimbursements, currency
         case assets, statistics, templates, refunds, books, savings, locationAndMap, billImages
-        case backup, efficiency, autoMapping, personalization, appearance
+        case backup, efficiency, autoMapping, recordingBehavior, homeDisplay, appearance
         case faq, guide, feedback, share, language
         case search, receipt, membership
 
@@ -146,16 +127,17 @@ struct SettingsView: View {
             case .assets: ("资产设置", "Assets", "wallet.bifold")
             case .statistics: ("统计设置", "Statistics", "chart.bar")
             case .templates: ("记账模板", "Templates", "doc.on.clipboard")
-            case .refunds: ("报销设置", "Claim settings", "arrowshape.turn.up.backward")
+            case .refunds: ("报销规则", "Claim rules", "arrowshape.turn.up.backward")
             case .books: ("账本管理", "Ledgers", "books.vertical")
             case .savings: ("存钱计划", "Savings", "target")
             case .locationAndMap: ("记账地图", "Location map", "map")
             case .billImages: ("账单图片", "Bill images", "photo")
             case .backup: ("备份恢复", "Backup & restore", "archivebox")
             case .autoMapping: ("自动归类", "Auto-categorization", "wand.and.stars")
-            case .efficiency: ("效率设置", "Efficiency", "timer")
-            case .personalization: ("个性设置", "Personalization", "slider.horizontal.3")
-            case .appearance: ("外观图标", "Appearance", "sun.max")
+            case .efficiency: ("速记提醒", "Quick entry & reminders", "bell.badge")
+            case .recordingBehavior: ("记账体验", "Recording experience", "keyboard")
+            case .homeDisplay: ("首页显示", "Home & display", "rectangle.3.group")
+            case .appearance: ("外观主题", "Appearance", "sun.max")
             case .faq: ("常见问题", "FAQ", "questionmark.circle")
             case .guide: ("使用指南", "User guide", "book")
             case .feedback: ("意见反馈", "Feedback", "square.and.pencil")
@@ -178,7 +160,7 @@ struct SettingsView: View {
             case .recurring: ("支出订阅、固定收入与周期划转", "Subscriptions, income & transfers")
             case .installments: ("分期计划与各期入账核对", "Manage installment plans")
             case .reimbursements: ("待报销与批量入账核销", "Track pending and claimed items")
-            case .refunds: ("退款与报销偏好规则设置", "Refund and reimbursement preferences")
+            case .refunds: ("退款报销开关与批量报销分摊规则", "Refund/claim toggles & batch allocation")
             case .billImport: ("导入微信支付宝等账单文件", "Import CSV/XLSX statements")
             case .screenshot: ("票据照片本机离线 OCR 识别", "Offline receipt OCR import")
             case .excelExport: ("导出标准表格用于核对归档", "Export structured Excel reports")
@@ -186,16 +168,17 @@ struct SettingsView: View {
             case .backup: ("完整本地备份与只读恢复校验", "Full backup and safe restore")
             case .password: ("面容 ID 与设备密码保护", "Face ID & passcode lock")
             case .cloud: ("ApolloCost 私有 iCloud 同步", "Planned private iCloud sync")
-            case .appearance: ("清瓷色板、浅深色与系统图标", "Palette, theme and system icons")
-            case .personalization: ("首页摘要、分类层级与键盘偏好", "Summary, categories and keypad")
+            case .appearance: ("浅深色、清瓷色板、字体与账单图标", "Theme, palette, fonts & bill icons")
+            case .recordingBehavior: ("键盘、时间分类选择、复制与搜索习惯", "Keypad, pickers, duplication & search")
+            case .homeDisplay: ("金额格式、分类层级、首页摘要与底部导航", "Money format, categories, summary & dock")
             case .language: ("切换中文或英文界面显示", "Switch app language")
             case .currency: ("启停多币种与维护自定义汇率", "Currencies and custom rates")
-            case .assets: ("账户显示字段与推荐账户规则", "Card fields and default accounts")
+            case .assets: ("账户卡片字段与推荐账户规则", "Card fields and default accounts")
             case .statistics: ("统计模块顺序、显隐与统计口径", "Chart order, visibility and rules")
             case .billImages: ("附件图片开关与压缩画质", "Attachment toggle and quality")
             case .autoMapping: ("关键词匹配分类与账户", "Match categories and accounts by keyword")
-            case .efficiency: ("提醒时间与快捷记账效率选项", "Reminders and entry shortcuts")
-            case .locationAndMap: ("默认关闭定位，仅主动记录", "Off by default, backlog item")
+            case .efficiency: ("秒开记账模式与每日记账提醒", "Instant recording & daily reminders")
+            case .locationAndMap: ("默认关闭定位，仅主动记录", "Off by default, planned feature")
             case .guide: ("快速上手核心记账与核对流程", "Quick start walkthrough")
             case .faq: ("常见财务规则与使用疑问解答", "Common rules and answers")
             case .feedback: ("整理本地问题反馈草稿", "Draft feedback locally")
@@ -207,17 +190,16 @@ struct SettingsView: View {
 
         var badge: (chinese: String, english: String)? {
             switch self {
-            case .cloud: ("Phase 5", "Phase 5")
-            case .locationAndMap: ("Backlog", "Backlog")
+            case .cloud, .locationAndMap: ("暂未开放", "Coming soon")
             default: nil
             }
         }
 
         var usesNavigationPush: Bool {
             switch self {
-            case .tags, .assets, .refunds, .billImages, .efficiency, .autoMapping, .personalization,
-                 .appearance, .language, .faq, .guide, .feedback, .share,
-                 .password, .cloud, .locationAndMap, .membership:
+            case .tags, .assets, .refunds, .billImages, .efficiency, .autoMapping,
+                 .recordingBehavior, .homeDisplay, .appearance, .language, .faq,
+                 .guide, .feedback, .share, .password, .cloud, .locationAndMap, .membership:
                 true
             case .billImport, .screenshot, .excelExport, .receipt, .backup,
                  .books, .categories, .budget, .reimbursements, .recurring,
@@ -228,14 +210,14 @@ struct SettingsView: View {
     }
 
     private let sections: [SectionGroup] = [
-        SectionGroup(id: "ledger", chineseTitle: "账本管理", englishTitle: "Ledgers",
-                     items: [.hub(.basics), .hub(.budgetSavings), .hub(.recurringInstallments), .hub(.reimbursementRefund)]),
+        SectionGroup(id: "ledger", chineseTitle: "账本工具", englishTitle: "Ledger tools",
+                     items: [.hub(.ledgerSettings), .hub(.financialPlanning), .hub(.reimbursementRefund)]),
         SectionGroup(id: "data", chineseTitle: "数据安全", englishTitle: "Data & safety",
-                     items: [.hub(.importExport), .hub(.backupSync)]),
-        SectionGroup(id: "preferences", chineseTitle: "个性偏好", englishTitle: "Preferences",
-                     items: [.hub(.appearanceDisplay), .hub(.recordPreferences)]),
-        SectionGroup(id: "help", chineseTitle: "帮助关于", englishTitle: "Help & about",
-                     items: [.hub(.helpFeedback), .direct(.share)])
+                     items: [.hub(.importExport), .hub(.securityBackup)]),
+        SectionGroup(id: "system", chineseTitle: "系统设置", englishTitle: "Settings",
+                     items: [.hub(.recordingSettings), .hub(.personalizationSettings)]),
+        SectionGroup(id: "about", chineseTitle: "关于应用", englishTitle: "About",
+                     items: [.hub(.helpAbout)])
     ]
 
     var body: some View {
@@ -487,7 +469,8 @@ struct SettingsView: View {
         case .billImages: BillImageSettingsView()
         case .efficiency: EfficiencySettingsView()
         case .autoMapping: AutoMappingSettingsView()
-        case .personalization: PersonalizationSettingsView()
+        case .recordingBehavior: RecordingBehaviorSettingsView()
+        case .homeDisplay: HomeDisplaySettingsView()
         case .appearance: AppearanceSettingsView()
         case .language: LanguageSettingsView()
         case .faq: SettingsHelpView(kind: .faq)

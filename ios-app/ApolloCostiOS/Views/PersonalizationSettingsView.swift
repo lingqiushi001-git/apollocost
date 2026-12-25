@@ -79,7 +79,67 @@ enum LedgerRecordOption: String, CaseIterable, Identifiable {
     }
 }
 
-struct PersonalizationSettingsView: View {
+struct RecordingBehaviorSettingsView: View {
+    @EnvironmentObject private var controller: AppLedgerController
+    @Environment(\.locale) private var locale
+    @State private var error: String?
+
+    private var settings: LedgerSettingsAccess { .init(store: controller.store, error: $error) }
+
+    var body: some View {
+        LedgerForm {
+            Section(label("记账与复制", "Recording and duplication")) {
+                Toggle(label("显示乘除运算符", "Show × and ÷ keys"), isOn: settings.binding(\.showsMultiply))
+                Toggle(label("优先展示备注", "Show notes first"), isOn: settings.binding(\.prefersRemarks, default: false))
+                Toggle(label("记住上一次记账属性", "Remember last transaction type"),
+                       isOn: settings.binding(\.remembersLastRecordKind, default: false))
+                Toggle(label("复制时使用当前时间", "Use current time for copies"),
+                       isOn: settings.binding(\.usesCurrentTimeWhenCopying, default: true))
+                LabeledContent(label("复制时使用当前位置", "Use current location for copies"), value: label("关闭", "Off"))
+                Toggle(label("账单标记", "Transaction flags"), isOn: settings.binding(\.billMarksEnabled, default: true))
+                Toggle(label("账单支出优惠", "Expense discounts"), isOn: settings.binding(\.expenseDiscountEnabled, default: true))
+            }
+            Section(label("选择样式", "Selection style")) {
+                RecordTimeSettingsControls(settings: settings)
+                Picker(label("分类选择样式", "Category selection"), selection: Binding(
+                    get: { LedgerIOSQuickRecordPolicy.usesInlineCategories(values: settings.values) },
+                    set: { value in settings.save { $0.iosInlineCategories = value } }
+                )) {
+                    Text(label("原地展开", "Inline")).tag(true)
+                    Text(label("弹窗样式", "Sheet")).tag(false)
+                }
+                Toggle(label("隐藏一级分类", "Hide selectable parent categories"),
+                       isOn: settings.binding(\.hidesParentCategoryChoice, default: false))
+            }
+            Section(label("记账选项条", "Record options bar")) {
+                Picker(label("记账选项条", "Record options bar"), selection: settings.binding(\.recordOptionsStyle, default: 1)) {
+                    Text(label("标准样式", "Standard")).tag(1)
+                    Text(label("简洁样式", "Compact")).tag(0)
+                }
+                if settings.values.recordOptionsStyle != 0 {
+                    NavigationLink(label("排序与显隐", "Reorder and show options")) { RecordOptionOrderEditor() }
+                }
+            }
+            Section(label("记账模板", "Transaction templates")) {
+                Toggle(label("启用模板快捷入口", "Show template shortcuts"),
+                       isOn: settings.binding(\.templateShortcutsEnabled, default: true))
+                Toggle(label("模板记账保存后返回首页", "Return to ledger after saving from a template"),
+                       isOn: settings.binding(\.returnsHomeAfterTemplateEntry, default: true))
+            }
+            Section(label("搜索", "Search")) {
+                Toggle(label("金额支持模糊搜索", "Fuzzy amount matching"), isOn: settings.binding(\.fuzzyAmountSearch, default: false))
+                Toggle(label("保留搜索筛选条件", "Keep search filters"), isOn: settings.binding(\.retainsSearchFilter, default: false))
+            }
+        }
+        .navigationTitle(label("记账体验", "Recording experience"))
+        .navigationBarTitleDisplayMode(.inline)
+        .ledgerSettingsError($error)
+    }
+
+    private func label(_ chinese: String, _ english: String) -> String { ledgerLocalized(locale, chinese, english) }
+}
+
+struct HomeDisplaySettingsView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @Environment(\.locale) private var locale
     @State private var error: String?
@@ -115,47 +175,6 @@ struct PersonalizationSettingsView: View {
                 Text(label("当账单没有二级分类时，将自动显示一级分类名称。",
                            "When a bill has no subcategory, its parent category name is shown."))
             }
-            Section(label("批量报销分摊", "Batch reimbursement allocation")) {
-                let policy = settings.binding(\.batchReimbursementAllocationPolicy)
-                Picker(label("分摊方式", "Method"), selection: policy.mode) {
-                    Text(label("先进先出", "FIFO")).tag(BatchReimbursementAllocationMode.fifo)
-                    Text(label("等比例", "Proportional")).tag(BatchReimbursementAllocationMode.proportional)
-                }
-                if policy.wrappedValue.mode == .fifo {
-                    Picker(label("排序维度", "Sort by"), selection: policy.dimension) {
-                        Text(label("时间", "Date")).tag(BatchReimbursementFIFODimension.date)
-                        Text(label("待报金额", "Eligible amount")).tag(BatchReimbursementFIFODimension.eligibleAmount)
-                    }
-                    Picker(label("方向", "Order"), selection: policy.order) {
-                        Text(label("正序", "Ascending")).tag(BatchReimbursementFIFOOrder.ascending)
-                        Text(label("倒序", "Descending")).tag(BatchReimbursementFIFOOrder.descending)
-                    }
-                }
-                Text(policy.wrappedValue.example).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
-            }
-            Section(label("记账与复制", "Recording and duplication")) {
-                Toggle(label("显示乘除运算符", "Show × and ÷ keys"), isOn: settings.binding(\.showsMultiply))
-                Toggle(label("优先展示备注", "Show notes first"), isOn: settings.binding(\.prefersRemarks, default: false))
-                Toggle(label("记住上一次记账属性", "Remember last transaction type"),
-                       isOn: settings.binding(\.remembersLastRecordKind, default: false))
-                Toggle(label("复制时使用当前时间", "Use current time for copies"),
-                       isOn: settings.binding(\.usesCurrentTimeWhenCopying, default: true))
-                LabeledContent(label("复制时使用当前位置", "Use current location for copies"), value: label("关闭", "Off"))
-                Toggle(label("账单标记", "Transaction flags"), isOn: settings.binding(\.billMarksEnabled, default: true))
-                Toggle(label("账单支出优惠", "Expense discounts"), isOn: settings.binding(\.expenseDiscountEnabled, default: true))
-            }
-            Section(label("选择样式", "Selection style")) {
-                RecordTimeSettingsControls(settings: settings)
-                Picker(label("分类选择样式", "Category selection"), selection: Binding(
-                    get: { LedgerIOSQuickRecordPolicy.usesInlineCategories(values: settings.values) },
-                    set: { value in settings.save { $0.iosInlineCategories = value } }
-                )) {
-                    Text(label("原地展开", "Inline")).tag(true)
-                    Text(label("弹窗样式", "Sheet")).tag(false)
-                }
-                Toggle(label("隐藏一级分类", "Hide selectable parent categories"),
-                       isOn: settings.binding(\.hidesParentCategoryChoice, default: false))
-            }
             Section(label("账本首页", "Ledger home")) {
                 Picker(label("摘要卡主指标", "Primary summary metric"), selection: Binding(
                     get: { LedgerHomeSummaryMetric(rawValue: settings.values.homeSummaryPrimaryMetric ?? "") ?? .expense },
@@ -176,38 +195,20 @@ struct PersonalizationSettingsView: View {
                         Text("\(LedgerCurrency.name(code)) · \(code)").tag(code)
                     }
                 }
-                Toggle(label("显示日历热力图", "Show calendar heatmap"),
-                       isOn: settings.binding(\.showsHomeCalendarHeatmap, default: true))
                 Toggle(label("开启预算功能", "Enable budgets"),
                        isOn: settings.binding(\.budgetEnabled, default: true))
-                Toggle(label("账本首页显示待报销", "Show pending reimbursements on home"),
-                       isOn: settings.binding(\.showsHomePendingReimbursement, default: false))
-                NavigationLink(label("更多退款与报销显示设置", "More refund & reimbursement display settings")) {
-                    RefundSettingsView()
+                Toggle(label("显示首页消费日历", "Show home calendar"),
+                       isOn: settings.binding(\.showsHomeCalendarHeatmap, default: true))
+                if settings.values.showsHomeCalendarHeatmap ?? true {
+                    Toggle(label("日历热力着色", "Calendar heatmap shading"),
+                           isOn: settings.binding(\.usesHeatmapCalendar, default: false))
                 }
             }
-            Section(label("导航与选项条", "Navigation and options")) {
+            Section(label("底部导航栏", "Bottom dock")) {
                 NavigationLink(label("自定义底部导航栏", "Customize bottom dock")) { IOSDockCustomizationView() }
-                Picker(label("记账选项条", "Record options bar"), selection: settings.binding(\.recordOptionsStyle, default: 1)) {
-                    Text(label("标准样式", "Standard")).tag(1)
-                    Text(label("简洁样式", "Compact")).tag(0)
-                }
-                if settings.values.recordOptionsStyle != 0 {
-                    NavigationLink(label("排序与显隐", "Reorder and show options")) { RecordOptionOrderEditor() }
-                }
-            }
-            Section(label("记账模板", "Transaction templates")) {
-                Toggle(label("启用模板快捷入口", "Show template shortcuts"),
-                       isOn: settings.binding(\.templateShortcutsEnabled, default: true))
-                Toggle(label("模板记账保存后返回首页", "Return to ledger after saving from a template"),
-                       isOn: settings.binding(\.returnsHomeAfterTemplateEntry, default: true))
-            }
-            Section(label("搜索", "Search")) {
-                Toggle(label("金额支持模糊搜索", "Fuzzy amount matching"), isOn: settings.binding(\.fuzzyAmountSearch, default: false))
-                Toggle(label("保留搜索筛选条件", "Keep search filters"), isOn: settings.binding(\.retainsSearchFilter, default: false))
             }
         }
-        .navigationTitle(label("个性化", "Personalization"))
+        .navigationTitle(label("首页显示", "Home & display"))
         .navigationBarTitleDisplayMode(.inline)
         .ledgerSettingsError($error)
     }
@@ -646,7 +647,7 @@ struct EfficiencySettingsView: View {
                 Text(label("到设定时间后，提醒会在应用内的账本首页显示。", "After the chosen time, the reminder appears on the ledger screen in the app."))
             }
         }
-        .navigationTitle(label("效率", "Efficiency"))
+        .navigationTitle(label("速记提醒", "Quick entry & reminders"))
         .navigationBarTitleDisplayMode(.inline)
         .ledgerSettingsError($error)
     }
@@ -756,8 +757,26 @@ struct RefundSettingsView: View {
                 Toggle(label("账本首页显示待报销", "Show pending reimbursements on home"),
                        isOn: settings.binding(\.showsHomePendingReimbursement, default: false))
             }
+            Section(label("批量报销分摊", "Batch reimbursement allocation")) {
+                let policy = settings.binding(\.batchReimbursementAllocationPolicy)
+                Picker(label("分摊方式", "Method"), selection: policy.mode) {
+                    Text(label("先进先出", "FIFO")).tag(BatchReimbursementAllocationMode.fifo)
+                    Text(label("等比例", "Proportional")).tag(BatchReimbursementAllocationMode.proportional)
+                }
+                if policy.wrappedValue.mode == .fifo {
+                    Picker(label("排序维度", "Sort by"), selection: policy.dimension) {
+                        Text(label("时间", "Date")).tag(BatchReimbursementFIFODimension.date)
+                        Text(label("待报金额", "Eligible amount")).tag(BatchReimbursementFIFODimension.eligibleAmount)
+                    }
+                    Picker(label("方向", "Order"), selection: policy.order) {
+                        Text(label("正序", "Ascending")).tag(BatchReimbursementFIFOOrder.ascending)
+                        Text(label("倒序", "Descending")).tag(BatchReimbursementFIFOOrder.descending)
+                    }
+                }
+                Text(policy.wrappedValue.example).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+            }
         }
-        .navigationTitle(label("退款与报销", "Refunds and reimbursements"))
+        .navigationTitle(label("报销规则", "Claim rules"))
         .navigationBarTitleDisplayMode(.inline)
         .ledgerSettingsError($error)
     }

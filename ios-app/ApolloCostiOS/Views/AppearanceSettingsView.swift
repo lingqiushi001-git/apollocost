@@ -46,15 +46,22 @@ struct AppearanceSettingsView: View {
                     Text(label("跟随饼图颜色", "Match chart colors")).tag(0)
                     Text(label("跟随自定义配色", "Use category colors")).tag(1)
                 }
-                Toggle(label("热力日历", "Calendar heatmap"), isOn: settings.binding(\.usesHeatmapCalendar, default: false))
             }
             Section {
-                NavigationLink(label("系统图标定制", "System icons")) {
+                NavigationLink {
                     SystemIconSettingsView(storage: controller.store.preferences)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(label("账单图标", "Bill icons"))
+                            .foregroundStyle(theme.text)
+                        Text(label("报销、转账、分期等系统衍生账单图标", "Icons for refunds, transfers, installments and more"))
+                            .font(.caption)
+                            .foregroundStyle(theme.muted)
+                    }
                 }
             }
         }
-        .navigationTitle(label("外观", "Appearance"))
+        .navigationTitle(label("外观主题", "Appearance"))
         .navigationBarTitleDisplayMode(.inline)
         .ledgerSettingsError($error)
     }
@@ -275,7 +282,7 @@ private struct SystemIconSettingsView: View {
             }
         }
         .environment(\.ledgerSystemIcons, LedgerSystemIconAppearance(preferences: preferences))
-        .navigationTitle(ledgerLocalized(locale, "系统图标", "System icons"))
+        .navigationTitle(ledgerLocalized(locale, "账单图标", "Bill icons"))
         .navigationBarTitleDisplayMode(.inline)
         .ledgerSettingsError($error)
     }
