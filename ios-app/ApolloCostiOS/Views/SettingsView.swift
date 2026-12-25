@@ -183,7 +183,7 @@ struct SettingsView: View {
             case .excelExport: ("导出标准表格用于核对归档", "Export structured Excel reports")
             case .receipt: ("生成小票与周期分享卡片", "Generate receipt and period cards")
             case .backup: ("完整本地备份与只读恢复校验", "Full backup and safe restore")
-            case .password: ("开发者账号就绪后开放", "Planned for Phase 5")
+            case .password: ("面容 ID 与设备密码保护", "Face ID & passcode lock")
             case .cloud: ("ApolloCost 私有 iCloud 同步", "Planned private iCloud sync")
             case .appearance: ("清瓷色板、浅深色与系统图标", "Palette, theme and system icons")
             case .personalization: ("首页摘要、分类层级与键盘偏好", "Summary, categories and keypad")
@@ -205,7 +205,7 @@ struct SettingsView: View {
 
         var badge: (chinese: String, english: String)? {
             switch self {
-            case .password, .cloud: ("Phase 5", "Phase 5")
+            case .cloud: ("Phase 5", "Phase 5")
             case .locationAndMap: ("Backlog", "Backlog")
             default: nil
             }
@@ -493,9 +493,7 @@ struct SettingsView: View {
         case .share: SettingsHelpView(kind: .share)
         case .membership: MembershipOverviewView()
         case .password:
-            plannedInfoView(destination,
-                            "Phase 5 将在 Apple 开发者账号就绪后开放密码与生物识别保护。",
-                            "Password and biometric protection are planned for Phase 5 once the Apple Developer account is ready.")
+            AppLockSettingsView()
         case .cloud:
             plannedInfoView(destination,
                             "当前账本保存在本机。Phase 5 将使用 ApolloCost 自有的 iCloud 私有同步空间。",

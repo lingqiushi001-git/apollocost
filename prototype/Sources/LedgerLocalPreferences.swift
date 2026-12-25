@@ -80,6 +80,7 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
     static let maximumSearchHistoryItemCharacters = 512
     static let maximumEncodedBytes = 24 * 1024 * 1024
 
+    public static let appLockDelayOptions: [Int] = [0, 60, 300, 900]
     public static let maximumProfileDisplayNameLength = 32
     public static let maximumProfileAvatarBytes = 512 * 1024
     public static let profileAvatarSymbols: [String] = [
@@ -250,6 +251,8 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         public var profileDisplayName: String? = nil
         public var profileAvatarSymbol: String? = nil
         public var profileAvatarImageData: Data? = nil
+        public var appLockEnabled: Bool? = nil
+        public var appLockDelaySeconds: Int? = nil
 
         public init(
             automaticRemarks: Bool = true,
@@ -603,6 +606,9 @@ public struct LedgerLocalPreferenceSnapshot: Codable, Equatable, Sendable {
         }
         if let code = values.assetDisplayCurrencyCode, !LedgerCurrency.codes.contains(code) {
             throw SnapshotError(code: .invalidRecordPreferences, detail: "assetDisplayCurrencyCode")
+        }
+        if let delay = values.appLockDelaySeconds, !appLockDelayOptions.contains(delay) {
+            throw SnapshotError(code: .invalidRecordPreferences, detail: "appLockDelaySeconds")
         }
         if let name = values.profileDisplayName {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)

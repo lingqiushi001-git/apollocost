@@ -70,6 +70,8 @@ private struct LedgerRootView: View {
     @Environment(\.locale) private var locale
     @ObservedObject var externalURLs: ExternalEntryURLCoordinator
     @Binding var linkMessage: String?
+    @StateObject private var appLock = AppLockCoordinator()
+    @State private var primaryLockPolicy = LockPolicy(enabled: false, delaySeconds: 0)
     @State private var quickActionsOpen = false
     @State private var activeTab: LedgerIOSDockItem = .book
     @State private var showsSavings = false
@@ -82,12 +84,51 @@ private struct LedgerRootView: View {
     @State private var ownerID = UUID()
 
     private var preferences: LedgerLocalPreferenceSnapshot.RecordValues { controller.store.recordPreferencesSnapshot }
+    private struct LockPolicy: Equatable {
+        let enabled: Bool
+        let delaySeconds: Int
+    }
+
+    private struct LockState: Equatable {
+        let phase: ScenePhase
+        let policy: LockPolicy
+    }
+
+    // A read-only backup preview must not override the primary device's protection.
+    private var lockPolicy: LockPolicy {
+        if controller.isViewingRestoredCopy { return primaryLockPolicy }
+        let values = preferences
+        return LockPolicy(enabled: values.appLockEnabled ?? false, delaySeconds: values.appLockDelaySeconds ?? 0)
+    }
+
+    private var canOpenDrafts: Bool {
+        scenePhase == .active && !appLock.blocksContent(enabled: lockPolicy.enabled)
+    }
+
     private var assetsEnabled: Bool { preferences.assetsEnabled ?? true }
     private var dockConfig: LedgerIOSDockConfiguration {
         LedgerIOSDockConfiguration.resolve(values: preferences, assetsEnabled: assetsEnabled)
     }
 
     var body: some View {
+        let policy = lockPolicy
+        let covered = appLock.blocksContent(enabled: policy.enabled) || (policy.enabled && scenePhase != .active)
+        ledgerContent
+            .environmentObject(appLock)
+            .allowsHitTesting(!covered)
+            .accessibilityHidden(covered)
+            .overlay {
+                if covered { theme.background.ignoresSafeArea() }
+            }
+            .background(AppLockWindow(appLock: appLock, covered: covered))
+            .onChange(of: locale, initial: true) { appLock.locale = locale }
+            .onChange(of: LockState(phase: scenePhase, policy: policy), initial: true) {
+                primaryLockPolicy = policy
+                appLock.handle(scenePhase, enabled: policy.enabled, delaySeconds: policy.delaySeconds)
+            }
+    }
+
+    private var ledgerContent: some View {
         // Reserve the dock's actual height outside NavigationStack and GeometryReader.
         VStack(spacing: 0) {
             Group {
@@ -138,7 +179,7 @@ private struct LedgerRootView: View {
             recorderIsPresented = false
         }) { QuickRecordSheet(presentation: $0) }
         .onChange(of: externalURLs.delivery?.id, initial: true) { _, _ in
-            if scenePhase == .active { consumeExternalURLs() }
+            if canOpenDrafts { consumeExternalURLs() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
@@ -146,11 +187,12 @@ private struct LedgerRootView: View {
                 receivedLinkOnActivation = false
             }
         }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
+        .task(id: canOpenDrafts) {
+            guard canOpenDrafts else { return }
             consumeExternalURLs()
             // Launch URL delivery and UIKit activation may arrive in either order.
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            guard canOpenDrafts, !Task.isCancelled else { return }
             if needsActivation {
                 needsActivation = false
                 let firstLaunch = !hasCompletedLaunch
@@ -191,7 +233,7 @@ private struct LedgerRootView: View {
     }
 
     private var canPresentDraft: Bool {
-        guard !recorderIsPresented, !assistant, !showsSavings else { return false }
+        guard canOpenDrafts, !recorderIsPresented, !assistant, !showsSavings else { return false }
         // Secondary editors, templates and detail covers all present over this window.
         return !UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
@@ -208,6 +250,7 @@ private struct LedgerRootView: View {
     }
 
     private func consumeExternalURLs() {
+        guard canOpenDrafts else { return }
         while let next = externalURLs.delivery,
               let delivery = externalURLs.claim(next.id, ownerID: ownerID) {
             receivedLinkOnActivation = true

@@ -1,17 +1,18 @@
 ---
 title: ApolloCost iOS 1.0 交互与信息架构重塑定案（L0–L4 逐页演进）
 domain: 财务产品
-source_bot: Antigravity
+source_bot: Codex
 type: 产品与交互设计定案
 status: 待验收
-date: 2026-12-20
+date: 2026-12-25
 ---
 
 # ApolloCost iOS 1.0 交互与信息架构重塑定案
 
 > [!NOTE]
 > 本文档基于在本机模拟器运行时（当时运行环境 Xcode 27.2 / iOS 27.2 模拟器，`Package.swift` 与工程最低部署基线保持 **iOS 17.0**）对照产生，用于沉淀 **iOS 1.0 高频路径体检与减法优化** 的正式拍板结论。
-> - **当前进度**：**iOS 1.0 第 1–5 站已于 2026-12-20 全部完成代码落地与本地门禁验收**（第 1 站 2026-12-14、第 2 站 2026-12-15 及 2026-12-18 EGM 加固、第 3 站 `ae805c1`、第 4 站 `1b73c0d`、第 5 站「我的 / 设置」重构 + P02 权益说明预览已全部通过 8 项本地门禁）；待真机 / 模拟器 UI 与 VoiceOver 交互点检。
+> - **最新进度**见第十六节。`a9fde13` 与 P7-B 已完成本地回归，应用锁仍待实机验收。
+> - **第 1–5 站历史基线**：**iOS 1.0 第 1–5 站已于 2026-12-20 全部完成代码落地与本地门禁验收**（第 1 站 2026-12-14、第 2 站 2026-12-15 及 2026-12-18 EGM 加固、第 3 站 `ae805c1`、第 4 站 `1b73c0d`、第 5 站「我的 / 设置」重构 + P02 权益说明预览已全部通过 8 项本地门禁）；待真机 / 模拟器 UI 与 VoiceOver 交互点检。
 > - **关联基线**：[PRODUCT_RULES_DECISION_LIST.md](../../PRODUCT_RULES_DECISION_LIST.md)（17 项核心规则定案）、[APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md](./APOLLOCOST_1.0_PRODUCT_BLUEPRINT.md)、[DESIGN_SPEC.md](../../ios-prototype/DESIGN_SPEC.md)。
 
 ---
@@ -560,4 +561,61 @@ date: 2026-12-20
 - `plutil -lint project.pbxproj Info.plist` → **OK**；`git diff --check` → exit 0。
 - `xcodebuild Debug` → **`** BUILD SUCCEEDED **`**；产物生成 `Assets.car`（`1.8M`），`CFBundleIcons` 指向 `AppIcon`，`UILaunchScreen.UIColorName` 指向 `LaunchBackground`。
 - `iPhone 18 Pro`（iOS 27.2）桌面 App 资源库浅/深色壁纸下实屏目视核验通过（artifact `p7c-screenshots/`）：圆角裁切、色彩质感、`"A"` 徽记与磁吸搭扣在小尺寸下清晰锐利，与系统原生图标协调一致。
-- **当前状态**：尚未执行 `git commit` / `git push`，待用户验收确认后提交。
+- **P7-C 后续提交**为 `98c6707`。
+
+---
+
+## 十六、iOS 1.0 三批交互精修（`a9fde13`）与 P7-B 本机应用锁（2026-12-25）
+
+本节更新首页、搜索、统计、资产和「我的」的交互基线。此前关于顶栏截图入口、分组共用账单卡、五组设置目录及密码保护等候 Phase 5 的描述仅作历史记录。Schema v45 与 17 项财务规则（P01–P02、R01–R15）保持不变。
+
+### 16.1 三批实现与验收微调
+
+| 批次 | 交互决策与验收要点 | 主要代码落点 |
+| --- | --- | --- |
+| 1 · 账单与导航坞 | 首页与搜索逐笔独立卡。钱包置于金额右下方，账户名不重复附带币种，跨币转账仍显示目标金额。大字号纵排。根布局为底栏单独留出实际高度，首页末行另留悬浮按钮高度。 | `ApolloCostiOSApp.swift`、`LedgerHomeView.swift`、`LedgerSearchView.swift`、`TransactionProjection.swift` |
+| 1 · 三种速记 | 悬浮操作按钮（FAB）弹簧展开语音、截图、手工记账。遮罩覆盖底栏，点空白收起。截图识别可选相册、文件、相机。语音首版本机识别，权限不足时可输入文字，核对后保存。 | `LedgerHomeView.swift`、`VoiceQuickRecordSheet.swift`、`ScreenshotOCRView.swift`、`Info.plist` |
+| 1 · 长按批量勾选方案 B | 首页与搜索长按可选行 0.45 秒，触感反馈并选中该笔。未选时显示全选，部分选中时显示全选和清空，全选后只显示清空。清空保留批量模式，退出恢复普通浏览。仅处理当前账本可见且符合编辑条件的记录。 | `BatchEditSupport.swift`、`LedgerHomeView.swift`、`LedgerSearchView.swift` |
+| 2 · 统计 | 账单汇总表铺满卡片，数字列等宽右对齐，辅助大字号允许横滚。柱状与折线切换降低视觉权重，次指标单行展示，分类旁箭头按行手风琴展开子类。模块顺序、显隐由用户设置。 | `StatsView.swift`、`StatsCardSections.swift`、`StatsSupportingViews.swift`、`StatisticsSettingsSheet.swift` |
+| 2 · 资产 | 每账户独立成卡，类型、币种和备注可分别配置。总览提供折算币种与开关，关闭时按原币分别列净资产、资产及负债，不跨币种直接相加。 | `AssetsView.swift`、`PersonalizationSettingsView.swift`、`LedgerLocalPreferences.swift`、`LedgerStore.assetNativeTotalsByCurrency` |
+| 3 · 我的 | 个人名片显示头像、昵称和本地账本摘要。昵称与预设图标或 PNG 头像保存在本地。Apple、Google、微信登录仅作规划说明。一级目录中文统一四字、无副标，二级保留说明。 | `SettingsView.swift`、`ProfileSettingsView.swift`、`LedgerLocalPreferences.swift` |
+
+**四组十项目录**按以下顺序展示。
+
+| 账本管理 | 数据安全 | 个性偏好 | 帮助关于 |
+| --- | --- | --- | --- |
+| 基础资料、预算存钱、周期分期、报销退款 | 导入导出、备份同步 | 外观显示、记账偏好 | 帮助反馈、分享应用 |
+
+`a9fde13` 的提交记录包含模拟器实屏验收和 Debug 演示数据工具配置。本轮沿用该基线，未变更工程文件。
+
+### 16.2 P7-B 本机认证与隐私边界
+
+- **入口与能力**　「我的 → 备份同步 → 密码保护」进入 [AppLockSettingsView](../../ios-app/ApolloCostiOS/Views/AppLockSupport.swift)。状态卡显示可用方式与保护状态。开启、关闭均先向系统验证，成功后才写入偏好。未设置生物识别时可用设备密码，系统认证不可用时提示设置设备密码并保留原值。仅云端同步和记账地图保留规划徽章。
+- **认证方式**　`AppLockCoordinator` 使用 `LAContext` 的 `.deviceOwnerAuthentication`，按设备显示面容 ID、触控 ID、视控 ID 或设备密码。生物识别能力检测只决定图标与文案。系统完成认证，应用不获取密码或生物特征。`Info.plist` 增加 `NSFaceIDUsageDescription`。此项不涉及云端身份、账本加密或备份加密。
+- **本地偏好**　[LedgerLocalPreferences.swift](../../prototype/Sources/LedgerLocalPreferences.swift) 的 `RecordValues` 仅新增 `appLockEnabled: Bool?` 和 `appLockDelaySeconds: Int?`，旧快照缺项均为 `nil`，按关闭和立即锁定解释。合法秒数为 0、60、300、900。设置页仅在启用时显示四档延时与「立即锁屏测试」。查看只读恢复副本时沿用主账本保护策略。
+- **遮罩与辅助功能**　[LedgerRootView](../../ios-app/ApolloCostiOS/App/ApolloCostiOSApp.swift) 共享协调器，`AppLockWindow` 在已打开的表单和全屏草稿上方覆盖不透明清瓷渐变与毛玻璃。锁定时屏蔽底层触摸与 VoiceOver，显示盾牌锁、ApolloCost、账本已锁定、错误提示和解锁按钮。自动化定位使用 `applock.overlay` 和 `applock.unlock`。
+
+| 场景 | 行为与验收条件 |
+| --- | --- |
+| 已开启，冷启动 | 先遮挡首帧，首次激活锁定并自动验证一次，与延时档位无关。 |
+| 短暂失活，包括系统认证面板 | 立即遮挡，既不开始计时也不触发第二次认证。取消或失败保持锁定，提示手动重试。 |
+| 真正进入后台 | 记录时间，作废未完成的验证。旧回调不得解锁新会话。 |
+| 后台返回 | 已达所选时长（含等于）或原先仍锁定时自动验证一次，未到期且未锁则直接撤下遮罩。 |
+| 立即锁屏测试 | 立即显示锁屏，点按解锁按钮重新验证。 |
+| 启动速记或收到外链 | 锁定时暂缓 `launchIntoEntry` 和外链领取，解锁并激活后优先处理外链，保留防重放和已有草稿冲突检查。 |
+
+### 16.3 本地验证基线
+
+| 纯 iOS/Core 门禁 | 2026-12-25 实测 |
+| --- | --- |
+| Core 单测 | 193/193，XCTest 13 项，Swift Testing 180 项、25 套。新增应用锁旧快照、两种开关与四档延时往返，拒绝 −1、30、3600 秒。 |
+| 财务回归 | 5/5，共 517 项（18 + 265 + 64 + 146 + 24）。前四套直接执行。第五套在 `/tmp` 复用合成夹具，以 `LedgerStore.updateRecordPreferences` 和 iOS `TransactionRow.overview` 校验退款与报销显隐、日期、批量来源、默认值、余额、统计和账本文件不变性。 |
+| 偏好迁移 | 32/32 |
+| 完整本地备份 | 57/57 |
+| iOS 本地存储冒烟 | 7/7 |
+| iOS 17 模拟器类型检查 | 59 份 Core 与 52 份 iOS 源码，含 `AppLockSupport.swift`，0 错误、0 警告。 |
+| 格式与清单 | `plutil -lint` 通过，`git diff --check` 无异常。 |
+
+**补充验证**　在临时目录对协调器使用模拟认证和指定时钟，36 项检查通过，覆盖设备能力分支、取消与重试、四档时间边界、并发请求和后台过期回调。未编译 Mac 视图，未执行 Mac 构建。
+
+**待实机验收**　分别验证面容 ID、触控 ID、仅密码及无密码设备。打开全屏草稿切到多任务预览，检查金额、键盘与 VoiceOver 均无法暴露底层内容。取消后确认不重复弹框，再完成解锁，核对外链和启动速记不会重复弹出。
