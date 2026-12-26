@@ -7,6 +7,7 @@ public enum LedgerProFeature: String, Codable, CaseIterable, Identifiable, Senda
     case premiumNumberFonts
     case customBillIcons
     case alternateAppIcons
+    case sharedLedgers
     case cloudSync
 
     public var id: String { rawValue }
@@ -19,6 +20,7 @@ public enum LedgerProFeature: String, Codable, CaseIterable, Identifiable, Senda
         case .premiumNumberFonts: "高级数字字体"
         case .customBillIcons: "账单图标定制"
         case .alternateAppIcons: "桌面图标切换"
+        case .sharedLedgers: "共同记账与共享账本"
         case .cloudSync: "多端云同步"
         }
     }
@@ -31,6 +33,7 @@ public enum LedgerProFeature: String, Codable, CaseIterable, Identifiable, Senda
         case .premiumNumberFonts: "Number fonts"
         case .customBillIcons: "Bill icon styling"
         case .alternateAppIcons: "App icons"
+        case .sharedLedgers: "Shared ledgers"
         case .cloudSync: "Cloud sync"
         }
     }
@@ -43,6 +46,7 @@ public enum LedgerProFeature: String, Codable, CaseIterable, Identifiable, Senda
         case .premiumNumberFonts: "默认数字字体永久免费，Pro 解锁其余 7 套精排数字字体。"
         case .customBillIcons: "自定义报销、转账、分期等 23 类系统衍生账单图标。"
         case .alternateAppIcons: "默认清瓷主图标免费，Pro 解锁钴蓝、暖茶、石墨黑桌面图标。"
+        case .sharedLedgers: "受邀加入无限免费；免费创建 1 本（2 人），Pro 解锁无限本（6 人）。"
         case .cloudSync: "iCloud / OneDrive 跨端同步正在规划中，暂未开放。"
         }
     }
@@ -55,6 +59,7 @@ public enum LedgerProFeature: String, Codable, CaseIterable, Identifiable, Senda
         case .premiumNumberFonts: "Default font is free; Pro unlocks 7 additional numeric fonts."
         case .customBillIcons: "Customize 23 system-derived transaction icons."
         case .alternateAppIcons: "Default Celadon icon is free; Pro unlocks 3 alternate app icons."
+        case .sharedLedgers: "Joining is free; Free creates 1 ledger (2 members), Pro unlocks unlimited (6 members)."
         case .cloudSync: "iCloud & OneDrive sync are planned and not yet available."
         }
     }
@@ -67,6 +72,7 @@ public enum LedgerProFeature: String, Codable, CaseIterable, Identifiable, Senda
         case .premiumNumberFonts: "textformat.123"
         case .customBillIcons: "square.grid.2x2"
         case .alternateAppIcons: "app.badge"
+        case .sharedLedgers: "person.2"
         case .cloudSync: "icloud"
         }
     }
@@ -102,6 +108,55 @@ public enum LedgerHardFreeInvariant: String, CaseIterable, Identifiable, Sendabl
         case .recurringDashboard: "周期管理可视化仪表盘"
         case .exportBackupAndLock: "Excel 导出、v3 完整备份恢复与密码保护"
         }
+    }
+}
+
+public struct SharedLedgerQuotaConfig: Codable, Equatable, Sendable {
+    public let freeCreatedSharedBooksLimit: Int
+    public let freeSharedBookMaxMembers: Int
+    public let proSharedBookMaxMembers: Int
+    public let familyTierReservedMaxMembers: Int
+
+    public init(
+        freeCreatedSharedBooksLimit: Int = 1,
+        freeSharedBookMaxMembers: Int = 2,
+        proSharedBookMaxMembers: Int = 6,
+        familyTierReservedMaxMembers: Int = 20
+    ) {
+        self.freeCreatedSharedBooksLimit = freeCreatedSharedBooksLimit
+        self.freeSharedBookMaxMembers = freeSharedBookMaxMembers
+        self.proSharedBookMaxMembers = proSharedBookMaxMembers
+        self.familyTierReservedMaxMembers = familyTierReservedMaxMembers
+    }
+
+    public static let defaultConfig = SharedLedgerQuotaConfig()
+
+    private enum CodingKeys: String, CodingKey {
+        case freeCreatedSharedBooksLimit
+        case freeSharedBookMaxMembers
+        case proSharedBookMaxMembers
+        case familyTierReservedMaxMembers
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        freeCreatedSharedBooksLimit = try container.decodeIfPresent(Int.self, forKey: .freeCreatedSharedBooksLimit) ?? 1
+        freeSharedBookMaxMembers = try container.decodeIfPresent(Int.self, forKey: .freeSharedBookMaxMembers) ?? 2
+        proSharedBookMaxMembers = try container.decodeIfPresent(Int.self, forKey: .proSharedBookMaxMembers) ?? 6
+        familyTierReservedMaxMembers = try container.decodeIfPresent(Int.self, forKey: .familyTierReservedMaxMembers) ?? 20
+    }
+
+    public func validated() -> SharedLedgerQuotaConfig {
+        let freeBooks = max(0, freeCreatedSharedBooksLimit)
+        let freeMembers = max(1, freeSharedBookMaxMembers)
+        let proMembers = max(freeMembers, proSharedBookMaxMembers)
+        let familyMembers = max(proMembers, familyTierReservedMaxMembers)
+        return SharedLedgerQuotaConfig(
+            freeCreatedSharedBooksLimit: freeBooks,
+            freeSharedBookMaxMembers: freeMembers,
+            proSharedBookMaxMembers: proMembers,
+            familyTierReservedMaxMembers: familyMembers
+        )
     }
 }
 
@@ -164,11 +219,13 @@ public struct LedgerMonetizationConfig: Codable, Equatable, Sendable {
     public let version: Int
     public let productSlots: [ProductSlot]
     public let featurePolicies: [String: LedgerFeatureAccessPolicy]
+    public let sharedLedgerQuota: SharedLedgerQuotaConfig
 
     public init(
         version: Int = 1,
         productSlots: [ProductSlot],
-        featurePolicies: [LedgerProFeature: LedgerFeatureAccessPolicy]
+        featurePolicies: [LedgerProFeature: LedgerFeatureAccessPolicy],
+        sharedLedgerQuota: SharedLedgerQuotaConfig = .defaultConfig
     ) {
         self.version = version
         self.productSlots = productSlots
@@ -177,6 +234,22 @@ public struct LedgerMonetizationConfig: Codable, Equatable, Sendable {
             map[key.rawValue] = value
         }
         self.featurePolicies = map
+        self.sharedLedgerQuota = sharedLedgerQuota
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version
+        case productSlots
+        case featurePolicies
+        case sharedLedgerQuota
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        productSlots = try container.decode([ProductSlot].self, forKey: .productSlots)
+        featurePolicies = try container.decode([String: LedgerFeatureAccessPolicy].self, forKey: .featurePolicies)
+        sharedLedgerQuota = try container.decodeIfPresent(SharedLedgerQuotaConfig.self, forKey: .sharedLedgerQuota) ?? .defaultConfig
     }
 
     public static let defaultConfig = LedgerMonetizationConfig(
@@ -214,8 +287,10 @@ public struct LedgerMonetizationConfig: Codable, Equatable, Sendable {
             .premiumNumberFonts: .proOnly,
             .customBillIcons: .proOnly,
             .alternateAppIcons: .proOnly,
+            .sharedLedgers: .planned,
             .cloudSync: .planned
-        ]
+        ],
+        sharedLedgerQuota: .defaultConfig
     )
 
     public func policy(for feature: LedgerProFeature) -> LedgerFeatureAccessPolicy {
@@ -237,7 +312,8 @@ public struct LedgerMonetizationConfig: Codable, Equatable, Sendable {
         return LedgerMonetizationConfig(
             version: max(1, version),
             productSlots: safeSlots,
-            featurePolicies: safePolicies
+            featurePolicies: safePolicies,
+            sharedLedgerQuota: sharedLedgerQuota.validated()
         )
     }
 
@@ -395,6 +471,40 @@ public enum LedgerEntitlementEvaluator {
                 ? .allowed
                 : .locked(feature: feature, freeLimit: freeLimit)
         }
+    }
+
+    public static func evaluateSharedLedgerJoin() -> LedgerFeatureAccessResult {
+        .allowed
+    }
+
+    public static func evaluateSharedLedgerReadAndSettle() -> LedgerFeatureAccessResult {
+        .allowed
+    }
+
+    public static func evaluateSharedLedgerCreate(
+        existingOwnedActiveCount: Int,
+        entitlement: LedgerEntitlementState,
+        config: LedgerMonetizationConfig = .defaultConfig
+    ) -> LedgerFeatureAccessResult {
+        if entitlement.isPro { return .allowed }
+        let limit = config.validated().sharedLedgerQuota.freeCreatedSharedBooksLimit
+        return max(0, existingOwnedActiveCount) < limit
+            ? .allowed
+            : .locked(feature: .sharedLedgers, freeLimit: limit)
+    }
+
+    public static func evaluateSharedLedgerInvite(
+        currentActiveMemberCount: Int,
+        ownerEntitlement: LedgerEntitlementState,
+        config: LedgerMonetizationConfig = .defaultConfig
+    ) -> LedgerFeatureAccessResult {
+        let quota = config.validated().sharedLedgerQuota
+        let limit = ownerEntitlement.isPro
+            ? quota.proSharedBookMaxMembers
+            : quota.freeSharedBookMaxMembers
+        return max(0, currentActiveMemberCount) < limit
+            ? .allowed
+            : .locked(feature: .sharedLedgers, freeLimit: limit)
     }
 }
 
