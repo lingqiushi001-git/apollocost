@@ -4,7 +4,7 @@ domain: product/apollocost
 source_bot: Codex
 type: index
 status: 待验收
-date: 2026-12-25
+date: 2026-12-28
 ---
 
 # ApolloCost v1.0 文档与验收总览
@@ -45,6 +45,7 @@ date: 2026-12-25
 | **iOS P9 v2** | 统一卡片式「周期管理」（默认可视化/列表切换、全类型叠卡与提醒、12 个月预测 `支出/收入` 轻切换，`721311e`） | **已完成（已推送）** | [交互定案第十七节](./IOS_1.0_IA_AND_UX_REDESIGN.md) |
 | **「我的」目录重构** | 精简为 4 组 8 一级（均四字、无副标），拆分记账体验与首页显示，批量分摊归入报销规则，系统图标更名账单图标（`c4e714e`） | **已完成（已推送）** | [交互定案第十八节](./IOS_1.0_IA_AND_UX_REDESIGN.md) |
 | **iOS P02** | 配置化会员体系、StoreKit 2 清瓷付费墙（¥4.9/月·¥29.9/年·¥59.9 永久）、本地任务中心、兑换码激活、4 配色桌面图标与全站 `免费 / Pro` 标记 | **已完成（本地门禁全绿 + `Apollo Cost` 6 屏验收）** | [交互定案第十八节](./IOS_1.0_IA_AND_UX_REDESIGN.md) |
+| **Shared Ledger v3.0 一期 MVP** | 共同记账 / 共享账本（家庭共享 + AA 共享）、离线 Guest 托管与一键认领、AA 私账脱敏、单本单币种（7 币种含 JPY/KRW 0 位小数）、两阶段零和清账与独立 `shared-ledgers/` 存储（不改 Schema v45） | **本地闭环已落地，待发布上线标准走查与真机/实屏验收**（2026-12-28：Core `13 XCTest + 263 Swift Testing / 29 suites`、核心回归 1–4 `18/265/64/146`、迁移 `32/32`、备份 `57/57`、冒烟 `7/7`、`ApolloCostiOS` Debug 模拟器 `BUILD SUCCEEDED`） | [SHARED_LEDGER_DESIGN_SPEC.md](./SHARED_LEDGER_DESIGN_SPEC.md) |
 | **Phase 6** | AI 对话助手 / 智能分析（iOS 1.0 底栏与设置已按定案暂时隐藏 `✦` 入口，保留 Core 字段兼容） | **明确延后** | — |
 
 > 注：Phase 3 验收按交付切片拆分为 `PHASE3A_VERIFICATION.md` 与 `PHASE3B_VERIFICATION.md`，无独立的 `PHASE3_VERIFICATION.md`。
@@ -61,7 +62,7 @@ date: 2026-12-25
 - **Wave 2 锁定设计与分片执行计划**：[WAVE2_EXECUTION_PLAN.md](./WAVE2_EXECUTION_PLAN.md)（Slice 1–5：Schema v45 / R05 / R06 / R12 / R13 / R03-R11 聚合复核与回归门禁已全部独立实证验收固化）
 - **Wave 3A 同步前置演练实证验收记录**：[WAVE3A_VERIFICATION.md](./WAVE3A_VERIFICATION.md)（Slice 1–3：R13/R06/R05 合成账本多端离线合并与冲突隔离，Core `146/146`，本地提交 `e0c03de` / `01e8efb` / `385fb46`；不含真实 CloudKit/iCloud 与 P02）
 - **远期大版本规划与 Backlog 沉淀**：[APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md](./APOLLOCOST_FUTURE_ROADMAP_BACKLOG.md)（共同记账/共享账本、投资记账与双向资金联动及待办收口）
-- **共同记账 / 共享账本 Zero-Decision 规格与实施计划**：[SHARED_LEDGER_DESIGN_SPEC.md](./SHARED_LEDGER_DESIGN_SPEC.md)（已拍板定案：先核后云 + CloudKit `CKShare`、极致隐私 A、阶段一「谁记谁改」、P02 免费 1 本/2 人 & Pro 无限/6 人、`shared-ledgers/` 独立存储保持 Schema v45 不变）
+- **共同记账 / 共享账本 Zero-Decision 规格与实施计划**：[SHARED_LEDGER_DESIGN_SPEC.md](./SHARED_LEDGER_DESIGN_SPEC.md)（**v3.0 审计收口与一期 MVP 闭环规格**：1C 离线 Guest 托管成员与一键认领；2A 家庭共享 2 档极简透明、取消 4 档 RBAC；3A AA 私账彻底脱敏、仅显「由 XX 付款」并配本机双边镜像与待认领回执；4B P02 有效核销额度、Free 限 1 本有效 AA / 6 人、Pro 无限本 / 12 人、体验卡不可建家庭本；5A 单本单币种 7 币种含 JPY/KRW 0 位小数、公费池水桶削峰退余款 + 两阶段零和清账、清瓷列表统一）
 - **功能清单与分期规划**：[APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md](./APOLLOCOST_FEATURE_INVENTORY_AND_PHASES.md)
 - **EGM 独立全面审计与源码漂移报告（2026-12-17）**：[EGM_AUDIT_REPORT_20261217.md](./EGM_AUDIT_REPORT_20261217.md)（P0/P1 整改路线、5 项待拍板决策与 YAGNI 裁决） · [2026-12-17_DRIFT_REPORT.md](./2026-12-17_DRIFT_REPORT.md)（设计与源码漂移台账）
 - **历史阶段总结与交接（`[历史归档]`，禁止直接作为后续派单入口）**：
@@ -83,10 +84,11 @@ date: 2026-12-25
 
 ---
 
-## 五、下一轮产品设计研究方向（已记录）
+## 五、下一轮产品设计研究方向（2026-12-28 里程碑重排）
 
-结合已签收的 17 项规则定案（含 P02 商业化会员体系回归与定位/地图 Backlog、R06 组合付款子支出模型、R13 周期漏期自动补记），后续产品设计聚焦以下方向：
+结合已签收的 17 项规则定案与最新产品负责人拍板，后续优先级锁定为以下 4 个里程碑（**AI Agent 前置于财富与物品深化**）：
 
-1. **iOS 1.0 交互与信息架构深度重塑**：高频场景（3 秒速记、总览与日历、资产与信用卡、统计下钻、报销/退款/分期）体验体检与减法优化。
-2. **Mac 1.0 自主桌面产品设计**：告别原版复刻，打造「大屏复盘 + 批量导入 + 复杂对账」自主桌面界面与双端协同。
-3. **Phase 5 & Phase 6 前瞻设计**：CloudKit 冲突与周期自动补记防重交互、商业化会员体系与 `✦` AI 助手边界与人机确认流。
+1. **里程碑 1（首要）**：**共享账本（家庭共享 + AA 共享）**功能与设计上线发布标准验收（覆盖边界用例、隐私与权限隔离、P02 配额门禁与清瓷视觉走查）。
+2. **里程碑 2**：引入 **AI Agent**（先开展专题头脑风暴，定义能力边界、工具清单、人机确认流与交互形态，排在订阅/资产/物品深化之前）。
+3. **里程碑 3**：个人财富与生活资产深化——**订阅管理**优化、**资产 / 投资管理**与新增**物品管理**。
+4. **里程碑 4**：**Mac 端与 Web / Windows / Android 多端协同**（视 iOS 端发布表现再决定启动节奏；未获主动开启前严禁触碰 Mac 工程）。

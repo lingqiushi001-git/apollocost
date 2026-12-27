@@ -102,6 +102,7 @@ struct StatsView: View {
     }
 
     @EnvironmentObject private var controller: AppLedgerController
+    @EnvironmentObject private var sharedLedger: SharedLedgerCoordinator
     @Environment(\.ledgerTheme) var theme
     @Environment(\.ledgerMoneyDisplay) var moneyDisplay
     @Environment(\.dynamicTypeSize) var dynamicType
@@ -166,6 +167,14 @@ struct StatsView: View {
     }
 
     var body: some View {
+        if sharedLedger.activeSharedBookID != nil {
+            SharedLedgerStatsView()
+        } else {
+            personalStatsBody
+        }
+    }
+
+    private var personalStatsBody: some View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {

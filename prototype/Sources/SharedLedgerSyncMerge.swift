@@ -17,13 +17,14 @@ public struct SharedLedgerMergeResult: Equatable, Sendable {
 }
 
 public enum SharedLedgerSyncMergeEngine {
-    /// 纯值三路合并引擎（继承 Wave 3A：可交换、幂等、严禁 LWW 静默覆盖核心财务字段）。
+    /// 纯值三路合并引擎（v3.0 加固：原子财务元组防跨字段拼单、localOnly 鉴权、exchange/pool 完整验证、满足交换律与幂等性）。
     public static func merge(
         local: [SharedLedgerEntry],
         remote: [SharedLedgerEntry],
         baseSnapshots: [UUID: SharedLedgerEntry],
         members: [SharedLedgerMember],
         book: SharedLedgerBook,
+        pools: [SharedPoolAccount] = [],
         now: Date = Date()
     ) -> SharedLedgerMergeResult {
         let localMap = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
@@ -45,26 +46,37 @@ public enum SharedLedgerSyncMergeEngine {
 
             switch (l, r) {
             case (let localEntry?, nil):
-                merged.append(localEntry)
-                nextBases[id] = localEntry
-
-            case (nil, let remoteEntry?):
-                if isAuthorizedWrite(entry: remoteEntry, base: b, memberMap: memberMap, book: book) {
-                    merged.append(remoteEntry)
-                    nextBases[id] = remoteEntry
-                } else {
+                if let failure = authFailureReason(entry: localEntry, base: b, memberMap: memberMap, members: members, book: book, pools: pools) {
                     conflicts.append(SharedEntryConflict(
                         bookID: book.id,
                         entryID: id,
-                        reason: .unauthorizedLateWrite,
+                        reason: failure,
+                        baseSnapshot: b,
+                        localVersion: localEntry,
+                        remoteVersion: b ?? localEntry,
+                        detectedAt: now
+                    ))
+                    if let b { merged.append(b) }
+                } else {
+                    merged.append(localEntry)
+                    nextBases[id] = localEntry
+                }
+
+            case (nil, let remoteEntry?):
+                if let failure = authFailureReason(entry: remoteEntry, base: b, memberMap: memberMap, members: members, book: book, pools: pools) {
+                    conflicts.append(SharedEntryConflict(
+                        bookID: book.id,
+                        entryID: id,
+                        reason: failure,
                         baseSnapshot: b,
                         localVersion: b ?? remoteEntry,
                         remoteVersion: remoteEntry,
                         detectedAt: now
                     ))
-                    if let b {
-                        merged.append(b)
-                    }
+                    if let b { merged.append(b) }
+                } else {
+                    merged.append(remoteEntry)
+                    nextBases[id] = remoteEntry
                 }
 
             case (let localEntry?, let remoteEntry?):
@@ -74,13 +86,34 @@ public enum SharedLedgerSyncMergeEngine {
                     continue
                 }
 
-                // 阶段一授权校验：迟到/被降级/已移出/跨作者写入归入隔离队列
+                let localChanged = b.map { $0 != localEntry } ?? true
                 let remoteChanged = b.map { $0 != remoteEntry } ?? true
-                if remoteChanged && !isAuthorizedWrite(entry: remoteEntry, base: b, memberMap: memberMap, book: book) {
+                let localFailure = localChanged
+                    ? authFailureReason(entry: localEntry, base: b, memberMap: memberMap, members: members, book: book, pools: pools)
+                    : nil
+                let remoteFailure = remoteChanged
+                    ? authFailureReason(entry: remoteEntry, base: b, memberMap: memberMap, members: members, book: book, pools: pools)
+                    : nil
+
+                if let localFailure, let remoteFailure {
                     conflicts.append(SharedEntryConflict(
                         bookID: book.id,
                         entryID: id,
-                        reason: .unauthorizedLateWrite,
+                        reason: remoteFailure == .poolReferenceInvalid || localFailure == .poolReferenceInvalid ? .poolReferenceInvalid : .unauthorizedLateWrite,
+                        baseSnapshot: b,
+                        localVersion: localEntry,
+                        remoteVersion: remoteEntry,
+                        detectedAt: now
+                    ))
+                    if let b { merged.append(b) }
+                    continue
+                }
+
+                if let remoteFailure {
+                    conflicts.append(SharedEntryConflict(
+                        bookID: book.id,
+                        entryID: id,
+                        reason: remoteFailure,
                         baseSnapshot: b,
                         localVersion: localEntry,
                         remoteVersion: remoteEntry,
@@ -90,12 +123,11 @@ public enum SharedLedgerSyncMergeEngine {
                     continue
                 }
 
-                let localChanged = b.map { $0 != localEntry } ?? true
-                if localChanged && !isAuthorizedWrite(entry: localEntry, base: b, memberMap: memberMap, book: book) {
+                if let localFailure {
                     conflicts.append(SharedEntryConflict(
                         bookID: book.id,
                         entryID: id,
-                        reason: .unauthorizedLateWrite,
+                        reason: localFailure,
                         baseSnapshot: b,
                         localVersion: localEntry,
                         remoteVersion: remoteEntry,
@@ -105,7 +137,6 @@ public enum SharedLedgerSyncMergeEngine {
                     continue
                 }
 
-                // 仅单侧修改（对比 base）直接采纳
                 if let b {
                     if localEntry == b {
                         merged.append(remoteEntry)
@@ -119,7 +150,6 @@ public enum SharedLedgerSyncMergeEngine {
                     }
                 }
 
-                // 删除分歧：edit vs delete 严禁静默覆盖
                 if localEntry.isDeleted != remoteEntry.isDeleted {
                     conflicts.append(SharedEntryConflict(
                         bookID: book.id,
@@ -130,15 +160,10 @@ public enum SharedLedgerSyncMergeEngine {
                         remoteVersion: remoteEntry,
                         detectedAt: now
                     ))
-                    if let b {
-                        merged.append(b)
-                    } else {
-                        merged.append(localEntry)
-                    }
+                    merged.append(b ?? localEntry)
                     continue
                 }
 
-                // 尝试非核心字段三路自动合并
                 if let base = b, let combined = attemptThreeWayMerge(local: localEntry, remote: remoteEntry, base: base) {
                     merged.append(combined)
                     nextBases[id] = combined
@@ -152,12 +177,7 @@ public enum SharedLedgerSyncMergeEngine {
                         remoteVersion: remoteEntry,
                         detectedAt: now
                     ))
-                    // 为保证交换律：有 base 时主状态保留 base，无 base 时按确定性顺序兜底
-                    if let b {
-                        merged.append(b)
-                    } else {
-                        merged.append(localEntry)
-                    }
+                    merged.append(b ?? localEntry)
                 }
 
             case (nil, nil):
@@ -172,7 +192,21 @@ public enum SharedLedgerSyncMergeEngine {
         )
     }
 
-    /// 冲突解决三选一：保留我的 / 采用对方 / 另存为两笔（为对方版本生成新 UUID 副本）。
+    /// 不可删操作日志并集合并：按 ID 去重、按 (timestamp ASC, id ASC) 确定性排序。
+    public static func mergeAuditLogs(
+        local: [SharedLedgerAuditEvent],
+        remote: [SharedLedgerAuditEvent]
+    ) -> [SharedLedgerAuditEvent] {
+        var byID: [UUID: SharedLedgerAuditEvent] = [:]
+        for event in local { byID[event.id] = event }
+        for event in remote where byID[event.id] == nil { byID[event.id] = event }
+        return byID.values.sorted {
+            if $0.timestamp != $1.timestamp { return $0.timestamp < $1.timestamp }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+    }
+
+    /// 冲突解决三选一：对 editVsDelete 禁止 keepBothAsCopy 复活已删记录。
     public static func resolveConflict(
         _ conflict: SharedEntryConflict,
         resolution: SharedConflictResolution,
@@ -182,7 +216,16 @@ public enum SharedLedgerSyncMergeEngine {
         var result = entries.filter { $0.id != conflict.entryID }
         let nextRevision = max(conflict.localVersion.revision, conflict.remoteVersion.revision) + 1
 
-        switch resolution {
+        let effectiveResolution: SharedConflictResolution
+        if conflict.reason == .editVsDelete && resolution == .keepBothAsCopy {
+            effectiveResolution = .keepLocal
+        } else if conflict.reason == .unauthorizedLateWrite && resolution == .keepBothAsCopy {
+            effectiveResolution = .keepLocal
+        } else {
+            effectiveResolution = resolution
+        }
+
+        switch effectiveResolution {
         case .keepLocal:
             var kept = conflict.localVersion
             kept.revision = nextRevision
@@ -218,11 +261,12 @@ public enum SharedLedgerSyncMergeEngine {
                 lastModifiedByActorID: r.lastModifiedByActorID,
                 revision: 1,
                 fieldModifiedAt: r.fieldModifiedAt,
-                isDeleted: false,
+                isDeleted: r.isDeleted,
                 payerActorID: r.payerActorID,
                 sharedPoolID: r.sharedPoolID,
                 settlementFromActorID: r.settlementFromActorID,
                 settlementToActorID: r.settlementToActorID,
+                disclosureID: nil,
                 splitMode: r.splitMode,
                 splitAllocations: r.splitAllocations,
                 createdAt: now,
@@ -234,63 +278,112 @@ public enum SharedLedgerSyncMergeEngine {
         return result.sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
-    private static func isAuthorizedWrite(
+    private static func authFailureReason(
         entry: SharedLedgerEntry,
         base: SharedLedgerEntry?,
         memberMap: [String: SharedLedgerMember],
-        book: SharedLedgerBook
-    ) -> Bool {
+        members: [SharedLedgerMember],
+        book: SharedLedgerBook,
+        pools: [SharedPoolAccount]
+    ) -> SharedConflictReason? {
+        guard entry.bookID == book.id else {
+            return .unauthorizedLateWrite
+        }
         let writerActorID = base == nil ? entry.createdByActorID : entry.lastModifiedByActorID
-        guard let writer = memberMap[writerActorID],
-              writer.status == .active,
-              writer.role != .viewer,
-              !book.isArchived else {
-            return false
+        guard let writer = memberMap[writerActorID] else {
+            return .unauthorizedLateWrite
         }
-        // 阶段一 D3 严格「谁记谁改」：修改现有流水必须与创建者一致
-        if let base, base.createdByActorID != writerActorID {
-            return false
+
+        if entry.kind == .poolRefund {
+            guard SharedLedgerPermissionEvaluator.canManageBookSettings(member: writer, book: book) else {
+                return .unauthorizedLateWrite
+            }
         }
-        if entry.createdByActorID != writerActorID {
-            return false
+
+        if let poolID = entry.sharedPoolID {
+            guard let pool = pools.first(where: { $0.id == poolID }) else {
+                return .poolReferenceInvalid
+            }
+            guard SharedLedgerPermissionEvaluator.canRecordInAccount(
+                actorID: writerActorID,
+                member: writer,
+                account: pool,
+                book: book
+            ) else {
+                return .unauthorizedLateWrite
+            }
         }
-        return true
+
+        guard let base else {
+            return SharedLedgerPermissionEvaluator.canCreateEntry(actorID: writerActorID, member: writer, book: book)
+                ? nil
+                : .unauthorizedLateWrite
+        }
+
+        if entry.isDeleted {
+            return SharedLedgerPermissionEvaluator.canDeleteEntry(
+                actorID: writerActorID,
+                member: writer,
+                entry: base,
+                book: book,
+                pools: pools,
+                members: members
+            ) ? nil : .unauthorizedLateWrite
+        }
+
+        return SharedLedgerPermissionEvaluator.canEditEntry(
+            actorID: writerActorID,
+            member: writer,
+            entry: base,
+            book: book,
+            pools: pools,
+            members: members
+        ) ? nil : .unauthorizedLateWrite
     }
 
-    /// 仅当核心财务字段完全一致，且非核心字段无同字段冲突时返回自动合并结果。
     private static func attemptThreeWayMerge(
         local: SharedLedgerEntry,
         remote: SharedLedgerEntry,
         base: SharedLedgerEntry
     ) -> SharedLedgerEntry? {
-        // 核心财务字段必须与 base 相比无冲突（若任意两侧同时改动同一核心字段则直接隔离）
-        if hasCoreFinancialDivergence(local: local, remote: remote, base: base) {
+        let localCoreChanged = coreFinancialTupleChanged(local, base: base)
+        let remoteCoreChanged = coreFinancialTupleChanged(remote, base: base)
+        if localCoreChanged && remoteCoreChanged && !coreFinancialTuplesEqual(local, remote) {
             return nil
         }
 
         var combined = base
-        combined.kind = resolveField(base.kind, local.kind, remote.kind)
-        combined.amountMinor = resolveField(base.amountMinor, local.amountMinor, remote.amountMinor)
-        combined.currencyCode = resolveField(base.currencyCode, local.currencyCode, remote.currencyCode)
-        combined.exchangeRateToBookBase = resolveField(base.exchangeRateToBookBase, local.exchangeRateToBookBase, remote.exchangeRateToBookBase)
-        combined.baseAmountMinor = resolveField(base.baseAmountMinor, local.baseAmountMinor, remote.baseAmountMinor)
-        combined.date = resolveField(base.date, local.date, remote.date)
-        combined.payerActorID = resolveField(base.payerActorID, local.payerActorID, remote.payerActorID)
-        combined.sharedPoolID = resolveField(base.sharedPoolID, local.sharedPoolID, remote.sharedPoolID)
-        combined.settlementFromActorID = resolveField(base.settlementFromActorID, local.settlementFromActorID, remote.settlementFromActorID)
-        combined.settlementToActorID = resolveField(base.settlementToActorID, local.settlementToActorID, remote.settlementToActorID)
-        combined.splitMode = resolveField(base.splitMode, local.splitMode, remote.splitMode)
-        combined.splitAllocations = resolveField(base.splitAllocations, local.splitAllocations, remote.splitAllocations)
+        if localCoreChanged && !remoteCoreChanged {
+            copyCoreFinancialTuple(from: local, into: &combined)
+        } else if remoteCoreChanged && !localCoreChanged {
+            copyCoreFinancialTuple(from: remote, into: &combined)
+        }
 
-        // 非核心字段：若双侧同时修改同一非核心字段且取值不同则保守隔离
-        guard let mergedNote = mergeNonCoreField(base.note, local.note, remote.note),
-              let mergedCategoryID = mergeNonCoreField(base.categoryID, local.categoryID, remote.categoryID),
-              let mergedCategoryName = mergeNonCoreField(base.categoryName, local.categoryName, remote.categoryName) else {
+        // 成对校验 categoryID + categoryName
+        let localCatChanged = local.categoryID != base.categoryID || local.categoryName != base.categoryName
+        let remoteCatChanged = remote.categoryID != base.categoryID || remote.categoryName != base.categoryName
+        if localCatChanged && remoteCatChanged && (local.categoryID != remote.categoryID || local.categoryName != remote.categoryName) {
+            return nil
+        } else if localCatChanged && !remoteCatChanged {
+            combined.categoryID = local.categoryID
+            combined.categoryName = local.categoryName
+        } else if remoteCatChanged && !localCatChanged {
+            combined.categoryID = remote.categoryID
+            combined.categoryName = remote.categoryName
+        }
+
+        guard let mergedNote = mergeNonCoreField(base.note, local.note, remote.note) else {
             return nil
         }
         combined.note = mergedNote
-        combined.categoryID = mergedCategoryID
-        combined.categoryName = mergedCategoryName
+
+        // 强制守恒校验：支出分摊合计必须等于 baseAmountMinor
+        if combined.kind == .expense && !combined.splitAllocations.isEmpty {
+            guard let sum = Money.safeSum(combined.splitAllocations.map(\.amountMinor)),
+                  sum == combined.baseAmountMinor else {
+                return nil
+            }
+        }
 
         var mergedTimestamps = base.fieldModifiedAt
         for (key, value) in local.fieldModifiedAt {
@@ -303,7 +396,6 @@ public enum SharedLedgerSyncMergeEngine {
         combined.revision = max(local.revision, remote.revision) + 1
         combined.updatedAt = max(local.updatedAt, remote.updatedAt)
 
-        // 确定性 lastModifiedByActorID，保证交换律
         if local.updatedAt != remote.updatedAt {
             combined.lastModifiedByActorID = local.updatedAt > remote.updatedAt
                 ? local.lastModifiedByActorID
@@ -314,32 +406,40 @@ public enum SharedLedgerSyncMergeEngine {
         return combined
     }
 
-    private static func hasCoreFinancialDivergence(
-        local: SharedLedgerEntry,
-        remote: SharedLedgerEntry,
-        base: SharedLedgerEntry
-    ) -> Bool {
-        func conflicts<T: Equatable>(_ b: T, _ l: T, _ r: T) -> Bool {
-            l != b && r != b && l != r
-        }
-        return conflicts(base.kind, local.kind, remote.kind)
-            || conflicts(base.amountMinor, local.amountMinor, remote.amountMinor)
-            || conflicts(base.currencyCode, local.currencyCode, remote.currencyCode)
-            || conflicts(base.exchangeRateToBookBase, local.exchangeRateToBookBase, remote.exchangeRateToBookBase)
-            || conflicts(base.baseAmountMinor, local.baseAmountMinor, remote.baseAmountMinor)
-            || conflicts(base.date, local.date, remote.date)
-            || conflicts(base.payerActorID, local.payerActorID, remote.payerActorID)
-            || conflicts(base.sharedPoolID, local.sharedPoolID, remote.sharedPoolID)
-            || conflicts(base.settlementFromActorID, local.settlementFromActorID, remote.settlementFromActorID)
-            || conflicts(base.settlementToActorID, local.settlementToActorID, remote.settlementToActorID)
-            || conflicts(base.splitMode, local.splitMode, remote.splitMode)
-            || conflicts(base.splitAllocations, local.splitAllocations, remote.splitAllocations)
+    private static func coreFinancialTuplesEqual(_ a: SharedLedgerEntry, _ b: SharedLedgerEntry) -> Bool {
+        a.kind == b.kind
+            && a.amountMinor == b.amountMinor
+            && a.currencyCode == b.currencyCode
+            && a.exchangeRateToBookBase == b.exchangeRateToBookBase
+            && a.baseAmountMinor == b.baseAmountMinor
+            && a.date == b.date
+            && a.payerActorID == b.payerActorID
+            && a.sharedPoolID == b.sharedPoolID
+            && a.settlementFromActorID == b.settlementFromActorID
+            && a.settlementToActorID == b.settlementToActorID
+            && a.disclosureID == b.disclosureID
+            && a.splitMode == b.splitMode
+            && a.splitAllocations == b.splitAllocations
     }
 
-    private static func resolveField<T: Equatable>(_ base: T, _ local: T, _ remote: T) -> T {
-        if local != base && remote == base { return local }
-        if remote != base && local == base { return remote }
-        return local
+    private static func coreFinancialTupleChanged(_ candidate: SharedLedgerEntry, base: SharedLedgerEntry) -> Bool {
+        !coreFinancialTuplesEqual(candidate, base)
+    }
+
+    private static func copyCoreFinancialTuple(from src: SharedLedgerEntry, into dst: inout SharedLedgerEntry) {
+        dst.kind = src.kind
+        dst.amountMinor = src.amountMinor
+        dst.currencyCode = src.currencyCode
+        dst.exchangeRateToBookBase = src.exchangeRateToBookBase
+        dst.baseAmountMinor = src.baseAmountMinor
+        dst.date = src.date
+        dst.payerActorID = src.payerActorID
+        dst.sharedPoolID = src.sharedPoolID
+        dst.settlementFromActorID = src.settlementFromActorID
+        dst.settlementToActorID = src.settlementToActorID
+        dst.disclosureID = src.disclosureID
+        dst.splitMode = src.splitMode
+        dst.splitAllocations = src.splitAllocations
     }
 
     private static func mergeNonCoreField<T: Equatable>(_ base: T, _ local: T, _ remote: T) -> T? {

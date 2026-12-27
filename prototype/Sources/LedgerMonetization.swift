@@ -1,5 +1,38 @@
 import Foundation
 
+/// 账本类型三枚举：默认日常账本（.personal），零侵入存量个人账本。
+public enum LedgerBookKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case personal
+    case familyShared
+    case groupAA
+
+    public var id: String { rawValue }
+
+    public var chineseTitle: String {
+        switch self {
+        case .personal: return "日常账本"
+        case .familyShared: return "家庭共享"
+        case .groupAA: return "AA 共享"
+        }
+    }
+
+    public var shortBadgeTitle: String {
+        switch self {
+        case .personal: return "日常"
+        case .familyShared: return "家庭共享"
+        case .groupAA: return "AA 共享"
+        }
+    }
+
+    public var englishTitle: String {
+        switch self {
+        case .personal: return "Personal"
+        case .familyShared: return "Family Shared"
+        case .groupAA: return "Group AA"
+        }
+    }
+}
+
 public enum LedgerProFeature: String, Codable, CaseIterable, Identifiable, Sendable {
     case autoMappingRules
     case recurringPlans
@@ -46,7 +79,7 @@ public enum LedgerProFeature: String, Codable, CaseIterable, Identifiable, Senda
         case .premiumNumberFonts: "默认数字字体永久免费，Pro 解锁其余 7 套精排数字字体。"
         case .customBillIcons: "自定义报销、转账、分期等 23 类系统衍生账单图标。"
         case .alternateAppIcons: "默认清瓷主图标免费，Pro 解锁钴蓝、暖茶、石墨黑桌面图标。"
-        case .sharedLedgers: "受邀加入无限免费；免费创建 1 本（2 人），Pro 解锁无限本（6 人）。"
+        case .sharedLedgers: "受邀加入免费；AA 共享免费限开 1 本，家庭共享与多本 AA 为 Pro 专属。"
         case .cloudSync: "iCloud / OneDrive 跨端同步正在规划中，暂未开放。"
         }
     }
@@ -59,7 +92,7 @@ public enum LedgerProFeature: String, Codable, CaseIterable, Identifiable, Senda
         case .premiumNumberFonts: "Default font is free; Pro unlocks 7 additional numeric fonts."
         case .customBillIcons: "Customize 23 system-derived transaction icons."
         case .alternateAppIcons: "Default Celadon icon is free; Pro unlocks 3 alternate app icons."
-        case .sharedLedgers: "Joining is free; Free creates 1 ledger (2 members), Pro unlocks unlimited (6 members)."
+        case .sharedLedgers: "Joining is free; Free creates 1 lifetime AA ledger, Pro unlocks Family Shared and unlimited AA ledgers."
         case .cloudSync: "iCloud & OneDrive sync are planned and not yet available."
         }
     }
@@ -116,17 +149,20 @@ public struct SharedLedgerQuotaConfig: Codable, Equatable, Sendable {
     public let freeSharedBookMaxMembers: Int
     public let proSharedBookMaxMembers: Int
     public let familyTierReservedMaxMembers: Int
+    public let familySharedRequiresPro: Bool
 
     public init(
         freeCreatedSharedBooksLimit: Int = 1,
-        freeSharedBookMaxMembers: Int = 2,
-        proSharedBookMaxMembers: Int = 6,
-        familyTierReservedMaxMembers: Int = 20
+        freeSharedBookMaxMembers: Int = 6,
+        proSharedBookMaxMembers: Int = 12,
+        familyTierReservedMaxMembers: Int = 20,
+        familySharedRequiresPro: Bool = true
     ) {
         self.freeCreatedSharedBooksLimit = freeCreatedSharedBooksLimit
         self.freeSharedBookMaxMembers = freeSharedBookMaxMembers
         self.proSharedBookMaxMembers = proSharedBookMaxMembers
         self.familyTierReservedMaxMembers = familyTierReservedMaxMembers
+        self.familySharedRequiresPro = familySharedRequiresPro
     }
 
     public static let defaultConfig = SharedLedgerQuotaConfig()
@@ -136,14 +172,16 @@ public struct SharedLedgerQuotaConfig: Codable, Equatable, Sendable {
         case freeSharedBookMaxMembers
         case proSharedBookMaxMembers
         case familyTierReservedMaxMembers
+        case familySharedRequiresPro
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         freeCreatedSharedBooksLimit = try container.decodeIfPresent(Int.self, forKey: .freeCreatedSharedBooksLimit) ?? 1
-        freeSharedBookMaxMembers = try container.decodeIfPresent(Int.self, forKey: .freeSharedBookMaxMembers) ?? 2
-        proSharedBookMaxMembers = try container.decodeIfPresent(Int.self, forKey: .proSharedBookMaxMembers) ?? 6
+        freeSharedBookMaxMembers = try container.decodeIfPresent(Int.self, forKey: .freeSharedBookMaxMembers) ?? 6
+        proSharedBookMaxMembers = try container.decodeIfPresent(Int.self, forKey: .proSharedBookMaxMembers) ?? 12
         familyTierReservedMaxMembers = try container.decodeIfPresent(Int.self, forKey: .familyTierReservedMaxMembers) ?? 20
+        familySharedRequiresPro = try container.decodeIfPresent(Bool.self, forKey: .familySharedRequiresPro) ?? true
     }
 
     public func validated() -> SharedLedgerQuotaConfig {
@@ -155,7 +193,8 @@ public struct SharedLedgerQuotaConfig: Codable, Equatable, Sendable {
             freeCreatedSharedBooksLimit: freeBooks,
             freeSharedBookMaxMembers: freeMembers,
             proSharedBookMaxMembers: proMembers,
-            familyTierReservedMaxMembers: familyMembers
+            familyTierReservedMaxMembers: familyMembers,
+            familySharedRequiresPro: familySharedRequiresPro
         )
     }
 }
@@ -287,7 +326,7 @@ public struct LedgerMonetizationConfig: Codable, Equatable, Sendable {
             .premiumNumberFonts: .proOnly,
             .customBillIcons: .proOnly,
             .alternateAppIcons: .proOnly,
-            .sharedLedgers: .planned,
+            .sharedLedgers: .quotaLimited(freeLimit: 1),
             .cloudSync: .planned
         ],
         sharedLedgerQuota: .defaultConfig
@@ -378,6 +417,11 @@ public enum LedgerEntitlementState: Equatable, Sendable {
         case .free: false
         case .promotionalPro, .offlineGracePro, .subscribedPro, .lifetimePro: true
         }
+    }
+
+    public var isPromotional: Bool {
+        if case .promotionalPro = self { return true }
+        return false
     }
 
     public var displayTitle: String {
@@ -486,11 +530,84 @@ public enum LedgerEntitlementEvaluator {
         entitlement: LedgerEntitlementState,
         config: LedgerMonetizationConfig = .defaultConfig
     ) -> LedgerFeatureAccessResult {
-        if entitlement.isPro { return .allowed }
-        let limit = config.validated().sharedLedgerQuota.freeCreatedSharedBooksLimit
-        return max(0, existingOwnedActiveCount) < limit
-            ? .allowed
-            : .locked(feature: .sharedLedgers, freeLimit: limit)
+        evaluateSharedLedgerCreate(
+            kind: .groupAA,
+            existingLifetimeGroupAACount: existingOwnedActiveCount,
+            entitlement: entitlement,
+            config: config
+        )
+    }
+
+    /// v3.0 商业化门禁（4B）：
+    /// - 日常免费无限；
+    /// - 家庭共享 = 仅付费/买断 Pro 专属（promotionalPro 体验卡不可创建永久家庭本）；
+    /// - AA 共享 = 免费按「有效核销额度」限 1 本，Pro 无限。
+    public static func evaluateSharedLedgerCreate(
+        kind: LedgerBookKind,
+        existingLifetimeGroupAACount: Int,
+        entitlement: LedgerEntitlementState,
+        config: LedgerMonetizationConfig = .defaultConfig
+    ) -> LedgerFeatureAccessResult {
+        let quota = config.validated().sharedLedgerQuota
+        switch kind {
+        case .personal:
+            return .allowed
+        case .familyShared:
+            if (entitlement.isPro && !entitlement.isPromotional) || !quota.familySharedRequiresPro {
+                return .allowed
+            }
+            return .locked(feature: .sharedLedgers, freeLimit: nil)
+        case .groupAA:
+            if entitlement.isPro { return .allowed }
+            let limit = quota.freeCreatedSharedBooksLimit
+            return max(0, existingLifetimeGroupAACount) < limit
+                ? .allowed
+                : .locked(feature: .sharedLedgers, freeLimit: limit)
+        }
+    }
+
+    /// 4B 有效核销额度判定：草稿删除可退还，一旦产生真实协作（>=2 真实注册成员 / >=5 笔有效流水 / 结清 / 归档）则永久核销。
+    public static func isQualifiedAAUsage(
+        registeredMemberCount: Int,
+        nonDeletedEntryCount: Int,
+        hasSettlement: Bool,
+        isArchived: Bool
+    ) -> Bool {
+        registeredMemberCount >= 2 || nonDeletedEntryCount >= 5 || hasSettlement || isArchived
+    }
+
+    /// 4B Pro 到期动作真值表判定。
+    public enum SharedLedgerProAction: Sendable {
+        case viewAndExport
+        case settleAndRefund
+        case archiveOrLeave
+        case recordEntry
+        case inviteMember
+        case addPool
+        case unarchiveExcessBook
+        case createBook
+    }
+
+    public static func evaluateSharedLedgerAction(
+        _ action: SharedLedgerProAction,
+        bookKind: LedgerBookKind,
+        isExcessBook: Bool,
+        ownerEntitlement: LedgerEntitlementState,
+        config: LedgerMonetizationConfig = .defaultConfig
+    ) -> LedgerFeatureAccessResult {
+        switch action {
+        case .viewAndExport, .settleAndRefund, .archiveOrLeave, .recordEntry:
+            return .allowed
+        case .inviteMember, .addPool, .unarchiveExcessBook, .createBook:
+            if ownerEntitlement.isPro && (bookKind != .familyShared || !ownerEntitlement.isPromotional) {
+                return .allowed
+            }
+            if bookKind == .familyShared || isExcessBook {
+                let limit = bookKind == .groupAA ? config.validated().sharedLedgerQuota.freeCreatedSharedBooksLimit : nil
+                return .locked(feature: .sharedLedgers, freeLimit: limit)
+            }
+            return .allowed
+        }
     }
 
     public static func evaluateSharedLedgerInvite(
@@ -543,6 +660,7 @@ public enum LedgerRedeemError: LocalizedError, Equatable, Sendable {
     case invalidFormat
     case invalidChecksum
     case alreadyRedeemed
+    case offlineRedemptionUnavailable
 
     public var errorDescription: String? {
         switch self {
@@ -550,6 +668,7 @@ public enum LedgerRedeemError: LocalizedError, Equatable, Sendable {
         case .invalidFormat: "兑换码格式不正确，应为 APOLLO-M30/Y365/LIFE-XXXX-CCCC。"
         case .invalidChecksum: "兑换码校验失败，请核对后重试。"
         case .alreadyRedeemed: "该兑换码已在本设备激活过，不能重复使用。"
+        case .offlineRedemptionUnavailable: "正式版暂不支持离线兑换码校验，请联网核销或通过 App Store 订阅。"
         }
     }
 }
@@ -579,6 +698,9 @@ public enum LedgerRedeemCodeEngine {
         into record: inout LedgerEntitlementRecord,
         now: Date = Date()
     ) -> Result<LedgerRedeemGrant, LedgerRedeemError> {
+        #if !DEBUG
+        return .failure(.offlineRedemptionUnavailable)
+        #else
         let code = normalize(rawCode)
         guard !code.isEmpty else { return .failure(.empty) }
         let parts = code.split(separator: "-").map(String.init)
@@ -623,6 +745,7 @@ public enum LedgerRedeemCodeEngine {
             record.lifetimeSource = .redeemCode
         }
         return .success(grant)
+        #endif
     }
 
     private static func checksum(prefix: String, payload: String) -> String {

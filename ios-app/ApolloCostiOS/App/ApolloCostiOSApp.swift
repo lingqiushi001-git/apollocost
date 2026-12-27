@@ -56,11 +56,26 @@ private struct LedgerSessionView: View {
     let externalURLs: ExternalEntryURLCoordinator
     @Binding var linkMessage: String?
     @StateObject private var monetization = MonetizationCoordinator()
+    @StateObject private var sharedLedger: SharedLedgerCoordinator
+
+    init(controller: AppLedgerController, externalURLs: ExternalEntryURLCoordinator, linkMessage: Binding<String?>) {
+        self.controller = controller
+        self.externalURLs = externalURLs
+        self._linkMessage = linkMessage
+        _sharedLedger = StateObject(
+            wrappedValue: SharedLedgerCoordinator(
+                ledgerDirectory: controller.primaryLedgerURL.deletingLastPathComponent(),
+                isReadOnlyProvider: { [weak controller] in controller?.isViewingRestoredCopy ?? false },
+                personalStoreProvider: { [weak controller] in controller?.store }
+            )
+        )
+    }
 
     var body: some View {
         LedgerRootView(externalURLs: externalURLs, linkMessage: $linkMessage)
             .environmentObject(controller)
             .environmentObject(monetization)
+            .environmentObject(sharedLedger)
             .ledgerPresentationPreferences(store: controller.store)
     }
 }

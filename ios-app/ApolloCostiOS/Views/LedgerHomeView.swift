@@ -4,6 +4,7 @@ import UIKit
 
 struct LedgerHomeView: View {
     @EnvironmentObject private var controller: AppLedgerController
+    @EnvironmentObject private var sharedLedger: SharedLedgerCoordinator
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var sheet: HomeSheet?
@@ -53,6 +54,15 @@ struct LedgerHomeView: View {
     }
 
     var body: some View {
+        if sharedLedger.activeSharedBookID != nil && !controller.isViewingRestoredCopy {
+            SharedLedgerHomeView()
+        } else {
+            personalLedgerHome
+        }
+    }
+
+    @ViewBuilder
+    private var personalLedgerHome: some View {
         let monthRows = TransactionRow.overview(in: period, store: store)
         let visibleRows = selectedDay.map { day in
             monthRows.filter { Calendar.current.isDate($0.entry.accountingDate, inSameDayAs: day) }
@@ -609,50 +619,149 @@ struct LedgerHomeView: View {
 struct LedgerBookPicker: View {
     var managesBooks = false
     @EnvironmentObject private var controller: AppLedgerController
+    @EnvironmentObject private var sharedLedger: SharedLedgerCoordinator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
-    @State private var creating = false
-    @State private var name = ""
-    @State private var preset = 0
     @State private var message: String?
     @State private var renaming: LedgerBook?
     @State private var editedName = ""
+    @State private var sharedSheet: SharedBookSheet?
+    @State private var showArchived = false
+    @State private var pendingArchiveSharedBook: SharedLedgerBook?
+    @State private var archiveWarningText: String?
+
+    private enum SharedBookSheet: String, Identifiable {
+        case create, join
+        var id: Self { self }
+    }
+
+    private var activePersonalBooks: [LedgerBook] {
+        controller.store.books.filter { !$0.isArchived }
+    }
+    private var archivedPersonalBooks: [LedgerBook] {
+        controller.store.books.filter { $0.isArchived }
+    }
+    private var totalArchivedCount: Int {
+        archivedPersonalBooks.count + sharedLedger.archivedBooks.count
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                Section("我的账本") {
-                    ForEach(controller.store.books.filter { !$0.isArchived }) { book in
-                        Button {
-                            controller.store.selectBook(book.id)
-                            if controller.store.activeBookID == book.id { dismiss() }
-                            else { message = controller.store.storageMessage ?? "未能切换账本。" }
-                        } label: {
-                            HStack {
-                                Label(book.name, systemImage: "book.closed.fill").foregroundStyle(theme.text)
-                                Spacer()
-                                if book.id == controller.store.activeBookID { Image(systemName: "checkmark").foregroundStyle(theme.accentText) }
+                #if DEBUG
+                Section {
+                    Button {
+                        sharedLedger.loadDemoSharedLedgers()
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.2.badge.plus.fill")
+                                .font(.title3)
+                                .foregroundStyle(theme.accentText)
+                                .frame(width: 34, height: 34)
+                                .background(theme.soft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("载入共享演示账本")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(theme.accentText)
+                                Text("一键生成「家庭日常」与「冲绳出游 AA」示例")
+                                    .font(.caption)
+                                    .foregroundStyle(theme.muted)
                             }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(theme.muted)
                         }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            if managesBooks {
-                                Button("重命名", systemImage: "pencil") {
-                                    renaming = book
-                                    editedName = book.name
-                                }.tint(theme.accent)
+                        .padding(.vertical, 2)
+                    }
+                    .accessibilityIdentifier("books.loadSharedDemo")
+                }
+                #endif
+
+                Section("日常账本") {
+                    ForEach(activePersonalBooks) { book in
+                        personalBookRow(book)
+                    }
+                }
+
+                Section("共享账本") {
+                    if sharedLedger.activeBooks.isEmpty {
+                        Text("还没有活跃的共享账本").foregroundStyle(theme.muted)
+                    } else {
+                        ForEach(sharedLedger.activeBooks) { book in
+                            Button {
+                                sharedLedger.selectSharedBook(book.id)
+                                dismiss()
+                            } label: {
+                                HStack {
+                                    Label(book.name, systemImage: book.bookKind == .groupAA ? "airplane" : "person.2.fill")
+                                        .foregroundStyle(theme.text)
+                                    bookBadge(book.bookKind.shortBadgeTitle)
+                                    Spacer()
+                                    Text("\(sharedLedger.memberCount(for: book.id))人")
+                                        .font(.caption)
+                                        .foregroundStyle(theme.muted)
+                                    if book.id == sharedLedger.activeSharedBookID {
+                                        Image(systemName: "checkmark").foregroundStyle(theme.accentText)
+                                    }
+                                }
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button("归档", systemImage: "archivebox", role: .destructive) {
+                                    archiveWarningText = sharedLedger.preArchiveWarning(for: book.id)
+                                    pendingArchiveSharedBook = book
+                                }.tint(theme.destructive)
                             }
                         }
                     }
                 }
+
                 Section {
-                    if creating {
-                        Picker("预设分类", selection: $preset) {
-                            ForEach(ReferenceBookPresets.titles.indices, id: \.self) { Text(ReferenceBookPresets.titles[$0]).tag($0) }
-                        }
-                        TextField("账本名称", text: $name)
-                        Button("创建账本", action: create)
-                    } else { Button { creating = true } label: { Label("新建账本", systemImage: "plus") } }
+                    Button { sharedSheet = .create } label: { Label("新建账本（日常 / 家庭 / AA）", systemImage: "plus") }
+                    Button { sharedSheet = .join } label: { Label("通过邀请码加入共享账本", systemImage: "person.badge.plus") }
                 }
+
+                if totalArchivedCount > 0 {
+                    Section {
+                        DisclosureGroup("已归档账本（\(totalArchivedCount)）", isExpanded: $showArchived) {
+                            ForEach(archivedPersonalBooks) { book in
+                                HStack {
+                                    Label(book.name, systemImage: "archivebox").foregroundStyle(theme.muted)
+                                    bookBadge("日常")
+                                    Spacer()
+                                    Button("恢复") {
+                                        controller.store.setBookArchived(book.id, archived: false)
+                                        message = controller.store.bookMessage
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(theme.accentText)
+                                }
+                            }
+                            ForEach(sharedLedger.archivedBooks) { book in
+                                HStack {
+                                    Button {
+                                        sharedLedger.selectSharedBook(book.id)
+                                        dismiss()
+                                    } label: {
+                                        HStack {
+                                            Label(book.name, systemImage: "archivebox").foregroundStyle(theme.muted)
+                                            bookBadge(book.bookKind.shortBadgeTitle)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    Spacer()
+                                    Button("恢复") {
+                                        message = sharedLedger.setBookArchived(false, bookID: book.id)
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(theme.accentText)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if let message { Text(message).foregroundStyle(theme.expense) }
             }
             .navigationTitle(managesBooks ? "多账本管理" : "账本").navigationBarTitleDisplayMode(.inline)
@@ -664,17 +773,77 @@ struct LedgerBookPicker: View {
                 }
                 Button("取消", role: .cancel) {}
             }
+            .confirmationDialog(
+                archiveWarningText == nil ? "归档该共享账本？" : "仍有未结清项或余款",
+                isPresented: Binding(get: { pendingArchiveSharedBook != nil }, set: { if !$0 { pendingArchiveSharedBook = nil } }),
+                titleVisibility: .visible,
+                presenting: pendingArchiveSharedBook
+            ) { book in
+                if archiveWarningText != nil {
+                    Button("打开账本去清账结算") {
+                        sharedLedger.selectSharedBook(book.id)
+                        dismiss()
+                    }
+                }
+                Button(archiveWarningText == nil ? "确认归档" : "仍直接归档", role: .destructive) {
+                    message = sharedLedger.setBookArchived(true, bookID: book.id)
+                    pendingArchiveSharedBook = nil
+                }
+                .foregroundStyle(theme.destructive)
+                Button("取消", role: .cancel) { pendingArchiveSharedBook = nil }
+            } message: { _ in
+                if let archiveWarningText {
+                    Text("\(archiveWarningText)。建议先完成清账结算再归档。")
+                } else {
+                    Text("归档后仅转为只读封存，历史流水与余额完整保留，随时可恢复。")
+                }
+            }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .sheet(item: $sharedSheet) { item in
+                SharedLedgerCreateOrJoinSheet(startsOnJoin: item == .join)
+            }
         }.tint(theme.accentText)
     }
-    private func create() {
-        guard ReferenceBookPresets.available(preset) else { message = "分类模板未能读取。"; return }
-        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let index = preset
-        message = controller.store.addBook(name: title.isEmpty ? ReferenceBookPresets.titles[index] : title,
-                                           symbolName: ReferenceBookPresets.symbols[index], colorHex: ReferenceBookPresets.colors[index],
-                                           categoryPreset: { ReferenceBookPresets.categories(index: index, bookID: $0) ?? [] })
-        if message == nil { dismiss() }
+
+    @ViewBuilder private func personalBookRow(_ book: LedgerBook) -> some View {
+        Button {
+            sharedLedger.returnToPersonalLedger()
+            controller.store.selectBook(book.id)
+            if controller.store.activeBookID == book.id { dismiss() }
+            else { message = controller.store.storageMessage ?? "未能切换账本。" }
+        } label: {
+            HStack {
+                Label(book.name, systemImage: "book.closed.fill").foregroundStyle(theme.text)
+                bookBadge("日常")
+                Spacer()
+                if sharedLedger.activeSharedBookID == nil, book.id == controller.store.activeBookID {
+                    Image(systemName: "checkmark").foregroundStyle(theme.accentText)
+                }
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if managesBooks {
+                Button("重命名", systemImage: "pencil") {
+                    renaming = book
+                    editedName = book.name
+                }.tint(theme.accent)
+            }
+            if activePersonalBooks.count > 1 {
+                Button("归档", systemImage: "archivebox", role: .destructive) {
+                    controller.store.setBookArchived(book.id, archived: true)
+                    message = controller.store.bookMessage
+                }.tint(theme.destructive)
+            }
+        }
+    }
+
+    private func bookBadge(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(theme.muted)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(theme.soft, in: Capsule())
     }
 }
 

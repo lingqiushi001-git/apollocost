@@ -10,6 +10,7 @@ enum AssetPreferences {
 
 struct AssetsView: View {
     @EnvironmentObject private var controller: AppLedgerController
+    @EnvironmentObject private var sharedLedger: SharedLedgerCoordinator
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.ledgerMoneyDisplay) private var moneyDisplay
     @Environment(\.dynamicTypeSize) private var dynamicType
@@ -101,6 +102,9 @@ struct AssetsView: View {
                         ForEach(sections) { section in
                             accountSection(section, cutoff: cutoff)
                         }
+                    }
+                    if !sharedLedger.allSharedPoolsWithBalances.isEmpty {
+                        sharedPoolSection
                     }
                 }
                 .padding(.horizontal, 16)
@@ -483,6 +487,38 @@ struct AssetsView: View {
                                 .background(accountCard)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    private var sharedPoolSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("共享账户（不计入个人净资产）")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(theme.muted)
+                .padding(.horizontal, 6)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(sharedLedger.allSharedPoolsWithBalances, id: \.pool.id) { item in
+                    let amount = display(item.balanceMinor, item.pool.currencyCode)
+                    HStack(spacing: 12) {
+                        Image(systemName: "person.2.fill")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(theme.accentText)
+                            .frame(width: 32, height: 32)
+                            .background(theme.soft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.pool.name).font(.subheadline.weight(.semibold))
+                            Text(item.book.name).font(.caption).foregroundStyle(theme.muted)
+                        }
+                        Spacer()
+                        Text(amount).font(.subheadline.weight(.semibold)).monospacedDigit()
+                    }
+                    .padding(14)
+                    .background(accountCard)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(item.pool.name + "，" + item.book.name)
+                    .accessibilityValue(hidden ? "已隐藏" : amount)
                 }
             }
         }

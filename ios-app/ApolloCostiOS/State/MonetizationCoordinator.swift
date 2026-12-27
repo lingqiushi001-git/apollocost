@@ -127,8 +127,11 @@ final class MonetizationCoordinator: ObservableObject {
         }
     }
 
-    func presentPaywall(for feature: LedgerProFeature? = nil) {
-        presentedPaywall = PaywallPresentation(feature: feature, freeLimit: feature.flatMap { freeLimit(for: $0) })
+    func presentPaywall(for feature: LedgerProFeature? = nil, freeLimit: Int? = nil) {
+        presentedPaywall = PaywallPresentation(
+            feature: feature,
+            freeLimit: freeLimit ?? feature.flatMap { self.freeLimit(for: $0) }
+        )
     }
 
     func isThemeLocked(_ palette: LedgerPalette) -> Bool {

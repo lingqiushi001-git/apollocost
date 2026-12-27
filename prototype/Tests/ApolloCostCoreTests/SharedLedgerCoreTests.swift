@@ -133,14 +133,14 @@ struct SharedLedgerCoreTests {
         #expect(entry.payerDisplayLabel(members: [], pools: []) == "未知付款人")
     }
 
-    @Test("M6 已退出成员 displayNameWithStatus 保留（已退出）后缀")
+    @Test("M6 已退出与已移出成员区分墓碑状态文案")
     func inactiveMemberDisplayName() {
         let active = makeMember("alice", name: "Alice", role: .owner, status: .active)
         let left = makeMember("bob", name: "Bob", role: .member, status: .left)
         let removed = makeMember("carol", name: "Carol", role: .member, status: .removed)
         #expect(active.displayNameWithStatus == "Alice")
         #expect(left.displayNameWithStatus == "Bob（已退出）")
-        #expect(removed.displayNameWithStatus == "Carol（已退出）")
+        #expect(removed.displayNameWithStatus == "Carol（已移出）")
     }
 
     @Test("M7 SharedLedgerLocalStore 完整读写往返且绝对不触碰 ledger.json")
@@ -352,8 +352,8 @@ struct SharedLedgerCoreTests {
         #expect(updated.members.count == 2)
         let removedBob = updated.members.first { $0.actorID == "bob" }
         #expect(removedBob?.status == .removed)
-        #expect(removedBob?.displayNameWithStatus == "Bob（已退出）")
-        #expect(updated.entries.first?.payerDisplayLabel(members: updated.members, pools: []) == "由 Bob（已退出） 付款")
+        #expect(removedBob?.displayNameWithStatus == "Bob（已移出）")
+        #expect(updated.entries.first?.payerDisplayLabel(members: updated.members, pools: []) == "由 Bob（已移出） 付款")
     }
 
     @Test("P8 activity 模式存在未结清余额时默认阻断移出，强制确认可放行")
@@ -860,11 +860,12 @@ struct SharedLedgerCoreTests {
 
     // MARK: - E · P02 商业化配额与到期降级保护（7 项）
 
-    @Test("E1 defaultConfig 中 sharedLedgers 暂设为 .planned 避免未上线售卖承诺")
+    @Test("E1 defaultConfig 中 sharedLedgers 为 .quotaLimited(1)")
     func sharedLedgersFeatureInitiallyPlanned() {
         let config = LedgerMonetizationConfig.defaultConfig
-        #expect(config.policy(for: .sharedLedgers) == .planned)
-        #expect(LedgerEntitlementEvaluator.evaluateAccess(feature: .sharedLedgers, currentCount: 0, entitlement: .lifetimePro(source: .appStore), config: config) == .comingSoon(feature: .sharedLedgers))
+        #expect(config.policy(for: .sharedLedgers) == .quotaLimited(freeLimit: 1))
+        #expect(LedgerEntitlementEvaluator.evaluateAccess(feature: .sharedLedgers, currentCount: 0, entitlement: .lifetimePro(source: .appStore), config: config) == .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateAccess(feature: .sharedLedgers, currentCount: 1, entitlement: .free, config: config) == .locked(feature: .sharedLedgers, freeLimit: 1))
     }
 
     @Test("E2 受邀加入共享账本永久零门槛放行")
@@ -885,15 +886,15 @@ struct SharedLedgerCoreTests {
         #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerCreate(existingOwnedActiveCount: 25, entitlement: .lifetimePro(source: .appStore), config: config) == .allowed)
     }
 
-    @Test("E5 成员上限：免费 2 人放行第 3 人拦截；Pro 6 人放行第 7 人拦截")
+    @Test("E5 成员上限：免费 6 人放行第 7 人拦截；Pro 12 人放行第 13 人拦截")
     func inviteMemberLimits() {
         let config = LedgerMonetizationConfig.defaultConfig
-        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerInvite(currentActiveMemberCount: 1, ownerEntitlement: .free, config: config) == .allowed)
-        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerInvite(currentActiveMemberCount: 2, ownerEntitlement: .free, config: config) == .locked(feature: .sharedLedgers, freeLimit: 2))
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerInvite(currentActiveMemberCount: 5, ownerEntitlement: .free, config: config) == .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerInvite(currentActiveMemberCount: 6, ownerEntitlement: .free, config: config) == .locked(feature: .sharedLedgers, freeLimit: 6))
 
         let pro = LedgerEntitlementState.lifetimePro(source: .appStore)
-        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerInvite(currentActiveMemberCount: 5, ownerEntitlement: pro, config: config) == .allowed)
-        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerInvite(currentActiveMemberCount: 6, ownerEntitlement: pro, config: config) == .locked(feature: .sharedLedgers, freeLimit: 6))
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerInvite(currentActiveMemberCount: 11, ownerEntitlement: pro, config: config) == .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerInvite(currentActiveMemberCount: 12, ownerEntitlement: pro, config: config) == .locked(feature: .sharedLedgers, freeLimit: 12))
     }
 
     @Test("E6 Pro 到期降级保护：历史只读与 AA 结算永不锁死")
@@ -925,8 +926,439 @@ struct SharedLedgerCoreTests {
         let decoded = try JSONDecoder().decode(LedgerMonetizationConfig.self, from: Data(legacyJSON.utf8))
         #expect(decoded.sharedLedgerQuota == .defaultConfig)
         #expect(decoded.sharedLedgerQuota.freeCreatedSharedBooksLimit == 1)
-        #expect(decoded.sharedLedgerQuota.freeSharedBookMaxMembers == 2)
-        #expect(decoded.sharedLedgerQuota.proSharedBookMaxMembers == 6)
+        #expect(decoded.sharedLedgerQuota.freeSharedBookMaxMembers == 6)
+        #expect(decoded.sharedLedgerQuota.proSharedBookMaxMembers == 12)
         #expect(decoded.sharedLedgerQuota.familyTierReservedMaxMembers == 20)
+        #expect(decoded.sharedLedgerQuota.familySharedRequiresPro == true)
+    }
+
+    // MARK: - V2 · 账本类型三枚举、家庭4档权限、AA实时公开、公费池、预算与审计日志（12 项）
+
+    @Test("V1 账本类型三枚举与默认预算周期映射")
+    func bookKindAndDefaultBudgetCycles() {
+        #expect(LedgerBookKind.personal.chineseTitle == "日常账本")
+        #expect(LedgerBookKind.familyShared.chineseTitle == "家庭共享")
+        #expect(LedgerBookKind.groupAA.chineseTitle == "AA 共享")
+        #expect(SharedBudgetCycle.event.chineseTitle == "活动预算")
+        #expect(SharedBudgetCycle.monthly.chineseTitle == "月度预算")
+        #expect(SharedBudgetCycle.yearly.chineseTitle == "年度预算")
+        #expect(LedgerBookKind.familyShared.defaultSharedBudgetCycle == .monthly)
+        #expect(LedgerBookKind.groupAA.defaultSharedBudgetCycle == .event)
+    }
+
+    @Test("V2 新版 P02 商业化门禁：家庭共享 Pro 专属、AA 累计含归档限 1 本、受邀免费")
+    func v2MonetizationMatrix() {
+        let config = LedgerMonetizationConfig.defaultConfig
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerCreate(kind: .personal, existingLifetimeGroupAACount: 99, entitlement: .free, config: config) == .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerCreate(kind: .familyShared, existingLifetimeGroupAACount: 0, entitlement: .free, config: config) == .locked(feature: .sharedLedgers, freeLimit: nil))
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerCreate(kind: .familyShared, existingLifetimeGroupAACount: 0, entitlement: .lifetimePro(source: .appStore), config: config) == .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerCreate(kind: .groupAA, existingLifetimeGroupAACount: 0, entitlement: .free, config: config) == .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerCreate(kind: .groupAA, existingLifetimeGroupAACount: 1, entitlement: .free, config: config) == .locked(feature: .sharedLedgers, freeLimit: 1))
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerCreate(kind: .groupAA, existingLifetimeGroupAACount: 5, entitlement: .lifetimePro(source: .appStore), config: config) == .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerJoin() == .allowed)
+    }
+
+    @Test("V3 家庭开放账户 4 档权限：edit 可 CRUD 他人流水，record 仅改删本人，view 仅看，none 不可见")
+    func familyAccountFourTierPermissions() {
+        let book = SharedLedgerBook(name: "家庭账本", mode: .family, bookKind: .familyShared, ownerActorID: "alice")
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bob = makeMember("bob", name: "Bob", role: .member)
+        let carol = makeMember("carol", name: "Carol", role: .member)
+        let dave = makeMember("dave", name: "Dave", role: .member)
+
+        let familyCard = SharedPoolAccount(
+            bookID: book.id,
+            name: "家庭生活卡",
+            isPublicPool: false,
+            memberPermissions: [
+                "bob": .edit,
+                "carol": .record,
+                "dave": .view
+            ]
+        )
+        let hiddenCard = SharedPoolAccount(bookID: book.id, name: "家庭备用卡", isPublicPool: false, defaultMemberPermission: SharedAccountPermission.none, memberPermissions: [:])
+        let aliceEntry = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 3_000, createdByActorID: "alice", sharedPoolID: familyCard.id)
+
+        #expect(SharedLedgerPermissionEvaluator.canViewAccount(actorID: "bob", member: bob, account: familyCard, book: book))
+        #expect(SharedLedgerPermissionEvaluator.canEditEntry(actorID: "bob", member: bob, entry: aliceEntry, book: book, pools: [familyCard]))
+        #expect(SharedLedgerPermissionEvaluator.canDeleteEntry(actorID: "bob", member: bob, entry: aliceEntry, book: book, pools: [familyCard]))
+
+        #expect(SharedLedgerPermissionEvaluator.canRecordInAccount(actorID: "carol", member: carol, account: familyCard, book: book))
+        #expect(!SharedLedgerPermissionEvaluator.canEditEntry(actorID: "carol", member: carol, entry: aliceEntry, book: book, pools: [familyCard]))
+
+        #expect(SharedLedgerPermissionEvaluator.canViewAccount(actorID: "dave", member: dave, account: familyCard, book: book))
+        #expect(!SharedLedgerPermissionEvaluator.canRecordInAccount(actorID: "dave", member: dave, account: familyCard, book: book))
+
+        #expect(!SharedLedgerPermissionEvaluator.canViewAccount(actorID: "bob", member: bob, account: hiddenCard, book: book))
+        #expect(SharedLedgerPermissionEvaluator.canViewAccount(actorID: "alice", member: alice, account: hiddenCard, book: book))
+    }
+
+    @Test("V4 AA 个人私卡流水硬红线：即便 owner 也不可编辑/删除他人私卡流水")
+    func groupAAPersonalEntryStrictlyOwnerOnly() {
+        let book = SharedLedgerBook(name: "冲绳 AA", mode: .activity, bookKind: .groupAA, ownerActorID: "alice")
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bob = makeMember("bob", name: "Bob", role: .member)
+        let bobEntry = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 5_000, createdByActorID: "bob", payerActorID: "bob")
+
+        #expect(SharedLedgerPermissionEvaluator.canEditEntry(actorID: "bob", member: bob, entry: bobEntry, book: book, pools: []))
+        #expect(!SharedLedgerPermissionEvaluator.canEditEntry(actorID: "alice", member: alice, entry: bobEntry, book: book, pools: []))
+        #expect(!SharedLedgerPermissionEvaluator.canDeleteEntry(actorID: "alice", member: alice, entry: bobEntry, book: book, pools: []))
+    }
+
+    @Test("V5 AA 个人账户永远彻底脱敏（决定 3A：绝不向外披露卡名或余额）")
+    func personalDisclosureThreeLevelsAndRevoke() {
+        let book = SharedLedgerBook(name: "冲绳 AA", mode: .activity, bookKind: .groupAA, ownerActorID: "alice")
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        var disclosure = SharedPersonalAccountDisclosure(bookID: book.id, ownerActorID: "alice", level: .hidden)
+        let entry = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 36_000, createdByActorID: "alice", payerActorID: "alice", disclosureID: disclosure.id)
+
+        #expect(entry.payerDisplayLabel(members: [alice], pools: [], disclosures: [disclosure]) == "由 Alice 付款")
+
+        disclosure.apply(level: .nameOnly, accountName: "旅游小荷包", balanceMinor: 700_000, currencyCode: "CNY", now: Self.fixedDate)
+        #expect(entry.payerDisplayLabel(members: [alice], pools: [], disclosures: [disclosure]) == "由 Alice 付款")
+
+        disclosure.apply(level: .nameAndLiveBalance, accountName: "旅游小荷包", balanceMinor: 700_000, currencyCode: "CNY", now: Self.fixedDate)
+        #expect(entry.payerDisplayLabel(members: [alice], pools: [], disclosures: [disclosure]) == "由 Alice 付款")
+    }
+
+    @Test("V6 AA 公费池 3 档写编策略")
+    func groupAAPublicPoolPolicies() {
+        let book = SharedLedgerBook(name: "冲绳 AA", mode: .activity, bookKind: .groupAA, ownerActorID: "alice")
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bob = makeMember("bob", name: "Bob", role: .member)
+        let carol = makeMember("carol", name: "Carol", role: .member)
+
+        let adminOnlyPool = SharedPoolAccount(bookID: book.id, name: "公费池", isPublicPool: true, poolPolicy: .adminOnly)
+        #expect(SharedLedgerPermissionEvaluator.canViewAccount(actorID: "bob", member: bob, account: adminOnlyPool, book: book))
+        #expect(!SharedLedgerPermissionEvaluator.canRecordInAccount(actorID: "bob", member: bob, account: adminOnlyPool, book: book))
+        #expect(SharedLedgerPermissionEvaluator.canRecordInAccount(actorID: "alice", member: alice, account: adminOnlyPool, book: book))
+
+        let designatedPool = SharedPoolAccount(bookID: book.id, name: "公费池", isPublicPool: true, memberPermissions: ["bob": .edit], poolPolicy: .designatedManagers)
+        let carolPoolEntry = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 2_000, createdByActorID: "carol", sharedPoolID: designatedPool.id)
+        #expect(SharedLedgerPermissionEvaluator.canEditEntry(actorID: "bob", member: bob, entry: carolPoolEntry, book: book, pools: [designatedPool]))
+        #expect(!SharedLedgerPermissionEvaluator.canEditEntry(actorID: "carol", member: carol, entry: SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 1_000, createdByActorID: "bob", sharedPoolID: designatedPool.id), book: book, pools: [designatedPool]))
+    }
+
+    @Test("V7 公费池注资与余款退回严格不计入支出/收入与预算")
+    func poolTransferAndRefundExcludedFromExpenseAndBudget() {
+        let book = SharedLedgerBook(name: "冲绳 AA", mode: .activity, bookKind: .groupAA, budgetCycle: .event, monthlyBudgetMinor: 100_000, ownerActorID: "alice")
+        let pool = SharedPoolAccount(bookID: book.id, name: "冲绳公费池", openingBalanceMinor: 0, isPublicPool: true)
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bob = makeMember("bob", name: "Bob", role: .member)
+
+        let topupA = SharedLedgerEntry(bookID: book.id, kind: .poolTransfer, amountMinor: 50_000, createdByActorID: "alice", payerActorID: "alice", sharedPoolID: pool.id)
+        let topupB = SharedLedgerEntry(bookID: book.id, kind: .poolTransfer, amountMinor: 50_000, createdByActorID: "bob", payerActorID: "bob", sharedPoolID: pool.id)
+        let spend = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 60_000, createdByActorID: "alice", sharedPoolID: pool.id, splitAllocations: [
+            SharedSplitAllocation(actorID: "alice", amountMinor: 30_000),
+            SharedSplitAllocation(actorID: "bob", amountMinor: 30_000)
+        ])
+        let refundA = SharedLedgerEntry(bookID: book.id, kind: .poolRefund, amountMinor: 20_000, createdByActorID: "alice", sharedPoolID: pool.id, settlementToActorID: "alice")
+        let state = SharedLedgerBookState(book: book, members: [alice, bob], pools: [pool], entries: [topupA, topupB, spend, refundA])
+
+        let summary = SharedLedgerSettlementEngine.bookFlowSummary(in: state)
+        #expect(summary.totalExpenseMinor == 60_000)
+        #expect(summary.totalIncomeMinor == 0)
+        #expect(summary.poolBalancesMinor[pool.id] == 20_000)
+
+        let budget = SharedLedgerSettlementEngine.evaluateBudget(in: state)
+        #expect(budget?.spentMinor == 60_000)
+        #expect(budget?.percentUsed == 60)
+        #expect(budget?.alertLevel == .healthy)
+    }
+
+    @Test("V8 公费池余款退回 3 种算法整数分恒等零误差")
+    func poolRefundModesExact() {
+        let book = SharedLedgerBook(name: "冲绳 AA", mode: .activity, bookKind: .groupAA, ownerActorID: "alice")
+        let pool = SharedPoolAccount(bookID: book.id, name: "公费池", openingBalanceMinor: 0, isPublicPool: true)
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bob = makeMember("bob", name: "Bob", role: .member)
+        let topupA = SharedLedgerEntry(bookID: book.id, kind: .poolTransfer, amountMinor: 60_000, createdByActorID: "alice", payerActorID: "alice", sharedPoolID: pool.id)
+        let topupB = SharedLedgerEntry(bookID: book.id, kind: .poolTransfer, amountMinor: 30_000, createdByActorID: "bob", payerActorID: "bob", sharedPoolID: pool.id)
+        let spend = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 30_000, createdByActorID: "alice", sharedPoolID: pool.id, splitAllocations: [
+            SharedSplitAllocation(actorID: "alice", amountMinor: 15_000),
+            SharedSplitAllocation(actorID: "bob", amountMinor: 15_000)
+        ])
+        let state = SharedLedgerBookState(book: book, members: [alice, bob], pools: [pool], entries: [topupA, topupB, spend])
+        // 公费池余款 60_000
+        if case .success(let ratioItems) = SharedLedgerSettlementEngine.planPoolRefund(poolID: pool.id, mode: .byContributionRatio, state: state) {
+            #expect(ratioItems.reduce(Int64(0)) { $0 + $1.amountMinor } == 60_000)
+            #expect(ratioItems.first { $0.actorID == "alice" }?.amountMinor == 40_000)
+            #expect(ratioItems.first { $0.actorID == "bob" }?.amountMinor == 20_000)
+        } else {
+            Issue.record("Expected byContributionRatio success")
+        }
+
+        if case .success(let equalItems) = SharedLedgerSettlementEngine.planPoolRefund(poolID: pool.id, mode: .equalMembers, state: state) {
+            #expect(equalItems.allSatisfy { $0.amountMinor == 30_000 })
+        } else {
+            Issue.record("Expected equalMembers success")
+        }
+
+        if case .success(let diffItems) = SharedLedgerSettlementEngine.planPoolRefund(poolID: pool.id, mode: .byNetContributionDiff, state: state) {
+            #expect(diffItems.reduce(Int64(0)) { $0 + $1.amountMinor } == 60_000)
+            // 水桶削峰：Alice 注资 600、Bob 注资 300，余款 600 => 先削 Alice 300 拉平至 300，剩 300 均分（各 150）=> Alice 450, Bob 150
+            #expect(diffItems.first { $0.actorID == "alice" }?.amountMinor == 45_000)
+            #expect(diffItems.first { $0.actorID == "bob" }?.amountMinor == 15_000)
+        } else {
+            Issue.record("Expected byNetContributionDiff success")
+        }
+    }
+
+    // MARK: - V3 · 审计收口新增回归测试（1C / 2A / 3A / 4B / 5A + 全部 P0/P1）
+
+    @Test("V3-01 水桶削峰不退给未注资者且防只注资不分摊造假债")
+    func waterFillingRefundNeverPaysNonContributorOrCreatesFakeDebt() {
+        let book = SharedLedgerBook(name: "冲绳 AA", mode: .activity, bookKind: .groupAA, ownerActorID: "alice")
+        let pool = SharedPoolAccount(bookID: book.id, name: "公费池", openingBalanceMinor: 0, isPublicPool: true)
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bob = makeMember("bob", name: "Bob", role: .member)
+        let carol = makeMember("carol", name: "Carol", role: .member)
+
+        let aliceFlight = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 300_000, createdByActorID: "alice", payerActorID: "alice", splitAllocations: [
+            SharedSplitAllocation(actorID: "alice", amountMinor: 100_000),
+            SharedSplitAllocation(actorID: "bob", amountMinor: 100_000),
+            SharedSplitAllocation(actorID: "carol", amountMinor: 100_000)
+        ])
+        let bobTopup = SharedLedgerEntry(bookID: book.id, kind: .poolTransfer, amountMinor: 60_000, createdByActorID: "bob", payerActorID: "bob", sharedPoolID: pool.id)
+        let carolTopup = SharedLedgerEntry(bookID: book.id, kind: .poolTransfer, amountMinor: 60_000, createdByActorID: "carol", payerActorID: "carol", sharedPoolID: pool.id)
+        let state = SharedLedgerBookState(book: book, members: [alice, bob, carol], pools: [pool], entries: [aliceFlight, bobTopup, carolTopup])
+
+        guard case .success(let refunds) = SharedLedgerSettlementEngine.planPoolRefund(poolID: pool.id, mode: .byNetContributionDiff, state: state) else {
+            Issue.record("Expected refund success"); return
+        }
+        // Alice 未向公费池注资，绝不退公费给 Alice
+        #expect(refunds.first { $0.actorID == "alice" } == nil)
+        #expect(refunds.first { $0.actorID == "bob" }?.amountMinor == 60_000)
+        #expect(refunds.first { $0.actorID == "carol" }?.amountMinor == 60_000)
+    }
+
+    @Test("V3-02 公费池收入冲减保证退余款后零和守恒且不锁死退群")
+    func poolIncomeOffsetsOwedAndPreservesZeroSum() {
+        let book = SharedLedgerBook(name: "冲绳 AA", mode: .activity, bookKind: .groupAA, ownerActorID: "alice")
+        let pool = SharedPoolAccount(bookID: book.id, name: "公费池", openingBalanceMinor: 0, isPublicPool: true)
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bob = makeMember("bob", name: "Bob", role: .member)
+        let income = SharedLedgerEntry(bookID: book.id, kind: .income, amountMinor: 50_000, createdByActorID: "alice", sharedPoolID: pool.id)
+        let refundA = SharedLedgerEntry(bookID: book.id, kind: .poolRefund, amountMinor: 25_000, createdByActorID: "alice", sharedPoolID: pool.id, settlementToActorID: "alice")
+        let refundB = SharedLedgerEntry(bookID: book.id, kind: .poolRefund, amountMinor: 25_000, createdByActorID: "alice", sharedPoolID: pool.id, settlementToActorID: "bob")
+        let state = SharedLedgerBookState(book: book, members: [alice, bob], pools: [pool], entries: [income, refundA, refundB])
+
+        let balances = SharedLedgerSettlementEngine.memberBalances(in: state)
+        #expect(balances.allSatisfy { $0.netMinor == 0 })
+        #expect(SharedLedgerSettlementEngine.preSettlementPoolCheck(in: state).needsStepOne == false)
+    }
+
+    @Test("V3-03 byContributionRatio 消除 UUID 排序依赖")
+    func contributionRatioOrderIndependent() {
+        let book = SharedLedgerBook(name: "AA", mode: .activity, bookKind: .groupAA, ownerActorID: "alice")
+        let pool = SharedPoolAccount(bookID: book.id, name: "公费池", openingBalanceMinor: 0, isPublicPool: true)
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bob = makeMember("bob", name: "Bob", role: .member)
+        // 刻意把 refund 排在 transfer 前面模拟 UUID 乱序
+        let refundA = SharedLedgerEntry(bookID: book.id, kind: .poolRefund, amountMinor: 40_000, createdByActorID: "alice", sharedPoolID: pool.id, settlementToActorID: "alice")
+        let topupA = SharedLedgerEntry(bookID: book.id, kind: .poolTransfer, amountMinor: 60_000, createdByActorID: "alice", payerActorID: "alice", sharedPoolID: pool.id)
+        let topupB = SharedLedgerEntry(bookID: book.id, kind: .poolTransfer, amountMinor: 20_000, createdByActorID: "bob", payerActorID: "bob", sharedPoolID: pool.id)
+        let state = SharedLedgerBookState(book: book, members: [alice, bob], pools: [pool], entries: [refundA, topupA, topupB])
+
+        guard case .success(let items) = SharedLedgerSettlementEngine.planPoolRefund(poolID: pool.id, mode: .byContributionRatio, state: state) else {
+            Issue.record("Expected refund success"); return
+        }
+        // Alice 净注资 20_000，Bob 净注资 20_000 => 1:1 均分剩余 40_000
+        #expect(items.first { $0.actorID == "alice" }?.amountMinor == 20_000)
+        #expect(items.first { $0.actorID == "bob" }?.amountMinor == 20_000)
+    }
+
+    @Test("V3-04 SharedLedgerCurrency 零小数 JPY/KRW 解析与展示")
+    func zeroDecimalCurrencySupport() {
+        #expect(SharedLedgerCurrency.decimalDigits(for: "JPY") == 0)
+        #expect(SharedLedgerCurrency.decimalDigits(for: "KRW") == 0)
+        #expect(SharedLedgerCurrency.parseMinorUnits("12500", code: "JPY") == 12500)
+        #expect(SharedLedgerCurrency.parseMinorUnits("125.5", code: "JPY") == nil)
+        #expect(SharedLedgerCurrency.display(12500, code: "JPY") == "JP¥12,500")
+        #expect(SharedLedgerCurrency.display(12500, code: "CNY") == "¥125.00")
+    }
+
+    @Test("V3-05 离线托管成员 Guest 创建与认领无缝迁移历史账目")
+    func guestMemberClaimMigratesHistory() {
+        let book = SharedLedgerBook(name: "东京 AA", mode: .activity, bookKind: .groupAA, ownerActorID: "alice")
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let guest = SharedLedgerMember(actorID: "guest-1", displayNameSnapshot: "小王", role: .member, identityKind: .guest)
+        let entry = SharedLedgerEntry(
+            bookID: book.id,
+            kind: .expense,
+            amountMinor: 10_000,
+            createdByActorID: "alice",
+            payerActorID: "guest-1",
+            splitAllocations: [
+                SharedSplitAllocation(actorID: "alice", amountMinor: 5_000),
+                SharedSplitAllocation(actorID: "guest-1", amountMinor: 5_000)
+            ]
+        )
+        let state = SharedLedgerBookState(book: book, members: [alice, guest], entries: [entry])
+        guard case .success(let claimed) = SharedLedgerMemberLifecycle.claimGuestMember(guestActorID: "guest-1", newActorID: "wang-real", newDisplayName: "王明", in: state) else {
+            Issue.record("Expected guest claim success"); return
+        }
+        #expect(claimed.entries[0].payerActorID == "wang-real")
+        #expect(claimed.entries[0].splitAllocations.map(\.actorID).contains("wang-real"))
+        #expect(!claimed.entries[0].splitAllocations.map(\.actorID).contains("guest-1"))
+        #expect(claimed.members.first { $0.actorID == "guest-1" }?.claimedByActorID == "wang-real")
+    }
+
+    @Test("V3-06 canEditEntry 拦截降权作者、归档账户作者及结算/退余款编辑")
+    func canEditEntryBlocksDemotedArchivedAndSystemEntries() {
+        let book = SharedLedgerBook(name: "家庭账本", mode: .family, bookKind: .familyShared, ownerActorID: "alice")
+        let bob = makeMember("bob", name: "Bob", role: .member)
+        let viewer = makeMember("carol", name: "Carol", role: .viewer)
+        let card = SharedPoolAccount(bookID: book.id, name: "家庭卡", isPublicPool: false, defaultMemberPermission: .record, memberPermissions: ["bob": .view, "carol": .edit])
+        let archivedCard = SharedPoolAccount(bookID: book.id, name: "旧卡", isArchived: true, isPublicPool: false, defaultMemberPermission: .record)
+        let bobEntry = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 1000, createdByActorID: "bob", sharedPoolID: card.id)
+        let archivedEntry = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 1000, createdByActorID: "bob", sharedPoolID: archivedCard.id)
+        let settleEntry = SharedLedgerEntry(bookID: book.id, kind: .settlement, amountMinor: 500, createdByActorID: "bob", settlementFromActorID: "bob", settlementToActorID: "alice")
+
+        #expect(!SharedLedgerPermissionEvaluator.canEditEntry(actorID: "bob", member: bob, entry: bobEntry, book: book, pools: [card]))
+        #expect(!SharedLedgerPermissionEvaluator.canEditEntry(actorID: "bob", member: bob, entry: archivedEntry, book: book, pools: [archivedCard]))
+        #expect(!SharedLedgerPermissionEvaluator.canEditEntry(actorID: "bob", member: bob, entry: settleEntry, book: book, pools: []))
+        #expect(SharedLedgerPermissionEvaluator.canDeleteEntry(actorID: "bob", member: bob, entry: settleEntry, book: book, pools: []))
+        // viewer 即使被误配 .edit 也钳制为 .view
+        #expect(SharedLedgerPermissionEvaluator.effectiveAccountPermission(actorID: "carol", member: viewer, account: card, book: book) == .view)
+    }
+
+    @Test("V3-07 三路合并原子财务元组防跨字段拼单与 localOnly 鉴权")
+    func mergeBlocksCrossFieldFinancialSpliceAndUnauthorizedLocal() {
+        let book = SharedLedgerBook(name: "AA", mode: .activity, bookKind: .groupAA, ownerActorID: "alice")
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bobRemoved = makeMember("bob", name: "Bob", role: .member, status: .removed)
+        let pool = SharedPoolAccount(bookID: book.id, name: "公费池", isPublicPool: true, defaultMemberPermission: .record)
+
+        let base = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 30_000, createdByActorID: "alice", revision: 1, payerActorID: nil, sharedPoolID: pool.id)
+        var local = base
+        local.sharedPoolID = nil
+        local.payerActorID = "alice"
+        local.revision = 2
+        var remote = base
+        remote.amountMinor = 40_000
+        remote.baseAmountMinor = 40_000
+        remote.revision = 2
+
+        let res = SharedLedgerSyncMergeEngine.merge(local: [local], remote: [remote], baseSnapshots: [base.id: base], members: [alice], book: book, pools: [pool])
+        #expect(res.conflicts.count == 1)
+        #expect(res.conflicts[0].reason == .sameFieldAmountOrSplit)
+
+        let unauthLocal = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 5_000, createdByActorID: "bob")
+        let res2 = SharedLedgerSyncMergeEngine.merge(local: [unauthLocal], remote: [], baseSnapshots: [:], members: [alice, bobRemoved], book: book, pools: [pool])
+        #expect(res2.mergedEntries.isEmpty)
+        #expect(res2.conflicts.first?.reason == .unauthorizedLateWrite)
+    }
+
+    @Test("V3-08 evaluateBudget 超大金额防溢出崩溃且 AA 人均排除 viewer")
+    func evaluateBudgetOverflowSafeAndExcludesViewer() {
+        let book = SharedLedgerBook(name: "AA", mode: .activity, bookKind: .groupAA, budgetCycle: .event, monthlyBudgetMinor: 1, ownerActorID: "alice")
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bob = makeMember("bob", name: "Bob", role: .member)
+        let viewer = makeMember("carol", name: "Carol", role: .viewer)
+        let huge = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: Int64.max / 2, createdByActorID: "alice")
+        let state = SharedLedgerBookState(book: book, members: [alice, bob, viewer], entries: [huge])
+        let progress = SharedLedgerSettlementEngine.evaluateBudget(in: state)
+        #expect(progress?.alertLevel == .exceeded)
+        #expect(progress?.percentUsed == Int.max)
+
+        let normalBook = SharedLedgerBook(name: "AA", mode: .activity, bookKind: .groupAA, budgetCycle: .event, monthlyBudgetMinor: 20_000, ownerActorID: "alice")
+        let normalState = SharedLedgerBookState(book: normalBook, members: [alice, bob, viewer], entries: [])
+        #expect(SharedLedgerSettlementEngine.evaluateBudget(in: normalState)?.perCapitaBudgetMinor == 10_000)
+    }
+
+    @Test("V3-09 4B 体验卡不可建家庭本与有效核销额度判定")
+    func promotionalCannotCreateFamilyAndQualifiedQuota() {
+        let config = LedgerMonetizationConfig.defaultConfig
+        let promo = LedgerEntitlementState.promotionalPro(expiresAt: Date().addingTimeInterval(86400))
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerCreate(kind: .familyShared, existingLifetimeGroupAACount: 0, entitlement: promo, config: config) == .locked(feature: .sharedLedgers, freeLimit: nil))
+        #expect(!LedgerEntitlementEvaluator.isQualifiedAAUsage(registeredMemberCount: 1, nonDeletedEntryCount: 4, hasSettlement: false, isArchived: false))
+        #expect(LedgerEntitlementEvaluator.isQualifiedAAUsage(registeredMemberCount: 2, nonDeletedEntryCount: 0, hasSettlement: false, isArchived: false))
+        #expect(LedgerEntitlementEvaluator.isQualifiedAAUsage(registeredMemberCount: 1, nonDeletedEntryCount: 5, hasSettlement: false, isArchived: false))
+    }
+
+    @Test("V3-10 SharedLedgerLocalStore 单本损坏隔离加载")
+    func localStoreIsolatesCorruptedBook() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let localStore = SharedLedgerLocalStore(baseDirectory: dir)
+        let goodBook = makeBook(mode: .family)
+        let badID = UUID()
+        try localStore.saveBookState(SharedLedgerBookState(book: goodBook, members: [makeMember("alice", name: "Alice", role: .owner)]))
+        let badDir = localStore.rootDirectory.appendingPathComponent(badID.uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: badDir, withIntermediateDirectories: true)
+        try Data("{corrupted-json".utf8).write(to: badDir.appendingPathComponent("state.json"))
+        var index = try localStore.loadIndex()
+        index.bookIDs.append(badID)
+        try localStore.saveIndex(index)
+
+        let books = try localStore.listBooks()
+        #expect(books.map(\.id) == [goodBook.id])
+        #expect(localStore.corruptedBookIDs == [badID])
+    }
+
+    @Test("V9 共享预算 3 阶色阶预警：healthy / warning / exceeded")
+    func sharedBudgetAlertThresholds() {
+        let baseBook = SharedLedgerBook(name: "家庭日常", mode: .family, bookKind: .familyShared, budgetCycle: .monthly, monthlyBudgetMinor: 10_000, budgetWarningThresholdPercent: 80, ownerActorID: "alice")
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+
+        let e50 = SharedLedgerEntry(bookID: baseBook.id, kind: .expense, amountMinor: 5_000, date: Self.fixedDate, createdByActorID: "alice")
+        let sHealthy = SharedLedgerBookState(book: baseBook, members: [alice], entries: [e50])
+        #expect(SharedLedgerSettlementEngine.evaluateBudget(in: sHealthy, asOf: Self.fixedDate)?.alertLevel == .healthy)
+
+        let e85 = SharedLedgerEntry(bookID: baseBook.id, kind: .expense, amountMinor: 8_500, date: Self.fixedDate, createdByActorID: "alice")
+        let sWarn = SharedLedgerBookState(book: baseBook, members: [alice], entries: [e85])
+        #expect(SharedLedgerSettlementEngine.evaluateBudget(in: sWarn, asOf: Self.fixedDate)?.alertLevel == .warning)
+
+        let e110 = SharedLedgerEntry(bookID: baseBook.id, kind: .expense, amountMinor: 11_000, date: Self.fixedDate, createdByActorID: "alice")
+        let sOver = SharedLedgerBookState(book: baseBook, members: [alice], entries: [e110])
+        #expect(SharedLedgerSettlementEngine.evaluateBudget(in: sOver, asOf: Self.fixedDate)?.alertLevel == .exceeded)
+    }
+
+    @Test("V10 归档与取消归档权限：仅 owner 可操作，归档保留 R08 includesInAssets")
+    func archiveAndUnarchivePermissions() {
+        let book = SharedLedgerBook(name: "家庭日常", mode: .family, bookKind: .familyShared, isArchived: true, ownerActorID: "alice")
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bob = makeMember("bob", name: "Bob", role: .admin)
+        #expect(SharedLedgerPermissionEvaluator.canArchiveOrUnarchiveBook(member: alice, book: book))
+        #expect(!SharedLedgerPermissionEvaluator.canArchiveOrUnarchiveBook(member: bob, book: book))
+
+        let pool = SharedPoolAccount(bookID: book.id, name: "停用卡", isArchived: true, includesInAssets: false, isPublicPool: false)
+        #expect(pool.includesInAssets == false)
+    }
+
+    @Test("V11 操作审计日志并集合并恒定只追加不删除且去重有序")
+    func auditLogMergeAppendOnlyAndDeterministic() {
+        let bookID = UUID()
+        let e1 = SharedLedgerAuditEvent(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, bookID: bookID, actorID: "alice", actorNameSnapshot: "Alice", action: .entryCreated, summary: "新增午餐", timestamp: Self.fixedDate)
+        let e2 = SharedLedgerAuditEvent(id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!, bookID: bookID, actorID: "bob", actorNameSnapshot: "Bob", action: .budgetUpdated, summary: "调整预算", timestamp: Self.fixedDate.addingTimeInterval(60))
+        let e3 = SharedLedgerAuditEvent(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!, bookID: bookID, actorID: "alice", actorNameSnapshot: "Alice", action: .permissionChanged, summary: "授权 Bob 可管理", timestamp: Self.fixedDate.addingTimeInterval(120))
+
+        let merged = SharedLedgerSyncMergeEngine.mergeAuditLogs(local: [e1, e2], remote: [e2, e3])
+        #expect(merged == [e1, e2, e3])
+    }
+
+    @Test("V12 家庭账户 edit 权限成员的远端修改在合并引擎中被合法放行")
+    func mergeAllowsFamilyAccountEditMember() {
+        let book = SharedLedgerBook(name: "家庭日常", mode: .family, bookKind: .familyShared, ownerActorID: "alice")
+        let alice = makeMember("alice", name: "Alice", role: .owner)
+        let bob = makeMember("bob", name: "Bob", role: .member)
+        let card = SharedPoolAccount(bookID: book.id, name: "家庭生活卡", isPublicPool: false, memberPermissions: ["bob": .edit])
+        let base = SharedLedgerEntry(bookID: book.id, kind: .expense, amountMinor: 2_000, createdByActorID: "alice", revision: 1, sharedPoolID: card.id)
+        var bobEdited = base
+        bobEdited.note = "Bob 补备注"
+        bobEdited.lastModifiedByActorID = "bob"
+        bobEdited.revision = 2
+
+        let result = SharedLedgerSyncMergeEngine.merge(
+            local: [base],
+            remote: [bobEdited],
+            baseSnapshots: [base.id: base],
+            members: [alice, bob],
+            book: book,
+            pools: [card]
+        )
+        #expect(result.conflicts.isEmpty)
+        #expect(result.mergedEntries == [bobEdited])
     }
 }

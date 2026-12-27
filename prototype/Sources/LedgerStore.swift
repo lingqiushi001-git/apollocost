@@ -574,7 +574,7 @@ public struct LedgerAssetCurrencyTotals: Equatable, Identifiable, Sendable {
         }
     }
 
-    func setBookArchived(_ bookID: UUID, archived: Bool) {
+    public func setBookArchived(_ bookID: UUID, archived: Bool) {
         guard storageUsable else { bookMessage = "本地数据未能读取，当前不能修改账本。"; return }
         guard books.contains(where: { $0.id == bookID }) else { return }
         if archived && ((storedDocument.installmentPlans ?? []).contains(where: { $0.bookID == bookID }) ||

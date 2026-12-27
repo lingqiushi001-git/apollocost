@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var controller: AppLedgerController
     @EnvironmentObject private var monetization: MonetizationCoordinator
+    @EnvironmentObject private var sharedLedger: SharedLedgerCoordinator
     @Environment(\.ledgerTheme) private var theme
     @Environment(\.locale) private var locale
     @State private var modalRoute: Route?
@@ -515,6 +516,10 @@ struct SettingsView: View {
             #if DEBUG
             Section(ledgerLocalized(locale, "本机账本", "Local ledger")) {
                 Button(Replacement.demo.rawValue) { replacement = .demo }
+                Button(ledgerLocalized(locale, "载入共享演示账本", "Load shared demo ledgers")) {
+                    sharedLedger.loadDemoSharedLedgers()
+                    onReturnToLedger()
+                }
                 Button(Replacement.clear.rawValue, role: .destructive) { replacement = .clear }
             }
             #endif
@@ -547,9 +552,11 @@ struct SettingsView: View {
         case .password:
             AppLockSettingsView()
         case .cloud:
-            plannedInfoView(destination,
-                            "当前账本保存在本机。Phase 5 将使用 ApolloCost 自有的 iCloud 私有同步空间。",
-                            "Your ledger is stored on this device. Phase 5 will use ApolloCost’s own private iCloud sync container.")
+            plannedInfoView(
+                destination,
+                "当前账本保存在本机。本机已保存 \(sharedLedger.books.count) 本共享账本。Phase 5 将使用 ApolloCost 自有的 iCloud 私有同步空间，并通过 CloudKit CKShare 邀请成员；共享账本同步尚未接入云端。",
+                "Your ledger is stored on this device. \(sharedLedger.books.count) shared ledger(s) are saved locally. Phase 5 will use ApolloCost’s own private iCloud sync container and CloudKit CKShare invitations; shared ledger sync is not yet connected to the cloud."
+            )
         case .locationAndMap:
             plannedInfoView(destination,
                             "记账位置与记账地图已纳入 Backlog，默认关闭定位权限；开放后仅在主动记录地点时申请。",
