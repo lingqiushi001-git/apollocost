@@ -40,6 +40,13 @@ struct PaywallPresentation: Identifiable, Equatable {
     let id = UUID()
     let feature: LedgerProFeature?
     let freeLimit: Int?
+    let contextHint: String?
+
+    init(feature: LedgerProFeature?, freeLimit: Int?, contextHint: String? = nil) {
+        self.feature = feature
+        self.freeLimit = freeLimit
+        self.contextHint = contextHint
+    }
 }
 
 @MainActor
@@ -127,10 +134,11 @@ final class MonetizationCoordinator: ObservableObject {
         }
     }
 
-    func presentPaywall(for feature: LedgerProFeature? = nil, freeLimit: Int? = nil) {
+    func presentPaywall(for feature: LedgerProFeature? = nil, freeLimit: Int? = nil, contextHint: String? = nil) {
         presentedPaywall = PaywallPresentation(
             feature: feature,
-            freeLimit: freeLimit ?? feature.flatMap { self.freeLimit(for: $0) }
+            freeLimit: freeLimit ?? feature.flatMap { self.freeLimit(for: $0) },
+            contextHint: contextHint
         )
     }
 

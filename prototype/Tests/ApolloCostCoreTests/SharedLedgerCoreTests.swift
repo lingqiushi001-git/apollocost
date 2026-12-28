@@ -1361,4 +1361,52 @@ struct SharedLedgerCoreTests {
         #expect(result.conflicts.isEmpty)
         #expect(result.mergedEntries == [bobEdited])
     }
+
+    @Test("V13 共享账本币种感知错误文案正确格式化 JPY 零小数金额")
+    func currencyAwareErrorMessagesFormatZeroDecimalCurrencies() {
+        let memberMsg = SharedMemberLifecycleError.unsettledBalanceBlocked(amountMinor: -1_000)
+            .localizedMessage(currencyCode: "JPY")
+        #expect(memberMsg.contains("JP¥1,000"))
+        #expect(!memberMsg.contains("¥10.00"))
+
+        let splitMsg = SharedSplitError.exactAmountMismatch(expected: 1_000, actual: 900)
+            .localizedMessage(currencyCode: "JPY")
+        #expect(splitMsg.contains("JP¥1,000"))
+        #expect(splitMsg.contains("JP¥900"))
+        #expect(!splitMsg.contains("¥10.00"))
+    }
+
+    @Test("V14 Pro 到期动作真值表与体验卡家庭本门禁")
+    func proExpiryActionTruthTableAndPromotionalFamilyGate() {
+        let free = LedgerEntitlementState.free
+        let promo = LedgerEntitlementState.promotionalPro(expiresAt: Self.fixedDate.addingTimeInterval(86_400))
+        let pro = LedgerEntitlementState.lifetimePro(source: .appStore)
+
+        // 免费第 1 本 AA 允许扩容与恢复
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.addPool, bookKind: .groupAA, isExcessBook: false, ownerEntitlement: free) == .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.inviteMember, bookKind: .groupAA, isExcessBook: false, ownerEntitlement: free) == .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.unarchiveExcessBook, bookKind: .groupAA, isExcessBook: false, ownerEntitlement: free) == .allowed)
+
+        // Pro 到期后，家庭本与超额第 2 本 AA 冻结新增账户、邀人扩容与恢复，但允许查看/清账/归档/记账
+        for kind in [LedgerBookKind.familyShared, LedgerBookKind.groupAA] {
+            let excess = kind == .groupAA
+            #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.viewAndExport, bookKind: kind, isExcessBook: excess, ownerEntitlement: free) == .allowed)
+            #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.settleAndRefund, bookKind: kind, isExcessBook: excess, ownerEntitlement: free) == .allowed)
+            #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.archiveOrLeave, bookKind: kind, isExcessBook: excess, ownerEntitlement: free) == .allowed)
+            #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.recordEntry, bookKind: kind, isExcessBook: excess, ownerEntitlement: free) == .allowed)
+
+            #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.addPool, bookKind: kind, isExcessBook: excess, ownerEntitlement: free) != .allowed)
+            #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.inviteMember, bookKind: kind, isExcessBook: excess, ownerEntitlement: free) != .allowed)
+            #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.unarchiveExcessBook, bookKind: kind, isExcessBook: excess, ownerEntitlement: free) != .allowed)
+        }
+
+        // 体验卡不可创建或扩容家庭共享本
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerCreate(kind: .familyShared, existingLifetimeGroupAACount: 0, entitlement: promo) != .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.addPool, bookKind: .familyShared, isExcessBook: false, ownerEntitlement: promo) != .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.inviteMember, bookKind: .familyShared, isExcessBook: false, ownerEntitlement: promo) != .allowed)
+
+        // 正式 Pro 全部放行
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.addPool, bookKind: .familyShared, isExcessBook: false, ownerEntitlement: pro) == .allowed)
+        #expect(LedgerEntitlementEvaluator.evaluateSharedLedgerAction(.unarchiveExcessBook, bookKind: .groupAA, isExcessBook: true, ownerEntitlement: pro) == .allowed)
+    }
 }

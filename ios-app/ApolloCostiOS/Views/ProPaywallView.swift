@@ -172,7 +172,7 @@ struct ProPaywallView: View {
                 .frame(width: 30, height: 30)
                 .background(theme.soft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(presentation.freeLimit.map { "免费版上限 \($0) 条 · \(feature.chineseTitle)" } ?? "Pro 专享 · \(feature.chineseTitle)")
+                Text(presentation.contextHint ?? presentation.freeLimit.map { "免费版上限 \($0) 条 · \(feature.chineseTitle)" } ?? "Pro 专享 · \(feature.chineseTitle)")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(theme.text)
                 Text(feature.chineseDetail)

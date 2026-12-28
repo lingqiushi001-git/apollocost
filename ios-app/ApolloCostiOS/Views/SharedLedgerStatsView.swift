@@ -45,6 +45,9 @@ struct SharedLedgerStatsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 periodPicker
+                if selectedPeriod != .all {
+                    periodStepper
+                }
                 if isGroupAA {
                     StatisticsChoicePicker(
                         title: "统计视角",
@@ -114,11 +117,54 @@ struct SharedLedgerStatsView: View {
         )
     }
 
+    private var periodStepper: some View {
+        HStack {
+            Button { shiftStatsPeriod(-1) } label: {
+                Image(systemName: "chevron.left").frame(width: 36, height: 36)
+            }
+            .accessibilityLabel(selectedPeriod == .year ? "上一年" : "上个月")
+            Spacer()
+            Button { controller.month = Date() } label: {
+                if selectedPeriod == .year {
+                    Text(controller.month, format: .dateTime.year())
+                        .font(.subheadline.bold()).monospacedDigit()
+                } else {
+                    Text(monthPeriod.start, format: .dateTime.year().month())
+                        .font(.subheadline.bold()).monospacedDigit()
+                }
+            }
+            Spacer()
+            Button { shiftStatsPeriod(1) } label: {
+                Image(systemName: "chevron.right").frame(width: 36, height: 36)
+            }
+            .accessibilityLabel(selectedPeriod == .year ? "下一年" : "下个月")
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(theme.card, in: Capsule())
+        .overlay { Capsule().strokeBorder(theme.hairline, lineWidth: 0.7) }
+    }
+
+    private func shiftStatsPeriod(_ step: Int) {
+        let component: Calendar.Component = selectedPeriod == .year ? .year : .month
+        let base = selectedPeriod == .year ? controller.month : monthPeriod.start
+        if let date = Calendar.current.date(byAdding: component, value: step, to: base) {
+            controller.month = date
+        }
+    }
+
     private var overviewCard: some View {
         if isGroupAA && selectedPerspective == .myShare {
             let myTotal = myShareTotal
             let teamTotal = teamFlowTotals.expense
-            let pct = teamTotal > 0 ? Int((myTotal * 100) / teamTotal) : 0
+            let pct: Int = {
+                guard teamTotal > 0, myTotal > 0 else { return 0 }
+                let product = UInt64(myTotal).multipliedFullWidth(by: 100)
+                if product.high >= UInt64(teamTotal) { return Int.max }
+                let (q, _) = UInt64(teamTotal).dividingFullWidth(product)
+                return Int(min(q, UInt64(Int.max)))
+            }()
             return AnyView(
                 VStack(alignment: .leading, spacing: 10) {
                     Text("我的实际分摊").font(.headline)
@@ -147,10 +193,18 @@ struct SharedLedgerStatsView: View {
             return AnyView(
                 VStack(alignment: .leading, spacing: 12) {
                     Text(isGroupAA ? "团队收支概览" : "收支概览").font(.headline)
-                    HStack {
-                        metric("支出", totals.expense, theme.expense)
-                        metric("收入", totals.income, theme.income)
-                        metric("结余", totals.net, theme.accentText)
+                    if dynamicType.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 8) {
+                            metric("支出", totals.expense, theme.expense)
+                            metric("收入", totals.income, theme.income)
+                            metric("结余", totals.net, theme.accentText)
+                        }
+                    } else {
+                        HStack {
+                            metric("支出", totals.expense, theme.expense)
+                            metric("收入", totals.income, theme.income)
+                            metric("结余", totals.net, theme.accentText)
+                        }
                     }
                     Text("结清、转入公费与余款退回不计入收支或预算。")
                         .font(.caption)

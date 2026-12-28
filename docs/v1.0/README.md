@@ -45,7 +45,7 @@ date: 2026-12-28
 | **iOS P9 v2** | 统一卡片式「周期管理」（默认可视化/列表切换、全类型叠卡与提醒、12 个月预测 `支出/收入` 轻切换，`721311e`） | **已完成（已推送）** | [交互定案第十七节](./IOS_1.0_IA_AND_UX_REDESIGN.md) |
 | **「我的」目录重构** | 精简为 4 组 8 一级（均四字、无副标），拆分记账体验与首页显示，批量分摊归入报销规则，系统图标更名账单图标（`c4e714e`） | **已完成（已推送）** | [交互定案第十八节](./IOS_1.0_IA_AND_UX_REDESIGN.md) |
 | **iOS P02** | 配置化会员体系、StoreKit 2 清瓷付费墙（¥4.9/月·¥29.9/年·¥59.9 永久）、本地任务中心、兑换码激活、4 配色桌面图标与全站 `免费 / Pro` 标记 | **已完成（本地门禁全绿 + `Apollo Cost` 6 屏验收）** | [交互定案第十八节](./IOS_1.0_IA_AND_UX_REDESIGN.md) |
-| **Shared Ledger v3.0 一期 MVP** | 共同记账 / 共享账本（家庭共享 + AA 共享）、离线 Guest 托管与一键认领、AA 私账脱敏、单本单币种（7 币种含 JPY/KRW 0 位小数）、两阶段零和清账与独立 `shared-ledgers/` 存储（不改 Schema v45） | **本地闭环已落地，待发布上线标准走查与真机/实屏验收**（2026-12-28：Core `13 XCTest + 263 Swift Testing / 29 suites`、核心回归 1–4 `18/265/64/146`、迁移 `32/32`、备份 `57/57`、冒烟 `7/7`、`ApolloCostiOS` Debug 模拟器 `BUILD SUCCEEDED`） | [SHARED_LEDGER_DESIGN_SPEC.md](./SHARED_LEDGER_DESIGN_SPEC.md) |
+| **Shared Ledger v3.0 一期 MVP** | 共同记账 / 共享账本（家庭共享 + AA 共享）、本机多人协同（Option A：云端邀请标「暂未开放」）、离线 Guest 托管与代记公费、AA 私账脱敏、单本单币种（7 币种含 JPY/KRW 0 位小数）、两阶段零和清账与独立 `shared-ledgers/` 存储（不改 Schema v45） | **一期本机多人协同版 P0/P1/P2 审计项已全部整改验证，待真机/模拟器实屏终检** | [SHARED_LEDGER_DESIGN_SPEC.md](./SHARED_LEDGER_DESIGN_SPEC.md) |
 | **Phase 6** | AI 对话助手 / 智能分析（iOS 1.0 底栏与设置已按定案暂时隐藏 `✦` 入口，保留 Core 字段兼容） | **明确延后** | — |
 
 > 注：Phase 3 验收按交付切片拆分为 `PHASE3A_VERIFICATION.md` 与 `PHASE3B_VERIFICATION.md`，无独立的 `PHASE3_VERIFICATION.md`。

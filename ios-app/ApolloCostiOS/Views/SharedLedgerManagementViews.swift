@@ -170,7 +170,7 @@ struct SharedLedgerSettlementSheet: View {
                                         .buttonStyle(.plain)
                                     }
                                 case .failure(let error):
-                                    Text(error.localizedDescription)
+                                    Text(error.localizedMessage(currencyCode: currencyCode))
                                         .font(.footnote)
                                         .foregroundStyle(theme.destructive)
                                 }
@@ -268,7 +268,23 @@ struct SharedLedgerSettlementSheet: View {
                 titleVisibility: .visible,
                 presenting: pendingTransfer
             ) { transfer in
-                Button("标记已结清（不关联私卡）") {
+                if (sharedLedger.currentActorID == transfer.fromActorID || sharedLedger.currentActorID == transfer.toActorID),
+                   SharedLedgerCurrency.decimalDigits(for: currencyCode) == 2 {
+                    ForEach(controller.store.accounts.filter {
+                        !$0.isArchived && $0.selectableForRecords != false && $0.currencyCode.uppercased() == currencyCode.uppercased()
+                    }) { account in
+                        Button("标记已结清并同步到「\(account.name)」") {
+                            _ = sharedLedger.recordSettlement(
+                                from: transfer.fromActorID,
+                                to: transfer.toActorID,
+                                amountMinor: transfer.amountMinor,
+                                personalAccountID: account.id
+                            )
+                            pendingTransfer = nil
+                        }
+                    }
+                }
+                Button("仅标记已结清（不关联私卡）") {
                     _ = sharedLedger.recordSettlement(
                         from: transfer.fromActorID,
                         to: transfer.toActorID,
@@ -359,7 +375,10 @@ struct SharedLedgerMembersAndSettingsView: View {
                     Section("账本信息") {
                         LabeledContent("账本类型", value: book.bookKind.chineseTitle)
                         LabeledContent("结算币种", value: "\(SharedLedgerCurrency.chineseName(book.baseCurrencyCode))（\(book.baseCurrencyCode)）")
-                        LabeledContent("邀请码", value: sharedLedger.invitationCode(for: book.id))
+                        LabeledContent("协同模式", value: "本机多人协同（云同步暂未开放）")
+                        #if DEBUG
+                        LabeledContent("本地调试邀请码", value: sharedLedger.invitationCode(for: book.id))
+                        #endif
                         LabeledContent("活跃成员", value: "\(state?.members.filter { $0.status == .active }.count ?? 0) 人")
                     }
 
@@ -426,20 +445,50 @@ struct SharedLedgerMembersAndSettingsView: View {
                 if canManage {
                     Section("添加成员") {
                         HStack {
-                            TextField("添加离线成员（免装 App，可代记）", text: $guestName)
+                            TextField("添加协同成员（免装 App，支持代记）", text: $guestName)
                             Button("添加") {
-                                let err = sharedLedger.addGuestMember(name: guestName)
-                                message = err ?? "已添加离线成员，可在记账时选择代记。"
-                                if err == nil { guestName = "" }
+                                let result = sharedLedger.addGuestMember(
+                                    name: guestName,
+                                    ownerEntitlement: monetization.entitlementState,
+                                    config: monetization.config
+                                )
+                                switch result {
+                                case .allowed:
+                                    guestName = ""
+                                    message = "已添加协同成员，可在记账与转入公费时选择代记。"
+                                case .permissionDenied(let reason):
+                                    message = reason
+                                case .locked(let feature, let limit, let hint):
+                                    monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+                                case .comingSoon:
+                                    message = "云同步将在后续开放。"
+                                }
                             }
                         }
-                        TextField("邀请已装 App 成员称呼", text: $inviteName)
+                        LabeledContent("多设备云端邀请") {
+                            Text("暂未开放")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(theme.muted)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(theme.soft, in: Capsule())
+                        }
+                        Text("多设备实时协同将随 iCloud 同步上线，届时支持同伴一键认领现有历史账目。")
+                            .font(.caption)
+                            .foregroundStyle(theme.muted)
+
+                        #if DEBUG
+                        Divider()
+                        Text("本地调试：模拟实名成员加入")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.muted)
+                        TextField("模拟成员称呼", text: $inviteName)
                         Picker("角色", selection: $inviteRole) {
                             Text("普通成员").tag(SharedBookRole.member)
                             Text("只读成员").tag(SharedBookRole.viewer)
                             Text("管理员").tag(SharedBookRole.admin)
                         }
-                        Button("生成邀请加入") {
+                        Button("模拟成员加入") {
                             let result = sharedLedger.inviteMember(
                                 name: inviteName,
                                 role: inviteRole,
@@ -452,12 +501,13 @@ struct SharedLedgerMembersAndSettingsView: View {
                                 message = sharedLedger.lastError ?? "已添加成员。"
                             case .permissionDenied(let reason):
                                 message = reason
-                            case .locked(let feature, let limit):
-                                monetization.presentPaywall(for: feature, freeLimit: limit)
+                            case .locked(let feature, let limit, let hint):
+                                monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
                             case .comingSoon:
                                 message = "云同步将在后续开放。"
                             }
                         }
+                        #endif
                     }
                 }
 
@@ -511,9 +561,24 @@ struct SharedLedgerMembersAndSettingsView: View {
                         }
                         Button(isGroupAA ? "新增公费池" : "新增家庭共用账户") {
                             let minor: Int64 = isGroupAA ? 0 : (SharedLedgerCurrency.parseMinorUnits(poolOpeningText, code: currencyCode) ?? -1)
-                            let err = sharedLedger.addSharedPool(name: poolName, openingBalanceMinor: minor)
-                            message = err ?? "已创建。"
-                            if err == nil { poolName = ""; poolOpeningText = "0" }
+                            let result = sharedLedger.addSharedPool(
+                                name: poolName,
+                                openingBalanceMinor: minor,
+                                ownerEntitlement: monetization.entitlementState,
+                                config: monetization.config
+                            )
+                            switch result {
+                            case .allowed:
+                                poolName = ""
+                                poolOpeningText = "0"
+                                message = "已创建。"
+                            case .permissionDenied(let reason):
+                                message = reason
+                            case .locked(let feature, let limit, let hint):
+                                monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+                            case .comingSoon:
+                                message = "云同步将在后续开放。"
+                            }
                         }
                     }
                 }
@@ -543,7 +608,22 @@ struct SharedLedgerMembersAndSettingsView: View {
                     if let book = state?.book, canArchiveBook {
                         if book.isArchived {
                             Button("取消归档（恢复为活跃账本）") {
-                                message = sharedLedger.setBookArchived(false, bookID: book.id) ?? "已恢复账本。"
+                                let result = sharedLedger.setBookArchived(
+                                    false,
+                                    bookID: book.id,
+                                    ownerEntitlement: monetization.entitlementState,
+                                    config: monetization.config
+                                )
+                                switch result {
+                                case .allowed:
+                                    message = "已恢复账本。"
+                                case .permissionDenied(let reason):
+                                    message = reason
+                                case .locked(let feature, let limit, let hint):
+                                    monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+                                case .comingSoon:
+                                    message = "云同步将在后续开放。"
+                                }
                             }
                             .foregroundStyle(theme.accentText)
                         } else {
@@ -606,7 +686,22 @@ struct SharedLedgerMembersAndSettingsView: View {
                 }
                 Button(archiveWarningText == nil ? "确认封存归档" : "仍直接归档", role: .destructive) {
                     if let bookID = state?.book.id {
-                        message = sharedLedger.setBookArchived(true, bookID: bookID) ?? "账本已封存归档。"
+                        let result = sharedLedger.setBookArchived(
+                            true,
+                            bookID: bookID,
+                            ownerEntitlement: monetization.entitlementState,
+                            config: monetization.config
+                        )
+                        switch result {
+                        case .allowed:
+                            message = "账本已封存归档。"
+                        case .permissionDenied(let reason):
+                            message = reason
+                        case .locked(let feature, let limit, let hint):
+                            monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+                        case .comingSoon:
+                            message = "云同步将在后续开放。"
+                        }
                     }
                 }
                 .foregroundStyle(theme.destructive)
@@ -813,6 +908,7 @@ struct SharedLedgerCreateOrJoinSheet: View {
     var body: some View {
         NavigationStack {
             LedgerForm {
+                #if DEBUG
                 Section {
                     StatisticsChoicePicker(
                         title: "操作",
@@ -822,6 +918,7 @@ struct SharedLedgerCreateOrJoinSheet: View {
                     )
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 }
+                #endif
 
                 if tab == .create {
                     Section("账本类型与名称") {
@@ -909,7 +1006,11 @@ struct SharedLedgerCreateOrJoinSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
             .onAppear {
+                #if DEBUG
                 tab = startsOnJoin ? .join : .create
+                #else
+                tab = .create
+                #endif
             }
         }
         .tint(theme.accentText)
@@ -920,9 +1021,9 @@ struct SharedLedgerCreateOrJoinSheet: View {
         case .personal:
             return "单人日常记账，免费无限创建，个人资产独立保管。"
         case .groupAA:
-            return "适合出游、合租与朋友聚餐：免费支持 1 本（最多 6 人），建错未协作的草稿删除可退还额度，受邀加入永久免费。"
+            return "适合出游、合租与聚餐：支持本机多人协同代记与 AA 清账（免费 1 本、最多 6 人，草稿删退额度）；多设备实时同步将随 iCloud 上线。"
         case .familyShared:
-            return "付费/买断 Pro 专属创建（受邀家人免费）：放入共享本的账户全员可见、成员可记账并改删本人记录。"
+            return "付费/买断 Pro 专享创建：当前支持本机家庭多人协同代记，账户全员可见；多设备实时同步将随 iCloud 上线。"
         }
     }
 
@@ -974,7 +1075,15 @@ struct SharedLedgerCreateOrJoinSheet: View {
         case .allowed:
             if let err = sharedLedger.lastError { message = err } else { dismiss() }
         case .locked(let feature, let limit):
-            monetization.presentPaywall(for: feature, freeLimit: limit)
+            let hint: String
+            if selectedKind == .familyShared {
+                hint = monetization.entitlementState.isPromotional
+                    ? "积分体验卡不支持创建家庭共享账本，升级付费 Pro 即可开启"
+                    : "家庭共享账本为付费/买断 Pro 专享"
+            } else {
+                hint = "免费版已使用 \(limit ?? 1) 本有效 AA 账本额度，升级 Pro 解锁无限本"
+            }
+            monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
         case .comingSoon:
             message = "云同步将在后续开放。"
         }

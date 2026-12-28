@@ -500,7 +500,7 @@ struct AssetsView: View {
                 .padding(.horizontal, 6)
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(sharedLedger.allSharedPoolsWithBalances, id: \.pool.id) { item in
-                    let amount = display(item.balanceMinor, item.pool.currencyCode)
+                    let amount = hidden ? "••••" : SharedLedgerCurrency.display(item.balanceMinor, code: item.pool.currencyCode)
                     HStack(spacing: 12) {
                         Image(systemName: "person.2.fill")
                             .font(.system(size: 14, weight: .medium))

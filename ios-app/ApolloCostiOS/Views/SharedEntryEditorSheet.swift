@@ -116,27 +116,35 @@ struct SharedEntryEditorSheet: View {
                         }
                     }
 
-                    if (kind == .pool || paymentSource == .personal) && !guestMembers.isEmpty && kind != .pool {
-                        Picker("付款人", selection: $selectedGuestPayerID) {
-                            Text("我（本人付款）").tag(Optional<String>.none)
+                    if !guestMembers.isEmpty && (kind == .pool || paymentSource == .personal) {
+                        Picker(kind == .pool ? "出资人" : "付款人", selection: $selectedGuestPayerID) {
+                            Text(kind == .pool ? "我（本人出资）" : "我（本人付款）").tag(Optional<String>.none)
                             ForEach(guestMembers) { guest in
                                 Text("代记：\(guest.displayNameSnapshot)").tag(Optional(guest.actorID))
                             }
                         }
                     }
 
-                    if kind == .pool || (paymentSource == .personal && selectedGuestPayerID == nil) {
-                        Picker("扣款个人账户（可选）", selection: $selectedAccountID) {
-                            Text("暂不关联").tag(Optional<UUID>.none)
-                            ForEach(personalAccounts) { account in
-                                Text(account.name).tag(Optional(account.id))
+                    if (kind == .pool || paymentSource == .personal) && selectedGuestPayerID == nil {
+                        if personalAccounts.isEmpty {
+                            Text(SharedLedgerCurrency.decimalDigits(for: currencyCode) != 2
+                                 ? "个人主账本暂不支持联动\(SharedLedgerCurrency.chineseName(currencyCode))，本笔仅记录于当前共享账本。"
+                                 : "暂无同币种（\(currencyCode)）个人账户，本笔仅记录于当前共享账本。")
+                                .font(.caption)
+                                .foregroundStyle(theme.muted)
+                        } else {
+                            Picker("扣款个人账户（可选）", selection: $selectedAccountID) {
+                                Text("暂不关联").tag(Optional<UUID>.none)
+                                ForEach(personalAccounts) { account in
+                                    Text(account.name).tag(Optional(account.id))
+                                }
                             }
+                            Text("你的个人账户名与余额始终对其他成员保密。")
+                                .font(.caption)
+                                .foregroundStyle(theme.muted)
                         }
-                        Text("你的个人账户名与余额始终对其他成员保密。")
-                            .font(.caption)
-                            .foregroundStyle(theme.muted)
                     } else if selectedGuestPayerID != nil {
-                        Text("代离线成员记账仅计入本账本分摊，不会扣减任何人的个人账户。")
+                        Text("代协同成员记账仅计入本账本分摊或出资，不会扣减任何人的个人账户。")
                             .font(.caption)
                             .foregroundStyle(theme.muted)
                     }
@@ -206,7 +214,12 @@ struct SharedEntryEditorSheet: View {
     }
 
     private var personalAccounts: [LedgerAccount] {
-        controller.store.accounts.filter { !$0.isArchived && $0.selectableForRecords != false }
+        guard SharedLedgerCurrency.decimalDigits(for: currencyCode) == 2 else { return [] }
+        return controller.store.accounts.filter {
+            !$0.isArchived
+                && $0.selectableForRecords != false
+                && $0.currencyCode.uppercased() == currencyCode.uppercased()
+        }
     }
 
     private var categoryChoices: [String] {
@@ -301,7 +314,7 @@ struct SharedEntryEditorSheet: View {
                 Text("分不尽的零头会自动配平，合计严格等于实付金额。")
                     .font(.caption2).foregroundStyle(theme.muted)
             case .failure(let failure):
-                Text(failure.localizedDescription).font(.footnote).foregroundStyle(theme.expense)
+                Text(failure.localizedMessage(currencyCode: currencyCode)).font(.footnote).foregroundStyle(theme.expense)
             }
         }
     }
@@ -383,7 +396,7 @@ struct SharedEntryEditorSheet: View {
             return
         }
         let poolID = usePool ? selectedPoolID : nil
-        let isProxyGuest = (kind != .pool && paymentSource == .personal && selectedGuestPayerID != nil)
+        let isProxyGuest = ((kind == .pool || paymentSource == .personal) && selectedGuestPayerID != nil)
         let accountID = isProxyGuest ? nil : ((kind == .pool || paymentSource == .personal) ? selectedAccountID : nil)
         let payerID = isProxyGuest ? selectedGuestPayerID : sharedLedger.currentActorID
         let splitMode = buildSplitMode()
@@ -398,7 +411,7 @@ struct SharedEntryEditorSheet: View {
             categoryID: nil,
             categoryName: categoryName,
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-            payerActorID: (kind == .pool) ? sharedLedger.currentActorID : (paymentSource == .pool ? nil : payerID),
+            payerActorID: (kind == .pool) ? (selectedGuestPayerID ?? sharedLedger.currentActorID) : (paymentSource == .pool ? nil : payerID),
             sharedPoolID: poolID,
             personalAccountID: accountID,
             splitMode: splitMode,

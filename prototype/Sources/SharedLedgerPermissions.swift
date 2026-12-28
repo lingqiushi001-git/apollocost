@@ -29,6 +29,17 @@ public enum SharedMemberLifecycleError: LocalizedError, Equatable, Sendable {
             return message
         }
     }
+
+    public func localizedMessage(currencyCode: String) -> String {
+        switch self {
+        case .unsettledBalanceBlocked(let amountMinor):
+            let absMinor = amountMinor == Int64.min ? Int64.max : abs(amountMinor)
+            let formatted = SharedLedgerCurrency.display(absMinor, code: currencyCode)
+            return "该成员尚有 \(formatted) 未结清，请先登记结清后再移出。"
+        default:
+            return errorDescription ?? ""
+        }
+    }
 }
 
 public enum SharedLedgerPermissionEvaluator {

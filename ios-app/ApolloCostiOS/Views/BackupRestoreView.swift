@@ -88,7 +88,7 @@ struct BackupRestoreView: View {
 
     private var backupLimits: String {
         let megabyte = 1024 * 1024
-        return "JSON 文件未加密，含账务、附件和本地偏好，请妥善保管。附件最多 \(LedgerBackupAssets.maximumAttachmentCount) 个，单个 \(LedgerBackupAssets.maximumAttachmentBytes / megabyte) MiB，合计 \(LedgerBackupAssets.maximumTotalBytes / megabyte) MiB。备份文件上限 \(LedgerBackupInspector.maximumBackupBytes / megabyte) MiB。"
+        return "JSON 文件未加密，含账务、附件和本地偏好，请妥善保管。附件最多 \(LedgerBackupAssets.maximumAttachmentCount) 个，单个 \(LedgerBackupAssets.maximumAttachmentBytes / megabyte) MiB，合计 \(LedgerBackupAssets.maximumTotalBytes / megabyte) MiB。备份文件上限 \(LedgerBackupInspector.maximumBackupBytes / megabyte) MiB。当前 v3 完整备份仅包含主日常账本；家庭共享与 AA 共享账本独立保存在本机，将在后续云同步与 v4 备份中纳入。"
     }
 
     private func previewSection(_ backup: SelectedBackup) -> some View {

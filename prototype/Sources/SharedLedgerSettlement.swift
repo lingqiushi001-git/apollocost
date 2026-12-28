@@ -27,6 +27,17 @@ public enum SharedSplitError: LocalizedError, Equatable, Sendable {
             return "分摊金额计算超出安全整数范围。"
         }
     }
+
+    public func localizedMessage(currencyCode: String) -> String {
+        switch self {
+        case .exactAmountMismatch(let expected, let actual):
+            let actualStr = SharedLedgerCurrency.display(actual, code: currencyCode)
+            let expectedStr = SharedLedgerCurrency.display(expected, code: currencyCode)
+            return "精确分摊合计（\(actualStr)）必须等于总金额（\(expectedStr)）。"
+        default:
+            return errorDescription ?? ""
+        }
+    }
 }
 
 public enum SharedPoolRefundMode: String, Codable, CaseIterable, Identifiable, Sendable {

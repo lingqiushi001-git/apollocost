@@ -186,15 +186,30 @@ struct SharedLedgerHomeView: View {
             titleVisibility: .visible,
             presenting: claimingRefund
         ) { claim in
-            ForEach(controller.store.accounts.filter { !$0.isArchived && $0.selectableForRecords != false }) { account in
+            let eligible = eligiblePersonalAccounts(forCurrency: claim.currencyCode)
+            ForEach(eligible) { account in
                 Button("存入「\(account.name)」") {
-                    _ = sharedLedger.claimRefundReceipt(claim.id, intoPersonalAccountID: account.id)
+                    if let err = sharedLedger.claimRefundReceipt(claim.id, intoPersonalAccountID: account.id) {
+                        sharedLedger.lastError = err
+                    }
                     claimingRefund = nil
                 }
             }
+            Button("仅标记已收款（不写入个人账本）") {
+                if let err = sharedLedger.dismissRefundReceiptWithoutMirror(claim.id) {
+                    sharedLedger.lastError = err
+                }
+                claimingRefund = nil
+            }
             Button("稍后处理", role: .cancel) { claimingRefund = nil }
         } message: { claim in
-            Text("「\(claim.poolName)」向你退回 \(SharedLedgerCurrency.display(claim.amountMinor, code: claim.currencyCode))，请选择存入哪张个人账户。")
+            let eligible = eligiblePersonalAccounts(forCurrency: claim.currencyCode)
+            let amt = SharedLedgerCurrency.display(claim.amountMinor, code: claim.currencyCode)
+            if eligible.isEmpty {
+                Text("「\(claim.poolName)」向你退回 \(amt)。个人主账本暂无同币种（或不支持零小数）账户，可直接标记已收款。")
+            } else {
+                Text("「\(claim.poolName)」向你退回 \(amt)，请选择存入哪张个人账户。")
+            }
         }
         .confirmationDialog(
             pendingDelete?.kind == .settlement || pendingDelete?.kind == .poolRefund ? "撤销这笔记录？" : "删除这笔共享流水？",
@@ -765,6 +780,15 @@ struct SharedLedgerHomeView: View {
 
     private func display(_ minor: Int64) -> String {
         hidden ? "••••" : SharedLedgerCurrency.display(minor, code: currencyCode)
+    }
+
+    private func eligiblePersonalAccounts(forCurrency code: String) -> [LedgerAccount] {
+        guard SharedLedgerCurrency.decimalDigits(for: code) == 2 else { return [] }
+        return controller.store.accounts.filter {
+            !$0.isArchived
+                && $0.selectableForRecords != false
+                && $0.currencyCode.uppercased() == code.uppercased()
+        }
     }
 
     private func shiftPeriod(_ step: Int) {

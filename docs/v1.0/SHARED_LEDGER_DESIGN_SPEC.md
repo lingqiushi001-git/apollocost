@@ -3,8 +3,8 @@ title: ApolloCost 共同记账 / 共享账本（Shared Ledger）v3.0 审计收�
 domain: product/apollocost
 source_bot: antigravity
 type: design-spec
-status: 已定案实施中
-date: 2026-12-27
+status: 一期上线标准整改收口
+date: 2026-12-28
 ---
 
 # ApolloCost 共同记账 / 共享账本（Shared Ledger）v3.0 审计收口与一期 MVP 闭环规格
@@ -90,6 +90,9 @@ date: 2026-12-27
    - 单本 `state.json` 损坏时隔离跳过，不拖垮其他账本加载。
    - 当主账本处于 `isViewingRestoredCopy == true`（只读恢复副本模式）时，共享账本全局禁止一切写操作。
    - 一期备份提示：v3 完整备份当前仅含主日常账本（`shared-ledgers/` 随 Phase 5 `CKShare` 同步或后续 v4 备份纳入）。
+
+- **2026-12-28 方案 A 公开发布定位**：在 Phase 5 接入 CloudKit `CKShare` 之前，一期公开发布定位锁定为 **「本机多人协同 / 聚会出游代记版」**——Release 版隐藏跨设备邀请码加入入口、明确标注「多设备云端邀请：暂未开放」，主推添加协同成员（免装 App，支持代记支出与转入公费）。
+- **2026-12-28 审计整改收口（6 P0 + 5 P1 + 3 P2）**：已完成 Pro 到期真值表全接入、协同成员人数配额门禁、资产页 JPY/KRW 零小数余额与 Core 币种感知错误文案修复、公费退回款跨币防静默丢单（支持「仅标记已收款」）、`SharedLedgerMirrorReconciler` 对账环接入、v3 备份页不含共享账本声明、`StatsView` 恢复副本只读一致性、`LedgerBookPicker` 权限显隐、统计页周期翻页与 AX 纵排、清账关联同币种私卡、以及付费墙精准上下文提示。
 
 ---
 

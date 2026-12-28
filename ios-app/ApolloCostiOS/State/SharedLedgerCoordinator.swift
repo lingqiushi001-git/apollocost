@@ -5,7 +5,7 @@ import Foundation
 enum SharedInviteResult: Equatable {
     case allowed
     case permissionDenied(String)
-    case locked(feature: LedgerProFeature, freeLimit: Int?)
+    case locked(feature: LedgerProFeature, freeLimit: Int?, contextHint: String? = nil)
     case comingSoon
 }
 
@@ -141,6 +141,55 @@ final class SharedLedgerCoordinator: ObservableObject {
         return !consumedLifetimeGroupAAIDs.contains(book.id)
     }
 
+    func canArchiveOrUnarchiveBook(_ book: SharedLedgerBook) -> Bool {
+        !isReadOnlyMode && !book.isDissolved && book.ownerActorID == currentActorID
+    }
+
+    private func effectiveOwnerEntitlement(
+        for book: SharedLedgerBook,
+        currentEntitlement: LedgerEntitlementState
+    ) -> LedgerEntitlementState {
+        if book.ownerActorID == currentActorID { return currentEntitlement }
+        if book.ownerTierSnapshot == "pro" {
+            return .subscribedPro(expiresAt: .distantFuture, source: .appStore, isInPlatformGrace: false)
+        }
+        return .free
+    }
+
+    private func isExcessGroupAABook(_ book: SharedLedgerBook, config: LedgerMonetizationConfig) -> Bool {
+        guard book.bookKind == .groupAA, !DemoID.allDemoBookIDs.contains(book.id) else { return false }
+        let freeLimit = config.validated().sharedLedgerQuota.freeCreatedSharedBooksLimit
+        let ownedActive = books
+            .filter {
+                $0.ownerActorID == book.ownerActorID
+                    && $0.bookKind == .groupAA
+                    && !$0.isArchived
+                    && !DemoID.allDemoBookIDs.contains($0.id)
+            }
+            .sorted {
+                if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+        guard let idx = ownedActive.firstIndex(where: { $0.id == book.id }) else {
+            return ownedActive.count >= freeLimit
+        }
+        return idx >= freeLimit
+    }
+
+    private func isUnarchiveExcessBook(_ book: SharedLedgerBook, config: LedgerMonetizationConfig) -> Bool {
+        if book.bookKind == .familyShared { return true }
+        guard book.bookKind == .groupAA, !DemoID.allDemoBookIDs.contains(book.id) else { return false }
+        let freeLimit = config.validated().sharedLedgerQuota.freeCreatedSharedBooksLimit
+        let activeOwnedCount = books.filter {
+            $0.ownerActorID == book.ownerActorID
+                && $0.bookKind == .groupAA
+                && !$0.isArchived
+                && $0.id != book.id
+                && !DemoID.allDemoBookIDs.contains($0.id)
+        }.count
+        return activeOwnedCount >= freeLimit
+    }
+
     func canEdit(entry: SharedLedgerEntry) -> Bool {
         guard !isReadOnlyMode, let state = activeState, let member = currentMember else { return false }
         return SharedLedgerPermissionEvaluator.canEditEntry(
@@ -256,6 +305,7 @@ final class SharedLedgerCoordinator: ObservableObject {
             activeConflicts = try store.loadConflicts(bookID: bookID)
             localLinks = try store.loadLocalAccountLinks()
             pendingRefundClaims = try store.loadPendingRefundClaims()
+            reconcilePersonalMirrors(for: state)
         } catch {
             lastError = error.localizedDescription
         }
@@ -568,7 +618,7 @@ final class SharedLedgerCoordinator: ObservableObject {
             case .success(let items):
                 allocations = items
             case .failure(let error):
-                lastError = error.localizedDescription
+                lastError = error.localizedMessage(currencyCode: state.book.baseCurrencyCode)
                 return lastError
             }
         }
@@ -912,7 +962,7 @@ final class SharedLedgerCoordinator: ObservableObject {
         guard let book = books.first(where: { $0.id == claim.bookID }) else {
             return "关联账本不存在。"
         }
-        let recordID = writePersonalMirrorRecord(
+        guard let recordID = writePersonalMirrorRecord(
             bookName: book.name,
             kind: .income,
             amountMinor: claim.amountMinor,
@@ -921,11 +971,33 @@ final class SharedLedgerCoordinator: ObservableObject {
             note: "退回公费 · \(claim.poolName)",
             personalAccountID: accountID,
             excludeFromStatsAndBudget: true
-        )
+        ) else {
+            return "未能写入个人账户（请确认账户为同币种且支持两位小数，或选择「仅标记已收款」）。"
+        }
         var updatedClaims = pendingRefundClaims
         updatedClaims[idx].isClaimed = true
         updatedClaims[idx].claimedPersonalAccountID = accountID
         updatedClaims[idx].claimedPersonalRecordID = recordID
+        do {
+            try store.savePendingRefundClaims(updatedClaims)
+            pendingRefundClaims = updatedClaims
+            return nil
+        } catch {
+            lastError = error.localizedDescription
+            return error.localizedDescription
+        }
+    }
+
+    @discardableResult
+    func dismissRefundReceiptWithoutMirror(_ claimID: UUID) -> String? {
+        guard !isReadOnlyMode else { return "只读恢复副本下不能操作。" }
+        guard let idx = pendingRefundClaims.firstIndex(where: { $0.id == claimID && !$0.isClaimed }) else {
+            return "未找到待认领退回款。"
+        }
+        var updatedClaims = pendingRefundClaims
+        updatedClaims[idx].isClaimed = true
+        updatedClaims[idx].claimedPersonalAccountID = nil
+        updatedClaims[idx].claimedPersonalRecordID = nil
         do {
             try store.savePendingRefundClaims(updatedClaims)
             pendingRefundClaims = updatedClaims
@@ -981,21 +1053,54 @@ final class SharedLedgerCoordinator: ObservableObject {
     }
 
     @discardableResult
-    func setBookArchived(_ archived: Bool, bookID: UUID) -> String? {
+    func setBookArchived(
+        _ archived: Bool,
+        bookID: UUID,
+        ownerEntitlement: LedgerEntitlementState = .free,
+        config: LedgerMonetizationConfig = .defaultConfig
+    ) -> SharedInviteResult {
         lastError = nil
         guard !isReadOnlyMode else {
-            lastError = "当前正在查看只读恢复副本，暂不支持归档操作。"
-            return lastError
+            let msg = "当前正在查看只读恢复副本，暂不支持归档操作。"
+            lastError = msg
+            return .permissionDenied(msg)
         }
         do {
             guard var state = try store.loadBookState(bookID: bookID) else {
-                lastError = "未找到该账本。"
-                return lastError
+                let msg = "未找到该账本。"
+                lastError = msg
+                return .permissionDenied(msg)
+            }
+            if state.book.isDissolved {
+                let msg = "该账本已永久解散，仅支持只读查阅。"
+                lastError = msg
+                return .permissionDenied(msg)
             }
             guard let member = state.members.first(where: { $0.actorID == currentActorID }),
                   SharedLedgerPermissionEvaluator.canArchiveOrUnarchiveBook(member: member, book: state.book) else {
-                lastError = "仅账本所有者可执行归档或取消归档。"
-                return lastError
+                let msg = "仅账本所有者可执行归档或取消归档。"
+                lastError = msg
+                return .permissionDenied(msg)
+            }
+            if !archived {
+                let access = LedgerEntitlementEvaluator.evaluateSharedLedgerAction(
+                    .unarchiveExcessBook,
+                    bookKind: state.book.bookKind,
+                    isExcessBook: isUnarchiveExcessBook(state.book, config: config),
+                    ownerEntitlement: effectiveOwnerEntitlement(for: state.book, currentEntitlement: ownerEntitlement),
+                    config: config
+                )
+                switch access {
+                case .allowed:
+                    break
+                case .locked(let feature, let limit):
+                    let hint = state.book.bookKind == .familyShared
+                        ? "恢复已归档的家庭共享账本需付费 Pro 会员"
+                        : "免费版仅支持同时活跃 \(limit ?? 1) 本 AA 账本，恢复超额账本需 Pro"
+                    return .locked(feature: feature, freeLimit: limit, contextHint: hint)
+                case .comingSoon:
+                    return .comingSoon
+                }
             }
             let now = Date()
             state.book.isArchived = archived
@@ -1014,10 +1119,10 @@ final class SharedLedgerCoordinator: ObservableObject {
                 activeState = state
             }
             reloadBooksOnly()
-            return nil
+            return .allowed
         } catch {
             lastError = error.localizedDescription
-            return lastError
+            return .permissionDenied(error.localizedDescription)
         }
     }
 
@@ -1077,21 +1182,69 @@ final class SharedLedgerCoordinator: ObservableObject {
     }
 
     @discardableResult
-    func addGuestMember(name: String) -> String? {
+    func addGuestMember(
+        name: String,
+        ownerEntitlement: LedgerEntitlementState,
+        config: LedgerMonetizationConfig
+    ) -> SharedInviteResult {
         lastError = nil
-        guard !isReadOnlyMode else { return "只读恢复副本下不能添加成员。" }
+        guard !isReadOnlyMode else {
+            let msg = "只读恢复副本下不能添加成员。"
+            lastError = msg
+            return .permissionDenied(msg)
+        }
         guard var state = activeState, let actor = currentMember else {
-            lastError = "请先打开共享账本。"
-            return lastError
+            let msg = "请先打开共享账本。"
+            lastError = msg
+            return .permissionDenied(msg)
         }
         guard SharedLedgerPermissionEvaluator.canManageBookSettings(member: actor, book: state.book) else {
-            lastError = "仅所有者或管理员可添加离线成员。"
-            return lastError
+            let msg = "仅所有者或管理员可添加协同成员。"
+            lastError = msg
+            return .permissionDenied(msg)
+        }
+        let ownerEnt = effectiveOwnerEntitlement(for: state.book, currentEntitlement: ownerEntitlement)
+        let actionAccess = LedgerEntitlementEvaluator.evaluateSharedLedgerAction(
+            .inviteMember,
+            bookKind: state.book.bookKind,
+            isExcessBook: isExcessGroupAABook(state.book, config: config),
+            ownerEntitlement: ownerEnt,
+            config: config
+        )
+        switch actionAccess {
+        case .allowed:
+            break
+        case .locked(let feature, let limit):
+            let hint = state.book.bookKind == .familyShared
+                ? "家庭共享扩容需付费 Pro 会员"
+                : "Pro 到期后超额 AA 账本暂冻结新增成员"
+            return .locked(feature: feature, freeLimit: limit, contextHint: hint)
+        case .comingSoon:
+            return .comingSoon
+        }
+        let activeCount = state.members.filter { $0.status == .active }.count
+        let quotaAccess = LedgerEntitlementEvaluator.evaluateSharedLedgerInvite(
+            currentActiveMemberCount: activeCount,
+            ownerEntitlement: ownerEnt,
+            config: config
+        )
+        switch quotaAccess {
+        case .allowed:
+            break
+        case .locked(let feature, let limit):
+            return .locked(
+                feature: feature,
+                freeLimit: limit,
+                contextHint: "当前版本单本共享账本最多支持 \(limit ?? 6) 位活跃成员"
+            )
+        case .comingSoon:
+            return .comingSoon
         }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            lastError = "请填写离线成员称呼。"
-            return lastError
+            let msg = "请填写成员称呼。"
+            lastError = msg
+            return .permissionDenied(msg)
         }
         let actorID = "guest-" + UUID().uuidString.lowercased()
         let now = Date()
@@ -1108,13 +1261,16 @@ final class SharedLedgerCoordinator: ObservableObject {
         appendAudit(
             to: &state,
             action: .memberLifecycle,
-            summary: "添加离线成员「\(trimmed)」",
+            summary: "添加协同成员「\(trimmed)」",
             detail: "免装 App，支持代记与后续认领",
             now: now
         )
         state.book.revision += 1
         state.book.updatedAt = now
-        return persistActiveState(state)
+        if let err = persistActiveState(state) {
+            return .permissionDenied(err)
+        }
+        return .allowed
     }
 
     @discardableResult
@@ -1153,21 +1309,39 @@ final class SharedLedgerCoordinator: ObservableObject {
             lastError = msg
             return .permissionDenied(msg)
         }
-        // P0-09：使用账本所有者的权益快照而非邀请者本人权益
-        let effectiveOwnerEntitlement: LedgerEntitlementState = {
-            if state.book.ownerActorID == currentActorID { return ownerEntitlement }
-            if state.book.ownerTierSnapshot == "pro" { return .subscribedPro(expiresAt: .distantFuture, source: .appStore, isInPlatformGrace: false) }
-            return .free
-        }()
+        // P0-09：使用账本所有者的权益快照而非邀请者本人权益，并接入 Pro 到期真值表
+        let effectiveOwnerEnt = effectiveOwnerEntitlement(for: state.book, currentEntitlement: ownerEntitlement)
+        let actionAccess = LedgerEntitlementEvaluator.evaluateSharedLedgerAction(
+            .inviteMember,
+            bookKind: state.book.bookKind,
+            isExcessBook: isExcessGroupAABook(state.book, config: config),
+            ownerEntitlement: effectiveOwnerEnt,
+            config: config
+        )
+        switch actionAccess {
+        case .allowed:
+            break
+        case .locked(let feature, let limit):
+            let hint = state.book.bookKind == .familyShared
+                ? "家庭共享扩容需付费 Pro 会员"
+                : "Pro 到期后超额 AA 账本暂冻结新增成员"
+            return .locked(feature: feature, freeLimit: limit, contextHint: hint)
+        case .comingSoon:
+            return .comingSoon
+        }
         let activeCount = state.members.filter { $0.status == .active }.count
         let access = LedgerEntitlementEvaluator.evaluateSharedLedgerInvite(
             currentActiveMemberCount: activeCount,
-            ownerEntitlement: effectiveOwnerEntitlement,
+            ownerEntitlement: effectiveOwnerEnt,
             config: config
         )
         switch access {
         case .locked(let feature, let limit):
-            return .locked(feature: feature, freeLimit: limit)
+            return .locked(
+                feature: feature,
+                freeLimit: limit,
+                contextHint: "当前版本单本共享账本最多支持 \(limit ?? 6) 位活跃成员"
+            )
         case .comingSoon:
             return .comingSoon
         case .allowed:
@@ -1237,34 +1411,65 @@ final class SharedLedgerCoordinator: ObservableObject {
             }
             return error
         case .failure(let error):
-            lastError = error.localizedDescription
+            lastError = error.localizedMessage(currencyCode: state.book.baseCurrencyCode)
             return lastError
         }
     }
 
     @discardableResult
-    func addSharedPool(name: String, openingBalanceMinor: Int64) -> String? {
+    func addSharedPool(
+        name: String,
+        openingBalanceMinor: Int64,
+        ownerEntitlement: LedgerEntitlementState,
+        config: LedgerMonetizationConfig
+    ) -> SharedInviteResult {
         lastError = nil
-        guard !isReadOnlyMode else { return "只读恢复副本下不能新建账户。" }
+        guard !isReadOnlyMode else {
+            let msg = "只读恢复副本下不能新建账户。"
+            lastError = msg
+            return .permissionDenied(msg)
+        }
         guard var state = activeState, let member = currentMember else {
-            lastError = "请先打开共享账本。"
-            return lastError
+            let msg = "请先打开共享账本。"
+            lastError = msg
+            return .permissionDenied(msg)
         }
         guard SharedLedgerPermissionEvaluator.canManageBookSettings(member: member, book: state.book) else {
-            lastError = "仅所有者或管理员可管理共享账户。"
-            return lastError
+            let msg = "仅所有者或管理员可管理共享账户。"
+            lastError = msg
+            return .permissionDenied(msg)
+        }
+        let access = LedgerEntitlementEvaluator.evaluateSharedLedgerAction(
+            .addPool,
+            bookKind: state.book.bookKind,
+            isExcessBook: isExcessGroupAABook(state.book, config: config),
+            ownerEntitlement: effectiveOwnerEntitlement(for: state.book, currentEntitlement: ownerEntitlement),
+            config: config
+        )
+        switch access {
+        case .allowed:
+            break
+        case .locked(let feature, let limit):
+            let hint = state.book.bookKind == .familyShared
+                ? "家庭共享新增账户需付费 Pro 会员"
+                : "Pro 到期后超额 AA 账本暂冻结新增公费池"
+            return .locked(feature: feature, freeLimit: limit, contextHint: hint)
+        case .comingSoon:
+            return .comingSoon
         }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            lastError = "请填写账户名称。"
-            return lastError
+            let msg = "请填写账户名称。"
+            lastError = msg
+            return .permissionDenied(msg)
         }
         let isPublic = state.book.bookKind == .groupAA
         // P0-01：AA 公费池强制期初余额为 0，初始资金通过「转入公费」记录出资人
         let safeOpening: Int64 = isPublic ? 0 : openingBalanceMinor
         guard safeOpening >= 0 else {
-            lastError = "期初余额不能为负数。"
-            return lastError
+            let msg = "期初余额不能为负数。"
+            lastError = msg
+            return .permissionDenied(msg)
         }
         let currency = state.book.baseCurrencyCode
         let now = Date()
@@ -1290,7 +1495,10 @@ final class SharedLedgerCoordinator: ObservableObject {
         )
         state.book.revision += 1
         state.book.updatedAt = now
-        return persistActiveState(state)
+        if let err = persistActiveState(state) {
+            return .permissionDenied(err)
+        }
+        return .allowed
     }
 
     @discardableResult
@@ -1446,6 +1654,66 @@ final class SharedLedgerCoordinator: ObservableObject {
         guard personalStore.save(draft) == nil else { return existingID }
         if let existingID { return existingID }
         return personalStore.entries.first { !beforeIDs.contains($0.id) }?.id
+    }
+
+    private func reconcilePersonalMirrors(for state: SharedLedgerBookState) {
+        guard !isReadOnlyMode,
+              let personalStore = personalStoreProvider(),
+              personalStore.storageUsable else { return }
+        let existingIDs = Set(personalStore.entries.map(\.id))
+        let actions = SharedLedgerMirrorReconciler.planActions(
+            sharedState: state,
+            links: localLinks,
+            existingPersonalRecordIDs: existingIDs
+        )
+        guard !actions.isEmpty else { return }
+        for action in actions {
+            switch action {
+            case .markOrphaned(let link):
+                let detached = LocalSharedAccountLink(
+                    sharedBookID: link.sharedBookID,
+                    sharedEntryID: link.sharedEntryID,
+                    personalAccountID: link.personalAccountID,
+                    personalBookID: link.personalBookID,
+                    personalRecordID: link.personalRecordID,
+                    syncedAmountMinor: link.syncedAmountMinor,
+                    syncedKind: link.syncedKind,
+                    isDetached: true,
+                    updatedAt: Date()
+                )
+                try? store.setLocalAccountLink(detached)
+            case .deletePersonal(let link):
+                deletePersonalMirrorIfPresent(sharedEntryID: link.sharedEntryID)
+            case .updatePersonal(let link, let amountMinor, let date, let note):
+                guard let kind = link.syncedKind else { continue }
+                let isExpenseLike = (kind == .expense || kind == .poolTransfer)
+                let excludeFromStats = (kind == .poolTransfer || kind == .poolRefund || kind == .settlement)
+                let recordID = writePersonalMirrorRecord(
+                    bookName: state.book.name,
+                    kind: isExpenseLike ? .expense : .income,
+                    amountMinor: amountMinor,
+                    currencyCode: state.book.baseCurrencyCode,
+                    date: date,
+                    note: "[\(state.book.name)] \(note)",
+                    personalAccountID: link.personalAccountID,
+                    existingRecordID: link.personalRecordID,
+                    excludeFromStatsAndBudget: excludeFromStats
+                )
+                let refreshed = LocalSharedAccountLink(
+                    sharedBookID: link.sharedBookID,
+                    sharedEntryID: link.sharedEntryID,
+                    personalAccountID: link.personalAccountID,
+                    personalBookID: link.personalBookID,
+                    personalRecordID: recordID,
+                    syncedAmountMinor: amountMinor,
+                    syncedKind: kind,
+                    isDetached: false,
+                    updatedAt: Date()
+                )
+                try? store.setLocalAccountLink(refreshed)
+            }
+        }
+        localLinks = (try? store.loadLocalAccountLinks()) ?? localLinks
     }
 
     private func deletePersonalMirrorIfPresent(sharedEntryID: UUID) {

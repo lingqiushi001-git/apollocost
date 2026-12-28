@@ -167,7 +167,7 @@ struct StatsView: View {
     }
 
     var body: some View {
-        if sharedLedger.activeSharedBookID != nil {
+        if sharedLedger.activeSharedBookID != nil && !controller.isViewingRestoredCopy {
             SharedLedgerStatsView()
         } else {
             personalStatsBody

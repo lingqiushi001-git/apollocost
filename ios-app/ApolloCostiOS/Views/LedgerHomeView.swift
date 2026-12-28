@@ -620,6 +620,7 @@ struct LedgerBookPicker: View {
     var managesBooks = false
     @EnvironmentObject private var controller: AppLedgerController
     @EnvironmentObject private var sharedLedger: SharedLedgerCoordinator
+    @EnvironmentObject private var monetization: MonetizationCoordinator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ledgerTheme) private var theme
     @State private var message: String?
@@ -708,10 +709,12 @@ struct LedgerBookPicker: View {
                                 }
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button("归档", systemImage: "archivebox", role: .destructive) {
-                                    archiveWarningText = sharedLedger.preArchiveWarning(for: book.id)
-                                    pendingArchiveSharedBook = book
-                                }.tint(theme.destructive)
+                                if sharedLedger.canArchiveOrUnarchiveBook(book) {
+                                    Button("归档", systemImage: "archivebox", role: .destructive) {
+                                        archiveWarningText = sharedLedger.preArchiveWarning(for: book.id)
+                                        pendingArchiveSharedBook = book
+                                    }.tint(theme.destructive)
+                                }
                             }
                         }
                     }
@@ -719,7 +722,11 @@ struct LedgerBookPicker: View {
 
                 Section {
                     Button { sharedSheet = .create } label: { Label("新建账本（日常 / 家庭 / AA）", systemImage: "plus") }
-                    Button { sharedSheet = .join } label: { Label("通过邀请码加入共享账本", systemImage: "person.badge.plus") }
+                    #if DEBUG
+                    Button { sharedSheet = .join } label: { Label("通过邀请码加入共享账本（本地调试）", systemImage: "person.badge.plus") }
+                    #endif
+                } footer: {
+                    Text("家庭共享与 AA 共享当前支持本机多人协同代记与 AA 清账；多设备实时云同步将随 iCloud 同步上线。")
                 }
 
                 if totalArchivedCount > 0 {
@@ -746,16 +753,33 @@ struct LedgerBookPicker: View {
                                     } label: {
                                         HStack {
                                             Label(book.name, systemImage: "archivebox").foregroundStyle(theme.muted)
-                                            bookBadge(book.bookKind.shortBadgeTitle)
+                                            bookBadge(book.isDissolved ? "已解散" : book.bookKind.shortBadgeTitle)
                                         }
                                     }
                                     .buttonStyle(.plain)
                                     Spacer()
-                                    Button("恢复") {
-                                        message = sharedLedger.setBookArchived(false, bookID: book.id)
+                                    if sharedLedger.canArchiveOrUnarchiveBook(book) {
+                                        Button("恢复") {
+                                            let result = sharedLedger.setBookArchived(
+                                                false,
+                                                bookID: book.id,
+                                                ownerEntitlement: monetization.entitlementState,
+                                                config: monetization.config
+                                            )
+                                            switch result {
+                                            case .allowed:
+                                                message = nil
+                                            case .permissionDenied(let reason):
+                                                message = reason
+                                            case .locked(let feature, let limit, let hint):
+                                                monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+                                            case .comingSoon:
+                                                message = "云同步将在后续开放。"
+                                            }
+                                        }
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(theme.accentText)
                                     }
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(theme.accentText)
                                 }
                             }
                         }
@@ -786,7 +810,15 @@ struct LedgerBookPicker: View {
                     }
                 }
                 Button(archiveWarningText == nil ? "确认归档" : "仍直接归档", role: .destructive) {
-                    message = sharedLedger.setBookArchived(true, bookID: book.id)
+                    let result = sharedLedger.setBookArchived(
+                        true,
+                        bookID: book.id,
+                        ownerEntitlement: monetization.entitlementState,
+                        config: monetization.config
+                    )
+                    if case .permissionDenied(let reason) = result {
+                        message = reason
+                    }
                     pendingArchiveSharedBook = nil
                 }
                 .foregroundStyle(theme.destructive)
