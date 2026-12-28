@@ -630,6 +630,7 @@ struct LedgerBookPicker: View {
     @State private var showArchived = false
     @State private var pendingArchiveSharedBook: SharedLedgerBook?
     @State private var archiveWarningText: String?
+    @State private var localPaywall: PaywallPresentation?
 
     private enum SharedBookSheet: String, Identifiable {
         case create, join
@@ -772,7 +773,11 @@ struct LedgerBookPicker: View {
                                             case .permissionDenied(let reason):
                                                 message = reason
                                             case .locked(let feature, let limit, let hint):
-                                                monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+                                                localPaywall = PaywallPresentation(
+                                                    feature: feature,
+                                                    freeLimit: limit ?? monetization.freeLimit(for: feature),
+                                                    contextHint: hint
+                                                )
                                             case .comingSoon:
                                                 message = "云同步将在后续开放。"
                                             }
@@ -833,6 +838,9 @@ struct LedgerBookPicker: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
             .sheet(item: $sharedSheet) { item in
                 SharedLedgerCreateOrJoinSheet(startsOnJoin: item == .join)
+            }
+            .sheet(item: $localPaywall) { presentation in
+                ProPaywallView(presentation: presentation)
             }
         }.tint(theme.accentText)
     }

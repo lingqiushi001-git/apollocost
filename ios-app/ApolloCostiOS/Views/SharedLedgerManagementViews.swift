@@ -355,6 +355,7 @@ struct SharedLedgerMembersAndSettingsView: View {
     @State private var showsSettlement = false
     @State private var showsAuditLog = false
     @State private var message: String?
+    @State private var localPaywall: PaywallPresentation?
 
     private var state: SharedLedgerBookState? { sharedLedger.activeState }
     private var currencyCode: String { state?.book.baseCurrencyCode ?? "CNY" }
@@ -459,7 +460,7 @@ struct SharedLedgerMembersAndSettingsView: View {
                                 case .permissionDenied(let reason):
                                     message = reason
                                 case .locked(let feature, let limit, let hint):
-                                    monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+                                    localPaywall = PaywallPresentation(feature: feature, freeLimit: limit ?? monetization.freeLimit(for: feature), contextHint: hint)
                                 case .comingSoon:
                                     message = "云同步将在后续开放。"
                                 }
@@ -502,7 +503,7 @@ struct SharedLedgerMembersAndSettingsView: View {
                             case .permissionDenied(let reason):
                                 message = reason
                             case .locked(let feature, let limit, let hint):
-                                monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+                                localPaywall = PaywallPresentation(feature: feature, freeLimit: limit ?? monetization.freeLimit(for: feature), contextHint: hint)
                             case .comingSoon:
                                 message = "云同步将在后续开放。"
                             }
@@ -575,7 +576,7 @@ struct SharedLedgerMembersAndSettingsView: View {
                             case .permissionDenied(let reason):
                                 message = reason
                             case .locked(let feature, let limit, let hint):
-                                monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+                                localPaywall = PaywallPresentation(feature: feature, freeLimit: limit ?? monetization.freeLimit(for: feature), contextHint: hint)
                             case .comingSoon:
                                 message = "云同步将在后续开放。"
                             }
@@ -620,7 +621,7 @@ struct SharedLedgerMembersAndSettingsView: View {
                                 case .permissionDenied(let reason):
                                     message = reason
                                 case .locked(let feature, let limit, let hint):
-                                    monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+                                    localPaywall = PaywallPresentation(feature: feature, freeLimit: limit ?? monetization.freeLimit(for: feature), contextHint: hint)
                                 case .comingSoon:
                                     message = "云同步将在后续开放。"
                                 }
@@ -661,6 +662,9 @@ struct SharedLedgerMembersAndSettingsView: View {
             }
             .sheet(isPresented: $showsSettlement) { SharedLedgerSettlementSheet() }
             .sheet(isPresented: $showsAuditLog) { SharedLedgerAuditTimelineView() }
+            .sheet(item: $localPaywall) { presentation in
+                ProPaywallView(presentation: presentation)
+            }
             .confirmationDialog(
                 "确认封存「\(pendingArchivePool?.name ?? "")」？",
                 isPresented: Binding(get: { pendingArchivePool != nil }, set: { if !$0 { pendingArchivePool = nil } }),
@@ -698,7 +702,7 @@ struct SharedLedgerMembersAndSettingsView: View {
                         case .permissionDenied(let reason):
                             message = reason
                         case .locked(let feature, let limit, let hint):
-                            monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+                            localPaywall = PaywallPresentation(feature: feature, freeLimit: limit ?? monetization.freeLimit(for: feature), contextHint: hint)
                         case .comingSoon:
                             message = "云同步将在后续开放。"
                         }
@@ -904,6 +908,7 @@ struct SharedLedgerCreateOrJoinSheet: View {
     @State private var displayName = "我"
     @State private var selectedClaimGuestID: String?
     @State private var message: String?
+    @State private var localPaywall: PaywallPresentation?
 
     var body: some View {
         NavigationStack {
@@ -1012,6 +1017,9 @@ struct SharedLedgerCreateOrJoinSheet: View {
                 tab = .create
                 #endif
             }
+            .sheet(item: $localPaywall) { presentation in
+                ProPaywallView(presentation: presentation)
+            }
         }
         .tint(theme.accentText)
     }
@@ -1083,7 +1091,7 @@ struct SharedLedgerCreateOrJoinSheet: View {
             } else {
                 hint = "免费版已使用 \(limit ?? 1) 本有效 AA 账本额度，升级 Pro 解锁无限本"
             }
-            monetization.presentPaywall(for: feature, freeLimit: limit, contextHint: hint)
+            localPaywall = PaywallPresentation(feature: feature, freeLimit: limit ?? monetization.freeLimit(for: feature), contextHint: hint)
         case .comingSoon:
             message = "云同步将在后续开放。"
         }
